@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Form View Wizard Khởi tạo hợp đồng CTV từ mẫu -->
+    <record id="th_collaborator_contract_create_wizard_form_view" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.create.wizard.form</field>
+        <field name="model">th.collaborator.contract.create.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Tạo hợp đồng CTV từ mẫu">
+                <div class="alert alert-info mb-3" role="alert">
+                    Chọn Cộng tác viên đạt cấp độ L4 và Mẫu hợp đồng áp dụng. Sau khi xác nhận, hệ thống sẽ tự động điền các trường dữ liệu vào văn bản và chuyển thẳng sang màn hình soạn thảo văn bản toàn diện.
+                </div>
+                <group>
+                    <group string="Cộng tác viên áp dụng">
+                        <field name="th_collaborator_id" options="{'no_create': True, 'no_open': True}"/>
+                        <field name="th_department_id" options="{'no_open': True}"/>
+                        <field name="th_phone"/>
+                        <field name="th_email"/>
+                    </group>
+                    <group string="Mẫu &amp; Thời hạn hợp đồng">
+                        <field name="th_contract_template_id" options="{'no_create': True, 'no_open': True}"/>
+                        <field name="th_contract_type_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                        <field name="date_start"/>
+                        <field name="date_end"/>
+                    </group>
+                </group>
+                <footer>
+                    <button name="action_confirm_create" string="Tạo và mở soạn thảo" type="object" class="btn-primary" icon="fa-pencil-square-o"/>
+                    <button string="Hủy bỏ" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <!-- Action Window mở Wizard Tạo hợp đồng từ mẫu -->
+    <record id="th_collaborator_contract_create_wizard_action" model="ir.actions.act_window">
+        <field name="name">Tạo hợp đồng từ mẫu</field>
+        <field name="res_model">th.collaborator.contract.create.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="binding_model_id" ref="model_th_collaborator_contract_draft"/>
+        <field name="binding_view_types">list</field>
+    </record>
+</odoo>

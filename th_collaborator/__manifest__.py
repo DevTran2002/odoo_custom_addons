@@ -28,6 +28,7 @@
         'wizard/th_collaborator_contract_preview_wizard_views.xml',
         'wizard/th_collaborator_contract_editor_wizard_views.xml',
         'wizard/th_collaborator_contract_reject_wizard_views.xml',
+        'wizard/th_collaborator_contract_create_wizard_views.xml',
         'views/th_collaborator_mail_sent_views.xml',
         'views/res_config_settings_views.xml',
         'views/th_collaborator_menus.xml',

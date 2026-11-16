@@ -1,0 +1,103 @@
+# -*- coding: utf-8 -*-
+from odoo import api, fields, models, _
+from odoo.exceptions import UserError
+
+
+class ThCollaboratorContractCreateWizard(models.TransientModel):
+    """Wizard hỗ trợ khởi tạo nhanh phiếu soạn hợp đồng CTV từ mẫu văn bản."""
+    _name = 'th.collaborator.contract.create.wizard'
+    _description = 'Khởi tạo phiếu soạn hợp đồng từ mẫu'
+
+    th_collaborator_id = fields.Many2one(
+        'th.collaborator.profile',
+        string='Cộng tác viên',
+        required=True,
+        domain="[('th_profile_level', '=', 'L4')]",
+        help='Chỉ các cộng tác viên đã đạt cấp độ L4 mới đủ điều kiện tạo hợp đồng.'
+    )
+    th_department_id = fields.Many2one(
+        'hr.department',
+        string='Phòng ban phụ trách',
+        related='th_collaborator_id.th_department_id',
+        readonly=True
+    )
+    th_phone = fields.Char(
+        string='Số điện thoại',
+        related='th_collaborator_id.th_phone',
+        readonly=True
+    )
+    th_email = fields.Char(
+        string='Email',
+        related='th_collaborator_id.th_email',
+        readonly=True
+    )
+    th_contract_template_id = fields.Many2one(
+        'th.collaborator.contract.template',
+        string='Mẫu hợp đồng áp dụng',
+        required=True,
+        domain="[('state', '=', 'approved')]",
+        help='Chọn mẫu hợp đồng đang áp dụng để nạp nội dung văn bản và khung điều khoản.'
+    )
+    th_contract_type_ids = fields.Many2many(
+        'th.collaborator.contract.type',
+        'th_collab_create_wizard_type_rel',
+        'th_wizard_id',
+        'th_type_id',
+        string='Loại hợp đồng'
+    )
+    date_start = fields.Date(
+        string='Ngày bắt đầu hiệu lực',
+        required=True,
+        default=fields.Date.context_today
+    )
+    date_end = fields.Date(
+        string='Ngày kết thúc hiệu lực',
+        required=True
+    )
+
+    @api.onchange('th_contract_template_id')
+    def _onchange_contract_template_id(self):
+        """Gợi ý các loại hợp đồng tương ứng với mẫu hợp đồng đã chọn."""
+        if self.th_contract_template_id and self.th_contract_template_id.th_contract_type_ids:
+            self.th_contract_type_ids = self.th_contract_template_id.th_contract_type_ids
+
+    def action_confirm_create(self):
+        """Xác nhận tạo phiếu soạn hợp đồng, trộn dữ liệu từ mẫu và mở giao diện soạn thảo full layout."""
+        self.ensure_one()
+        collab = self.th_collaborator_id
+        if not collab:
+            raise UserError(_('Vui lòng chọn Cộng tác viên cần lập hợp đồng.'))
+
+        if collab.th_profile_level != 'L4':
+            raise UserError(_('Cộng tác viên "%s" chưa đạt cấp độ L4 để tạo hợp đồng.') % collab.name)
+
+        if not self.th_contract_template_id:
+            raise UserError(_('Vui lòng chọn Mẫu hợp đồng áp dụng.'))
+
+        if self.date_start and self.date_end and self.date_start > self.date_end:
+            raise UserError(_('Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu hiệu lực.'))
+
+        next_seq = self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or f"HDCTV-{collab.id}"
+        draft_vals = {
+            'name': f"Soạn HĐ CTV {self.th_contract_template_id.name} - {collab.name}",
+            'th_code': next_seq,
+            'th_collaborator_id': collab.id,
+            'th_department_id': collab.th_department_id.id if collab.th_department_id else False,
+            'th_contract_template_id': self.th_contract_template_id.id,
+            'th_contract_type_ids': [(6, 0, self.th_contract_type_ids.ids)],
+            'date_start': self.date_start,
+            'date_end': self.date_end,
+            'state': 'draft',
+        }
+        draft = self.env['th.collaborator.contract.draft'].create(draft_vals)
+        draft.action_render_from_template()
+        draft.action_generate_approvers()
+
+        return {
+            'name': _('Phiếu soạn hợp đồng CTV - %s') % (collab.name or ''),
+            'type': 'ir.actions.act_window',
+            'res_model': 'th.collaborator.contract.draft',
+            'res_id': draft.id,
+            'view_mode': 'form',
+            'target': 'current',
+        }

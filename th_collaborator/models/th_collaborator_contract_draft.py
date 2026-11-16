@@ -156,6 +156,35 @@ class ThCollaboratorContractDraft(models.Model):
                 next_seq = self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or 'HDCTV-AUTO'
                 self.th_code = next_seq
 
+    def write(self, vals):
+        """Ghi nhận log note vào chatter khi nội dung văn bản hợp đồng bị thay đổi."""
+        html_modified = 'th_contract_html' in vals
+        old_contents = {}
+        if html_modified:
+            for rec in self:
+                old_contents[rec.id] = rec.th_contract_html or ''
+
+        res = super(ThCollaboratorContractDraft, self).write(vals)
+
+        if html_modified:
+            for rec in self:
+                old_html = old_contents.get(rec.id, '')
+                new_html = rec.th_contract_html or ''
+                if old_html.strip() != new_html.strip():
+                    if self.env.context.get('th_rendered_from_template'):
+                        rec.message_post(
+                            body=_("Người dùng <b>%s</b> đã trộn lại nội dung từ mẫu hợp đồng.") % self.env.user.name,
+                            message_type='comment',
+                            subtype_xmlid='mail.mt_note'
+                        )
+                    else:
+                        rec.message_post(
+                            body=_("Người dùng <b>%s</b> đã chỉnh sửa nội dung văn bản hợp đồng.") % self.env.user.name,
+                            message_type='comment',
+                            subtype_xmlid='mail.mt_note'
+                        )
+        return res
+
     def action_render_from_template(self):
         """Trộn dữ liệu từ hồ sơ CTV vào mẫu văn bản HTML."""
         self.ensure_one()
@@ -212,7 +241,7 @@ class ThCollaboratorContractDraft(models.Model):
             pattern = re.compile(r'\{\{\s*' + re.escape(placeholder[2:-2].strip()) + r'\s*\}\}')
             rendered = pattern.sub(str(value), rendered)
 
-        self.th_contract_html = rendered
+        self.with_context(th_rendered_from_template=True).write({'th_contract_html': rendered})
 
     def action_generate_approvers(self):
         """Tự động thiết lập danh sách 3 cấp phê duyệt theo phòng ban của CTV."""
@@ -279,12 +308,22 @@ class ThCollaboratorContractDraft(models.Model):
 
         approvers = self.th_approver_ids.sorted('th_sequence')
         approvers[1:].write({'th_status': 'waiting'})
-        approvers[:1].write({'th_status': 'pending'})
+        first_approver = approvers[:1]
+        first_approver.write({'th_status': 'pending'})
 
         self.write({
             'state': 'pending',
             'th_reject_reason': False,
         })
+
+        first_user_name = first_approver.th_user_id.name if first_approver.th_user_id else ''
+        self.message_post(
+            body=_("Người dùng <b>%s</b> đã gửi duyệt phiếu soạn hợp đồng. Lượt phê duyệt <b>Lần 1 (L1)</b> được chuyển đến: <b>%s</b>.") % (
+                self.env.user.name, first_user_name
+            ),
+            message_type='comment',
+            subtype_xmlid='mail.mt_note'
+        )
 
     def action_approve(self, approver=None):
         """Xử lý phê duyệt dòng hiện tại và ủy quyền chuyển bước tiếp theo."""
@@ -299,10 +338,20 @@ class ThCollaboratorContractDraft(models.Model):
                 raise UserError(_('Không tìm thấy lượt phê duyệt hợp lệ cho tài khoản của bạn.'))
 
         approver = approver[:1]
+        seq = approver.th_sequence
+        level_map = {10: 'Lần 1 (L1)', 20: 'Lần 2 (L2)', 30: 'Lần 3 (L3)'}
+        level_label = level_map.get(seq, f"Cấp độ {seq}")
+
         approver.write({
             'th_status': 'approved',
             'th_approved_date': fields.Datetime.now(),
         })
+
+        self.message_post(
+            body=_("Người dùng <b>%s</b> đã phê duyệt hợp đồng: <b>%s</b>.") % (self.env.user.name, level_label),
+            message_type='comment',
+            subtype_xmlid='mail.mt_note'
+        )
 
         next_approvers = self.th_approver_ids.filtered(
             lambda a: a.th_status in ['waiting', 'new'] and (
@@ -315,11 +364,26 @@ class ThCollaboratorContractDraft(models.Model):
         if next_approvers:
             next_approver = next_approvers[:1]
             next_approver.write({'th_status': 'pending'})
+            next_label = level_map.get(next_approver.th_sequence, f"Cấp độ {next_approver.th_sequence}")
+            self.message_post(
+                body=_("Chuyển tiếp lượt phê duyệt <b>%s</b> đến người duyệt: <b>%s</b>.") % (
+                    next_label, next_approver.th_user_id.name
+                ),
+                message_type='comment',
+                subtype_xmlid='mail.mt_note'
+            )
         else:
             required_approvers = self.th_approver_ids.filtered('th_required')
             if all(a.th_status == 'approved' for a in required_approvers):
                 self.write({'state': 'approved'})
                 self._action_create_official_contract()
+                self.message_post(
+                    body=_("Đã hoàn tất phê duyệt cả 3 cấp! Hợp đồng chính thức <b>%s</b> đã được tạo tự động và chuyển sang bộ phận Pháp chế.") % (
+                        self.th_contract_id.name or self.th_code
+                    ),
+                    message_type='comment',
+                    subtype_xmlid='mail.mt_note'
+                )
 
     def _action_create_official_contract(self):
         """Kết xuất tệp PDF chính thức và tạo bản ghi Hợp đồng CTV ở trạng thái legal_review."""
@@ -390,6 +454,11 @@ class ThCollaboratorContractDraft(models.Model):
             'th_approved_date': False,
         })
         self.write({'state': 'draft'})
+        self.message_post(
+            body=_("Người dùng <b>%s</b> đã chuyển phiếu soạn hợp đồng về trạng thái Dự thảo để điều chỉnh lại.") % self.env.user.name,
+            message_type='comment',
+            subtype_xmlid='mail.mt_note'
+        )
 
     def action_open_contract_editor(self):
         """Mở trình soạn thảo văn bản Summernote."""
@@ -450,4 +519,14 @@ class ThCollaboratorContractDraft(models.Model):
             'res_id': self.th_contract_id.id,
             'view_mode': 'form',
             'target': 'current',
+        }
+
+    def action_open_create_wizard(self):
+        """Mở popup wizard khởi tạo nhanh phiếu soạn hợp đồng từ mẫu."""
+        return {
+            'name': _('Tạo hợp đồng CTV từ mẫu'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'th.collaborator.contract.create.wizard',
+            'view_mode': 'form',
+            'target': 'new',
         }

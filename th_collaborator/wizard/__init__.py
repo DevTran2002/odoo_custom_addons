@@ -6,6 +6,7 @@ from . import th_collaborator_contract_template_batch_wizard
 from . import th_collaborator_contract_preview_wizard
 from . import th_collaborator_contract_editor_wizard
 from . import th_collaborator_contract_reject_wizard
+from . import th_collaborator_contract_create_wizard
 
 
 
