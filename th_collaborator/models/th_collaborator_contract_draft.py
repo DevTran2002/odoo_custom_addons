@@ -55,6 +55,23 @@ class ThCollaboratorContractDraft(models.Model):
         ('cancel', 'Đã hủy'),
     ], string='Trạng thái', default='draft', tracking=True)
 
+    th_approval_stage = fields.Selection([
+        ('draft', 'Dự thảo'),
+        ('pending_l1', 'Chờ duyệt lần 1'),
+        ('pending_l2', 'Chờ duyệt lần 2'),
+        ('pending_l3', 'Chờ duyệt lần 3'),
+        ('approved', 'Đã duyệt'),
+        ('refused', 'Bị từ chối'),
+        ('cancel', 'Đã hủy'),
+    ], string='Giai đoạn xét duyệt', compute='_compute_approval_stage', store=True, index=True, tracking=True)
+
+    th_current_approver_id = fields.Many2one(
+        'res.users',
+        string='Người đang chờ duyệt',
+        compute='_compute_current_approver',
+        store=True,
+    )
+
     th_approver_ids = fields.One2many(
         'th.collaborator.contract.draft.approver', 'th_draft_id',
         string='(Những) Người phê duyệt', copy=False)
@@ -91,6 +108,36 @@ class ThCollaboratorContractDraft(models.Model):
                 draft.th_user_status = 'cancel'
             else:
                 draft.th_user_status = False
+
+    @api.depends('state', 'th_approver_ids.th_status', 'th_approver_ids.th_sequence')
+    def _compute_approval_stage(self):
+        """Tính toán giai đoạn xét duyệt hiện tại để hiển thị phân cột trên Kanban."""
+        for draft in self:
+            if draft.state == 'draft':
+                draft.th_approval_stage = 'draft'
+            elif draft.state == 'approved':
+                draft.th_approval_stage = 'approved'
+            elif draft.state in ('refused', 'cancel'):
+                draft.th_approval_stage = draft.state
+            elif draft.state == 'pending':
+                pending_app = draft.th_approver_ids.filtered(lambda a: a.th_status == 'pending')[:1]
+                if not pending_app:
+                    draft.th_approval_stage = 'pending_l1'
+                elif pending_app.th_sequence <= 10:
+                    draft.th_approval_stage = 'pending_l1'
+                elif pending_app.th_sequence == 20:
+                    draft.th_approval_stage = 'pending_l2'
+                else:
+                    draft.th_approval_stage = 'pending_l3'
+            else:
+                draft.th_approval_stage = 'draft'
+
+    @api.depends('th_approver_ids.th_status', 'th_approver_ids.th_user_id')
+    def _compute_current_approver(self):
+        """Xác định người dùng đang cần thực hiện duyệt ở bước hiện tại."""
+        for draft in self:
+            pending_app = draft.th_approver_ids.filtered(lambda a: a.th_status == 'pending')[:1]
+            draft.th_current_approver_id = pending_app.th_user_id if pending_app else False
 
     @api.onchange('th_contract_template_id')
     def _onchange_contract_template_id(self):

@@ -192,6 +192,10 @@
                     <filter name="th_group_user" string="Người phụ trách" context="{'group_by': 'user_id'}"/>
                     <filter name="th_group_program" string="Chương trình" context="{'group_by': 'th_program'}"/>
                 </group>
+                <searchpanel>
+                    <field name="th_profile_level" string="Trạng thái cấp độ" icon="fa-filter" select="multi" enable_counters="1"/>
+                    <field name="user_id" string="Người phụ trách" icon="fa-user" enable_counters="1"/>
+                </searchpanel>
             </search></field>
     </record>
     <!-- Action Hồ sơ CTV -->

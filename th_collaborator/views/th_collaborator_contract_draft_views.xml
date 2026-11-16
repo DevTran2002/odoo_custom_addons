@@ -1,5 +1,135 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
+    <!-- Kanban View Soạn hợp đồng CTV -->
+    <record id="th_collaborator_contract_draft_kanban_view" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.draft.kanban</field>
+        <field name="model">th.collaborator.contract.draft</field>
+        <field name="arch" type="xml">
+            <kanban default_group_by="th_approval_stage" class="o_kanban_small_column" sample="1" quick_create="false">
+                <field name="id"/>
+                <field name="name"/>
+                <field name="th_code"/>
+                <field name="th_collaborator_id"/>
+                <field name="th_department_id"/>
+                <field name="th_contract_template_id"/>
+                <field name="th_approval_stage"/>
+                <field name="state"/>
+                <field name="th_current_approver_id"/>
+                <field name="user_id"/>
+                <field name="date_start"/>
+                <field name="date_end"/>
+                <field name="th_contract_html"/>
+                <templates>
+                    <t t-name="kanban-box">
+                        <div class="oe_kanban_global_click oe_kanban_card d-flex flex-column justify-content-between p-3" style="border-radius: 8px;">
+                            <div>
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <strong class="o_kanban_record_title text-primary font-weight-bold">
+                                        <field name="th_code"/>
+                                    </strong>
+                                    <field name="th_approval_stage" widget="label_selection"
+                                           options="{'classes': {'draft': 'secondary', 'pending_l1': 'warning', 'pending_l2': 'warning', 'pending_l3': 'warning', 'approved': 'success', 'refused': 'danger', 'cancel': 'dark'}}"/>
+                                </div>
+                                <div class="font-weight-bold text-dark mb-1" style="font-size: 14px;">
+                                    <field name="name"/>
+                                </div>
+                                <div class="text-muted small mb-1">
+                                    <i class="fa fa-user me-1" title="Cộng tác viên"/> <field name="th_collaborator_id"/>
+                                </div>
+                                <div class="text-muted small mb-1" t-if="record.th_department_id.raw_value">
+                                    <i class="fa fa-building-o me-1" title="Phòng ban"/> <field name="th_department_id"/>
+                                </div>
+                                <div class="text-muted small mb-1" t-if="record.th_contract_template_id.raw_value">
+                                    <i class="fa fa-file-text-o me-1" title="Mẫu hợp đồng"/> <field name="th_contract_template_id"/>
+                                </div>
+                                <div class="mt-2 pt-1 border-top" t-if="record.th_current_approver_id.raw_value and record.state.raw_value == 'pending'">
+                                    <span class="small text-danger font-weight-bold">
+                                        <i class="fa fa-hourglass-half me-1" title="Đang chờ duyệt"/> Chờ: <field name="th_current_approver_id"/>
+                                    </span>
+                                </div>
+                            </div>
+                            <div class="o_kanban_record_bottom mt-1 pt-2 d-flex justify-content-between align-items-center">
+                                <div class="oe_kanban_bottom_left">
+                                    <button name="action_preview_contract_pdf" type="object" class="btn btn-sm btn-outline-secondary" title="Xem trước hợp đồng">
+                                        <i class="fa fa-eye"/> Xem trước
+                                    </button>
+                                </div>
+                                <div class="oe_kanban_bottom_right">
+                                    <field name="user_id" widget="many2one_avatar_user"/>
+                                </div>
+                            </div>
+                        </div>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
+    <!-- Kanban View Soạn hợp đồng CTV -->
+    <record id="th_collaborator_contract_draft_kanban_view" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.draft.kanban</field>
+        <field name="model">th.collaborator.contract.draft</field>
+        <field name="arch" type="xml">
+            <kanban default_group_by="th_approval_stage" class="o_kanban_small_column" sample="1" quick_create="false">
+                <field name="id"/>
+                <field name="name"/>
+                <field name="th_code"/>
+                <field name="th_collaborator_id"/>
+                <field name="th_department_id"/>
+                <field name="th_contract_template_id"/>
+                <field name="th_approval_stage"/>
+                <field name="state"/>
+                <field name="th_current_approver_id"/>
+                <field name="user_id"/>
+                <field name="date_start"/>
+                <field name="date_end"/>
+                <field name="th_contract_html"/>
+                <templates>
+                    <t t-name="kanban-box">
+                        <div class="oe_kanban_global_click oe_kanban_card d-flex flex-column justify-content-between p-3" style="border-radius: 8px;">
+                            <div>
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <strong class="o_kanban_record_title text-primary font-weight-bold">
+                                        <field name="th_code"/>
+                                    </strong>
+                                    <field name="th_approval_stage" widget="label_selection"
+                                           options="{'classes': {'draft': 'secondary', 'pending_l1': 'warning', 'pending_l2': 'warning', 'pending_l3': 'warning', 'approved': 'success', 'refused': 'danger', 'cancel': 'dark'}}"/>
+                                </div>
+                                <div class="font-weight-bold text-dark mb-1" style="font-size: 14px;">
+                                    <field name="name"/>
+                                </div>
+                                <div class="text-muted small mb-1">
+                                    <i class="fa fa-user me-1" title="Cộng tác viên"/> <field name="th_collaborator_id"/>
+                                </div>
+                                <div class="text-muted small mb-1" t-if="record.th_department_id.raw_value">
+                                    <i class="fa fa-building-o me-1" title="Phòng ban"/> <field name="th_department_id"/>
+                                </div>
+                                <div class="text-muted small mb-1" t-if="record.th_contract_template_id.raw_value">
+                                    <i class="fa fa-file-text-o me-1" title="Mẫu hợp đồng"/> <field name="th_contract_template_id"/>
+                                </div>
+                                <div class="mt-2 pt-1 border-top" t-if="record.th_current_approver_id.raw_value and record.state.raw_value == 'pending'">
+                                    <span class="small text-danger font-weight-bold">
+                                        <i class="fa fa-hourglass-half me-1" title="Đang chờ duyệt"/> Chờ: <field name="th_current_approver_id"/>
+                                    </span>
+                                </div>
+                            </div>
+                            <div class="o_kanban_record_bottom mt-2 pt-2 border-top d-flex justify-content-between align-items-center">
+                                <div class="oe_kanban_bottom_left">
+                                    <button name="action_preview_contract_pdf" type="object" class="btn btn-sm btn-outline-secondary" title="Xem trước hợp đồng">
+                                        <i class="fa fa-eye"/> Xem trước
+                                    </button>
+                                </div>
+                                <div class="oe_kanban_bottom_right">
+                                    <field name="user_id" widget="many2one_avatar_user"/>
+                                </div>
+                            </div>
+                        </div>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
     <!-- Tree View Soạn hợp đồng CTV -->
     <record id="th_collaborator_contract_draft_tree_view" model="ir.ui.view">
         <field name="name">th.collaborator.contract.draft.tree</field>
@@ -13,11 +143,17 @@
                 <field name="th_contract_template_id"/>
                 <field name="date_start"/>
                 <field name="date_end"/>
-                <field name="state" widget="badge"
+                <field name="th_approval_stage" widget="badge"
+                       decoration-muted="th_approval_stage == 'draft'"
+                       decoration-warning="th_approval_stage in ('pending_l1', 'pending_l2', 'pending_l3')"
+                       decoration-success="th_approval_stage == 'approved'"
+                       decoration-danger="th_approval_stage in ('refused', 'cancel')"/>
+                <field name="state" widget="badge" optional="hide"
                        decoration-muted="state == 'draft'"
                        decoration-warning="state == 'pending'"
                        decoration-success="state == 'approved'"
                        decoration-danger="state in ('refused', 'cancel')"/>
+                <field name="th_current_approver_id" optional="show"/>
                 <field name="th_user_status" optional="show"/>
                 <field name="th_contract_id" optional="show"/>
             </tree>
@@ -157,9 +293,13 @@
                 <field name="th_contract_template_id"/>
                 <filter name="filter_state_draft" string="Dự thảo" domain="[('state', '=', 'draft')]"/>
                 <filter name="filter_state_pending" string="Chờ duyệt" domain="[('state', '=', 'pending')]"/>
+                <filter name="filter_stage_pending_l1" string="Chờ duyệt L1" domain="[('th_approval_stage', '=', 'pending_l1')]"/>
+                <filter name="filter_stage_pending_l2" string="Chờ duyệt L2" domain="[('th_approval_stage', '=', 'pending_l2')]"/>
+                <filter name="filter_stage_pending_l3" string="Chờ duyệt L3" domain="[('th_approval_stage', '=', 'pending_l3')]"/>
                 <filter name="filter_state_refused" string="Bị từ chối" domain="[('state', '=', 'refused')]"/>
                 <filter name="filter_state_approved" string="Đã duyệt" domain="[('state', '=', 'approved')]"/>
                 <group expand="0" string="Gom nhóm theo">
+                    <filter string="Giai đoạn xét duyệt" name="group_by_approval_stage" context="{'group_by': 'th_approval_stage'}"/>
                     <filter string="Phòng ban" name="group_by_department" context="{'group_by': 'th_department_id'}"/>
                     <filter string="Mẫu hợp đồng" name="group_by_template" context="{'group_by': 'th_contract_template_id'}"/>
                     <filter string="Trạng thái" name="group_by_state" context="{'group_by': 'state'}"/>
@@ -172,9 +312,9 @@
     <record id="th_collaborator_contract_draft_action" model="ir.actions.act_window">
         <field name="name">Soạn hợp đồng</field>
         <field name="res_model">th.collaborator.contract.draft</field>
-        <field name="view_mode">tree,form</field>
+        <field name="view_mode">kanban,tree,form</field>
         <field name="search_view_id" ref="th_collaborator_contract_draft_search_view"/>
-        <field name="context">{'search_default_filter_state_draft': 1, 'search_default_filter_state_pending': 1, 'search_default_filter_state_refused': 1}</field>
+        <field name="context">{}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">
                 Tạo phiếu soạn hợp đồng mới cho Cộng tác viên đạt Level 4
