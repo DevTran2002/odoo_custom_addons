@@ -64,7 +64,7 @@ class ThCollaboratorContract(models.Model):
         ('legal_review', 'Chờ duyệt'),
         ('approved', 'Đã duyệt'),
         ('sent', 'Gửi mail'),
-        ('submitted', 'Chờ duyệt'),
+        ('submitted', 'Kiểm tra'),
         ('pending_sign', 'Chờ ký'),
         ('close', 'Hoàn tất'),
         ('mail_error', 'Gửi mail lỗi'),
@@ -112,6 +112,17 @@ class ThCollaboratorContract(models.Model):
         string='HĐ CTV nộp', compute='_compute_contract_file_info', store=True)
     th_final_file_name = fields.Char(
         string='HĐ đủ 2 chữ ký', compute='_compute_contract_file_info', store=True)
+
+    th_contract_template_id = fields.Many2one(
+        'th.collaborator.contract.template', string='Mẫu hợp đồng', tracking=True)
+    th_contract_html = fields.Html(
+        string='Nội dung hợp đồng sau khi merge', sanitize=False)
+    th_is_locked = fields.Boolean(
+        string='Đã khóa nội dung', default=False, copy=False, tracking=True)
+    th_source_type = fields.Selection([
+        ('upload', 'Tải file lên'),
+        ('template', 'Soạn từ mẫu'),
+    ], string='Nguồn tạo hợp đồng', default='upload', tracking=True)
 
     th_is_readonly = fields.Boolean(
         string='Khóa chỉnh sửa', compute='_compute_is_readonly')
@@ -357,11 +368,12 @@ class ThCollaboratorContract(models.Model):
                     )
 
                 if new_state == 'legal_review':
-                    has_company_file = bool(
-                        rec.th_company_attachment_ids or
-                        rec.th_document_ids.filtered(lambda d: d.th_document_type in ('company_raw', 'company_signed'))
-                    )
-                    if not has_company_file:
+                    if current_state not in ('draft', 'legal_review'):
+                        raise UserError(
+                            _('Hợp đồng "%s" phải ở trạng thái "Dự thảo" trước khi chuyển sang "Chờ duyệt".')
+                            % rec.name
+                        )
+                    if not rec._has_company_contract_file():
                         raise UserError(
                             _('Không thể chuyển sang trạng thái "Chờ duyệt": Hợp đồng "%s" chưa có tệp hợp đồng do công ty tải lên.')
                             % rec.name
@@ -388,11 +400,7 @@ class ThCollaboratorContract(models.Model):
                             _('Hợp đồng "%s" phải được Bộ phận Pháp chế phê duyệt (ở trạng thái "Đã duyệt") trước khi chuyển sang trạng thái "Gửi mail".')
                             % rec.name
                         )
-                    has_company_file = bool(
-                        rec.th_company_attachment_ids or
-                        rec.th_document_ids.filtered(lambda d: d.th_document_type in ('company_raw', 'company_signed'))
-                    )
-                    if not has_company_file:
+                    if not rec._has_company_contract_file():
                         raise UserError(
                             _('Không thể chuyển sang trạng thái "Gửi mail": Hợp đồng "%s" chưa có tệp hợp đồng do công ty tải lên.')
                             % rec.name
@@ -488,23 +496,266 @@ class ThCollaboratorContract(models.Model):
             if attachments:
                 attachments.write({'res_model': rec._name, 'res_id': rec.id})
 
+    def _has_company_contract_file(self):
+        """Kiểm tra hợp đồng đã có tệp do công ty tải lên (bản ký số hoặc chưa ký số)."""
+        self.ensure_one()
+        return bool(
+            self.th_company_attachment_ids or
+            self.th_document_ids.filtered(lambda d: d.th_document_type in ('company_raw', 'company_signed'))
+        )
+
+    @api.model
+    def _format_batch_skip_lines(self, skipped_records, limit=10):
+        """Định dạng danh sách hợp đồng bị bỏ qua kèm lý do khi xử lý hàng loạt."""
+        lines = [
+            f"- {rec.th_code or rec.name} ({rec.th_collaborator_id.name or _('Chưa rõ CTV')}): {reason}"
+            for rec, reason in skipped_records[:limit]
+        ]
+        if len(skipped_records) > limit:
+            lines.append(_('- ... và %s hợp đồng khác.') % (len(skipped_records) - limit))
+        return '\n'.join(lines)
+
     def action_set_draft(self):
         """Chuyển hợp đồng về trạng thái dự thảo."""
         self.write({'state': 'draft'})
 
+    def _get_template_render_context(self):
+        """Thu thập và định dạng dữ liệu CTV và hợp đồng để thay thế vào mẫu."""
+        self.ensure_one()
+        collab = self.th_collaborator_id
+        today = fields.Date.context_today(self)
+        collab_name = collab.name or ""
+
+        # Chuẩn bị khung chữ ký số neo vị trí
+        signature_company_html = (
+            '<table style="width: 100%; border: none; margin-top: 30px; border-collapse: collapse;">'
+            '<tr>'
+            '<td style="width: 50%; text-align: center; vertical-align: top; border: none; padding: 10px;">'
+            '<strong>ĐẠI DIỆN BÊN A</strong><br/>'
+            '<em>(Ký số điện tử và đóng dấu)</em><br/>'
+            '<div data-sign-anchor="company" style="min-height: 90px; padding: 10px 0;"></div>'
+            '<strong>CÔNG TY CỔ PHẦN TƯ VẤN DỊCH VỤ ĐÀO TẠO AUM VIỆT NAM</strong>'
+            '</td>'
+            '<td style="width: 50%; text-align: center; vertical-align: top; border: none; padding: 10px;">'
+            '<strong>ĐẠI DIỆN BÊN B</strong><br/>'
+            '<em>(Ký số điện tử)</em><br/>'
+            '<div data-sign-anchor="collaborator" style="min-height: 90px; padding: 10px 0;"></div>'
+            f'<strong>{collab_name}</strong>'
+            '</td>'
+            '</tr>'
+            '</table>'
+        )
+        signature_collaborator_html = (
+            '<div data-sign-anchor="collaborator" style="min-height: 90px; padding: 10px 0; text-align: center;">'
+            f'<strong>{collab_name}</strong>'
+            '</div>'
+        )
+
+        return {
+            'ctv_name': collab.name or '........................',
+            'ctv_birthday': collab.th_birthday.strftime('%d/%m/%Y') if collab.th_birthday else '........................',
+            'ctv_cccd': collab.th_identification_id or '........................',
+            'ctv_cccd_date': collab.th_id_issue_date.strftime('%d/%m/%Y') if collab.th_id_issue_date else '........................',
+            'ctv_cccd_place': collab.th_id_issue_place or '........................',
+            'ctv_permanent_address': collab.th_permanent_address or '........................',
+            'ctv_phone': collab.th_phone or self.th_phone or '........................',
+            'ctv_email': collab.th_email or self.th_email or '........................',
+            'ctv_tax_code': collab.th_tax_code or '........................',
+            'ctv_bank_account': collab.th_bank_account_number or '........................',
+            'ctv_bank_name': collab.th_bank_name or '........................',
+            'ctv_bank_branch': collab.th_bank_branch or '........................',
+            'contract_code': self.th_code or '........................',
+            'contract_name': self.name or '........................',
+            'contract_type': ', '.join(self.th_contract_type_ids.mapped('name')) or '........................',
+            'date_start': self.date_start.strftime('%d/%m/%Y') if self.date_start else '........................',
+            'date_end': self.date_end.strftime('%d/%m/%Y') if self.date_end else '........................',
+            'program': collab.th_program or self.name or '........................',
+            'current_day': f"{today.day:02d}",
+            'current_month': f"{today.month:02d}",
+            'current_year': f"{today.year}",
+            'signature_company': signature_company_html,
+            'signature_collaborator': signature_collaborator_html,
+        }
+
+    def action_render_from_template(self):
+        """Trộn dữ liệu thông tin CTV và hợp đồng vào mẫu đã chọn."""
+        for rec in self:
+            if rec.state != 'draft':
+                raise UserError(_('Chỉ có thể soạn hợp đồng từ mẫu khi hợp đồng ở trạng thái "Dự thảo".'))
+            if rec.th_is_locked:
+                raise UserError(_('Hợp đồng "%s" đã khóa nội dung. Vui lòng mở khóa trước khi thực hiện soạn lại.') % rec.name)
+            if not rec.th_contract_template_id:
+                raise UserError(_('Vui lòng chọn Mẫu hợp đồng trước khi thực hiện soạn nội dung cho hợp đồng "%s".') % rec.name)
+            if not rec.th_contract_template_id.body_html:
+                raise UserError(_('Mẫu hợp đồng "%s" chưa có nội dung văn bản.') % rec.th_contract_template_id.name)
+
+            ctx = rec._get_template_render_context()
+            rendered_html = rec.th_contract_template_id.body_html
+            for key, val in ctx.items():
+                rendered_html = re.sub(r'\{\{\s*' + re.escape(key) + r'\s*\}\}', str(val), rendered_html)
+
+            rec.write({
+                'th_contract_html': rendered_html,
+                'th_source_type': 'template',
+            })
+            rec.message_post(body=_('Đã nạp và trộn dữ liệu hợp đồng từ mẫu: %s') % rec.th_contract_template_id.name)
+
+    def action_unlock_contract_content(self):
+        """Mở khóa nội dung văn bản để nhân sự BOF chỉnh sửa lại trước khi trình duyệt."""
+        for rec in self:
+            if rec.state not in ('draft', 'legal_review'):
+                raise UserError(_('Chỉ có thể mở khóa nội dung khi hợp đồng ở trạng thái "Dự thảo" hoặc "Chờ duyệt".'))
+            rec.write({'th_is_locked': False})
+            rec.message_post(body=_('Đã mở khóa nội dung hợp đồng để chỉnh sửa lại.'))
+
+    def action_preview_contract_pdf(self):
+        """Mở cửa sổ xem trước PDF trực tiếp trên giao diện Odoo mà không tải tệp về máy."""
+        self.ensure_one()
+        if not self.th_contract_html:
+            raise UserError(_('Hợp đồng "%s" chưa có nội dung văn bản. Vui lòng bấm "Áp dụng từ mẫu" trước khi xem trước.') % self.name)
+
+        report_xmlid = 'th_collaborator.action_report_th_collaborator_contract'
+        pdf_content, _unused = self.env['ir.actions.report']._render_qweb_pdf(report_xmlid, self.ids)
+
+        wizard = self.env['th.collaborator.contract.preview.wizard'].create({
+            'th_contract_id': self.id,
+            'th_pdf_file': base64.b64encode(pdf_content),
+            'th_pdf_filename': f'Xem_truoc_{self.name or "HopDong"}.pdf',
+            'th_preview_url': f'/report/pdf/{report_xmlid}/{self.id}',
+        })
+
+        return {
+            'name': _('Xem trước hợp đồng - %s') % (self.name or ''),
+            'type': 'ir.actions.act_window',
+            'res_model': 'th.collaborator.contract.preview.wizard',
+            'res_id': wizard.id,
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {'dialog_size': 'extra-large'},
+        }
+
+    def action_generate_contract_pdf(self):
+        """Kết xuất tệp PDF chính thức từ nội dung đã soạn, lưu tệp và khóa nội dung trình duyệt."""
+        report_xmlid = 'th_collaborator.action_report_th_collaborator_contract'
+        for rec in self:
+            if not rec.th_contract_html:
+                raise UserError(_('Hợp đồng "%s" chưa có nội dung văn bản để kết xuất PDF.') % rec.name)
+
+            # Render nội dung file PDF qua wkhtmltopdf
+            pdf_content, _unused = self.env['ir.actions.report']._render_qweb_pdf(report_xmlid, rec.ids)
+
+            phone = rec.th_phone or rec.th_collaborator_id.th_phone or 'NoPhone'
+            collab_name = re.sub(r'[^\w\s-]', '', rec.th_collaborator_id.name or 'CTV').strip().replace(' ', '_')
+            code = re.sub(r'[^\w\s-]', '', rec.th_code or 'HD').strip().replace(' ', '_')
+            file_name = f"{phone}_{collab_name}_{code}.pdf"
+
+            # Tạo bản ghi ir.attachment lưu trữ file PDF
+            attachment = self.env['ir.attachment'].create({
+                'name': file_name,
+                'datas': base64.b64encode(pdf_content),
+                'mimetype': 'application/pdf',
+                'res_model': rec._name,
+                'res_id': rec.id,
+            })
+
+            # Gắn vào th_company_attachment_ids và đánh dấu khóa
+            rec.write({
+                'th_company_attachment_ids': [Command.link(attachment.id)],
+                'th_contract_flow': 'raw_template',
+                'th_is_locked': True,
+            })
+
+            # Tạo bản ghi chi tiết trong danh sách tệp th_document_ids
+            self.env['th.collaborator.contract.document'].create({
+                'th_contract_id': rec.id,
+                'name': file_name,
+                'th_document_type': 'company_raw',
+                'th_file': base64.b64encode(pdf_content),
+                'th_file_name': file_name,
+                'th_attachment_id': attachment.id,
+                'th_uploaded_by': 'company',
+                'th_notes': _('Được tạo tự động từ Mẫu hợp đồng: %s') % (rec.th_contract_template_id.name or _('Mẫu hệ thống')),
+            })
+
+            rec.message_post(body=_('Đã kết xuất thành công tệp hợp đồng PDF "%s" từ mẫu và khóa nội dung để trình duyệt.') % file_name)
+
+        return True
+
     def action_submit_legal_review(self):
         """Chuyển hợp đồng sang trạng thái Chờ duyệt (pháp chế duyệt)."""
+        state_selection = dict(self._fields['state'].selection)
         for rec in self:
             if rec.th_is_readonly:
                 raise UserError(_('Hợp đồng "%s" đã khóa, không thể gửi kiểm duyệt.') % rec.name)
-            has_company_file = bool(
-                rec.th_company_attachment_ids or
-                rec.th_document_ids.filtered(lambda d: d.th_document_type in ('company_raw', 'company_signed'))
-            )
-            if not has_company_file:
+            if rec.state != 'draft':
+                state_label = state_selection.get(rec.state, rec.state)
+                raise UserError(
+                    _('Hợp đồng "%s" đang ở trạng thái "%s". Chỉ hợp đồng ở trạng thái "Dự thảo" mới có thể gửi duyệt pháp chế.')
+                    % (rec.name, state_label)
+                )
+            if not rec._has_company_contract_file():
                 raise UserError(_('Không thể gửi kiểm duyệt: Hợp đồng "%s" chưa có tệp hợp đồng do công ty tải lên.') % rec.name)
             rec.write({'state': 'legal_review'})
             rec.message_post(body=_('Hồ sơ hợp đồng đã được chuyển sang Bộ phận Pháp chế để kiểm duyệt trước khi gửi email.'))
+
+    def action_submit_legal_review_batch(self):
+        """Gửi duyệt pháp chế hàng loạt cho các hợp đồng đang ở trạng thái Dự thảo và đã có tệp công ty."""
+        if not self:
+            raise UserError(_('Vui lòng chọn ít nhất một hợp đồng để gửi duyệt pháp chế.'))
+
+        valid_contracts = self.env['th.collaborator.contract']
+        skipped_records = []
+        state_selection = dict(self._fields['state'].selection)
+
+        for rec in self:
+            if rec.th_is_readonly:
+                skipped_records.append((rec, _('Hợp đồng đã hoàn tất hoặc đã hủy')))
+            elif rec.state != 'draft':
+                state_label = state_selection.get(rec.state, rec.state)
+                skipped_records.append((rec, _('Đang ở trạng thái "%s" (chỉ gửi duyệt từ Dự thảo)') % state_label))
+            elif not rec._has_company_contract_file():
+                skipped_records.append((rec, _('Chưa có tệp hợp đồng do công ty tải lên')))
+            else:
+                valid_contracts |= rec
+
+        if not valid_contracts:
+            skip_details = self._format_batch_skip_lines(skipped_records)
+            raise UserError(
+                _('Không có hợp đồng nào đủ điều kiện gửi duyệt pháp chế trong các bản ghi đã chọn.\n\nChi tiết các hợp đồng bị bỏ qua:\n%s')
+                % skip_details
+            )
+
+        # Cập nhật trạng thái hàng loạt rồi ghi nhật ký chatter cho từng hợp đồng hợp lệ
+        valid_contracts.write({'state': 'legal_review'})
+        for rec in valid_contracts:
+            rec.message_post(
+                body=_('Hồ sơ hợp đồng đã được %s chuyển sang Bộ phận Pháp chế để kiểm duyệt hàng loạt trước khi gửi email.')
+                % self.env.user.name
+            )
+
+        summary_lines = [
+            _('Đã gửi duyệt pháp chế thành công %s/%s hợp đồng đã chọn.') % (len(valid_contracts), len(self))
+        ]
+        if skipped_records:
+            summary_lines.append(_('\nDanh sách hợp đồng bị bỏ qua (%s):') % len(skipped_records))
+            summary_lines.append(self._format_batch_skip_lines(skipped_records))
+
+        _logger.info(
+            'Gửi duyệt pháp chế hàng loạt: thành công %s, bỏ qua %s (người thực hiện: %s)',
+            len(valid_contracts), len(skipped_records), self.env.user.login
+        )
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Gửi duyệt pháp chế hàng loạt'),
+                'message': '\n'.join(summary_lines),
+                'type': 'warning' if skipped_records else 'success',
+                'sticky': bool(skipped_records),
+                'next': {'type': 'ir.actions.act_window_close'},
+            }
+        }
 
     def action_legal_approve(self):
         """Pháp chế chấp nhận duyệt hợp đồng đạt yêu cầu."""
@@ -562,8 +813,11 @@ class ThCollaboratorContract(models.Model):
                 raise UserError(_('Hợp đồng "%s" đã khóa, không thể thao tác.') % rec.name)
             if rec.state != 'legal_review':
                 raise UserError(_('Hợp đồng "%s" không ở trạng thái "Chờ duyệt".') % rec.name)
-            rec.write({'state': 'draft'})
-            rec.message_post(body=_('Bộ phận Pháp chế (%s) không chấp nhận duyệt và yêu cầu nhân viên phụ trách kiểm tra, cập nhật lại hợp đồng (trả về Dự thảo).') % self.env.user.name)
+            rec.write({
+                'state': 'draft',
+                'th_is_locked': False,
+            })
+            rec.message_post(body=_('Bộ phận Pháp chế (%s) không chấp nhận duyệt và yêu cầu nhân viên phụ trách kiểm tra, cập nhật lại hợp đồng (trả về Dự thảo và mở khóa nội dung).') % self.env.user.name)
 
     def action_set_sent(self):
         """Chuyển hợp đồng sang trạng thái Gửi mail thủ công."""

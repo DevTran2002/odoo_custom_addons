@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Tree View Mẫu hợp đồng -->
+    <record id="th_collaborator_contract_template_tree_view" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.template.tree</field>
+        <field name="model">th.collaborator.contract.template</field>
+        <field name="arch" type="xml">
+            <tree string="Mẫu hợp đồng CTV">
+                <field name="th_code"/>
+                <field name="name"/>
+                <field name="th_program"/>
+                <field name="th_contract_type_ids" widget="many2many_tags"/>
+                <field name="th_contract_count"/>
+                <field name="state" widget="badge"
+                       decoration-info="state == 'draft'"
+                       decoration-success="state == 'approved'"
+                       decoration-muted="state == 'deprecated'"/>
+                <field name="active" widget="boolean_toggle"/>
+            </tree>
+        </field>
+    </record>
+
+    <!-- Form View Mẫu hợp đồng -->
+    <record id="th_collaborator_contract_template_form_view" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.template.form</field>
+        <field name="model">th.collaborator.contract.template</field>
+        <field name="arch" type="xml">
+            <form string="Mẫu hợp đồng CTV">
+                <header>
+                    <button name="action_set_approved" string="Phê duyệt áp dụng"
+                            type="object" class="btn-primary"
+                            states="draft"
+                            groups="th_collaborator.th_role_collaborator_manager"/>
+                    <button name="action_set_draft" string="Chuyển về dự thảo"
+                            type="object"
+                            states="approved,deprecated"
+                            groups="th_collaborator.th_role_collaborator_manager"/>
+                    <button name="action_set_deprecated" string="Ngừng áp dụng"
+                            type="object"
+                            states="approved"
+                            groups="th_collaborator.th_role_collaborator_manager"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,approved,deprecated"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button class="oe_stat_button" type="action"
+                                name="%(th_collaborator.th_collaborator_contract_action)d"
+                                context="{'search_default_th_contract_template_id': active_id, 'default_th_contract_template_id': active_id}"
+                                icon="fa-file-text-o">
+                            <field name="th_contract_count" widget="statinfo" string="Hợp đồng"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <label for="name" string="Tên mẫu hợp đồng" class="oe_edit_only"/>
+                        <h1>
+                            <field name="name" placeholder="Ví dụ: Mẫu Hợp đồng CTV Truyền thông 3 tháng"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="th_code" placeholder="HDCTV-MKT-3T"/>
+                            <field name="th_program" placeholder="Ví dụ: OM'E"/>
+                        </group>
+                        <group>
+                            <field name="th_contract_type_ids" widget="many2many_tags"
+                                   options="{'color_field': 'th_color', 'no_create_edit': True}"
+                                   placeholder="Chọn loại hợp đồng áp dụng..."/>
+                            <field name="active" widget="boolean_toggle"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Soạn thảo mẫu văn bản (A4)" name="template_content">
+                            <div class="alert alert-info d-print-none" role="alert" style="margin-bottom: 15px;">
+                                <strong>Bảng tra cứu thẻ trường dữ liệu (Placeholder):</strong>
+                                <p class="mb-1">Sao chép các mã thẻ dưới đây vào nội dung mẫu văn bản. Khi soạn hợp đồng, hệ thống sẽ tự động thay thế bằng dữ liệu thực tế của Cộng tác viên:</p>
+                                <div class="row">
+                                    <div class="col-md-4">
+                                        <strong>1. Thông tin CTV:</strong><br/>
+                                        <code>{{ ctv_name }}</code>: Họ và tên CTV<br/>
+                                        <code>{{ ctv_birthday }}</code>: Ngày sinh (dd/mm/yyyy)<br/>
+                                        <code>{{ ctv_cccd }}</code>: Số CCCD<br/>
+                                        <code>{{ ctv_cccd_date }}</code>: Ngày cấp CCCD<br/>
+                                        <code>{{ ctv_cccd_place }}</code>: Nơi cấp CCCD<br/>
+                                        <code>{{ ctv_permanent_address }}</code>: Địa chỉ thường trú<br/>
+                                        <code>{{ ctv_phone }}</code>: Số điện thoại<br/>
+                                        <code>{{ ctv_email }}</code>: Email CTV<br/>
+                                        <code>{{ ctv_tax_code }}</code>: Mã số thuế cá nhân<br/>
+                                        <code>{{ ctv_bank_account }}</code>: Số tài khoản ngân hàng<br/>
+                                        <code>{{ ctv_bank_name }}</code>: Tại ngân hàng<br/>
+                                        <code>{{ ctv_bank_branch }}</code>: Chi nhánh ngân hàng
+                                    </div>
+                                    <div class="col-md-4">
+                                        <strong>2. Thông tin Hợp đồng:</strong><br/>
+                                        <code>{{ contract_code }}</code>: Mã hợp đồng<br/>
+                                        <code>{{ contract_name }}</code>: Tên hợp đồng<br/>
+                                        <code>{{ contract_type }}</code>: Tên loại hợp đồng<br/>
+                                        <code>{{ date_start }}</code>: Ngày bắt đầu (dd/mm/yyyy)<br/>
+                                        <code>{{ date_end }}</code>: Ngày kết thúc (dd/mm/yyyy)<br/>
+                                        <code>{{ program }}</code>: Tên chương trình / dự án<br/>
+                                        <code>{{ current_day }}</code>: Ngày soạn (dd)<br/>
+                                        <code>{{ current_month }}</code>: Tháng soạn (mm)<br/>
+                                        <code>{{ current_year }}</code>: Năm soạn (yyyy)
+                                    </div>
+                                    <div class="col-md-4">
+                                        <strong>3. Khung Chữ ký số (Phase 2):</strong><br/>
+                                        <code>{{ signature_company }}</code>: Khung ký Bên A (Công ty - Neo HSM)<br/>
+                                        <code>{{ signature_collaborator }}</code>: Khung ký Bên B (CTV - Neo SmartCA)
+                                    </div>
+                                </div>
+                            </div>
+                            <field name="body_html" class="oe_read_only_hidden" widget="html"
+                                   options="{'style-inline': true}"
+                                   placeholder="Soạn thảo nội dung mẫu hợp đồng tại đây hoặc dán nội dung từ Word sang..."/>
+                        </page>
+                        <page string="Mô tả / Hướng dẫn áp dụng" name="template_description">
+                            <field name="th_description" placeholder="Nhập ghi chú hoặc hướng dẫn sử dụng mẫu này cho nhân viên..."/>
+                        </page>
+                    </notebook>
+                </sheet>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids" widget="mail_followers"/>
+                    <field name="activity_ids" widget="mail_activity"/>
+                    <field name="message_ids" widget="mail_thread"/>
+                </div>
+            </form>
+        </field>
+    </record>
+
+    <!-- Search View Mẫu hợp đồng -->
+    <record id="th_collaborator_contract_template_search_view" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.template.search</field>
+        <field name="model">th.collaborator.contract.template</field>
+        <field name="arch" type="xml">
+            <search string="Mẫu hợp đồng CTV">
+                <field name="name"/>
+                <field name="th_code"/>
+                <field name="th_program"/>
+                <filter name="filter_approved" string="Đang áp dụng" domain="[('state', '=', 'approved')]"/>
+                <filter name="filter_draft" string="Dự thảo" domain="[('state', '=', 'draft')]"/>
+                <filter name="filter_archived" string="Đã lưu trữ" domain="[('active', '=', False)]"/>
+                <group expand="0" string="Nhóm theo">
+                    <filter name="group_by_state" string="Trạng thái" context="{'group_by': 'state'}"/>
+                    <filter name="group_by_program" string="Chương trình" context="{'group_by': 'th_program'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Window Action Mẫu hợp đồng -->
+    <record id="th_collaborator_contract_template_action" model="ir.actions.act_window">
+        <field name="name">Mẫu hợp đồng</field>
+        <field name="res_model">th.collaborator.contract.template</field>
+        <field name="view_mode">tree,form</field>
+        <field name="search_view_id" ref="th_collaborator_contract_template_search_view"/>
+        <field name="context">{'search_default_filter_approved': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Tạo mẫu hợp đồng cộng tác viên đầu tiên
+            </p>
+            <p>
+                Quản lý tập trung các mẫu hợp đồng, mẫu phụ lục với các thẻ trường tự động điền thông tin CTV và khung chữ ký số.
+            </p>
+        </field>
+    </record>
+</odoo>

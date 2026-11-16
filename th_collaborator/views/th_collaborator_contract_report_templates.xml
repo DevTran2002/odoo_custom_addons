@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Khổ giấy A4 chuẩn hành chính (Nghị định 30/2020/NĐ-CP) -->
+    <record id="paperformat_th_contract_a4" model="report.paperformat">
+        <field name="name">Hợp đồng A4 chuẩn hành chính (Top 20mm, Bottom 20mm, Left 20mm, Right 15mm)</field>
+        <field name="default" eval="False"/>
+        <field name="format">A4</field>
+        <field name="page_height">0</field>
+        <field name="page_width">0</field>
+        <field name="orientation">Portrait</field>
+        <field name="margin_top">20</field>
+        <field name="margin_bottom">20</field>
+        <field name="margin_left">20</field>
+        <field name="margin_right">15</field>
+        <field name="header_line" eval="False"/>
+        <field name="header_spacing">0</field>
+        <field name="dpi">96</field>
+    </record>
+
+    <!-- Report Action Kết xuất PDF Hợp đồng CTV -->
+    <record id="action_report_th_collaborator_contract" model="ir.actions.report">
+        <field name="name">Bản in Hợp đồng CTV</field>
+        <field name="model">th.collaborator.contract</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">th_collaborator.report_contract_document</field>
+        <field name="report_file">th_collaborator.report_contract_document</field>
+        <field name="print_report_name">'%s_%s' % (object.th_collaborator_id.th_phone or '', object.name)</field>
+        <field name="binding_model_id" eval="False"/>
+        <field name="paperformat_id" ref="paperformat_th_contract_a4"/>
+    </record>
+
+    <!-- QWeb Template cho Hợp đồng CTV -->
+    <template id="report_contract_document">
+        <t t-call="web.basic_layout">
+            <t t-foreach="docs" t-as="doc">
+                <div class="page" style="font-family: 'Times New Roman', 'DejaVu Sans', serif; font-size: 13pt; line-height: 1.45; color: #000;">
+                    <style>
+                        .page table { width: 100%; border-collapse: collapse; }
+                        .page table td, .page table th { padding: 4px 6px; }
+                        .page .page-break { page-break-after: always; }
+                        .page table.table-borderless td { border: none !important; }
+                    </style>
+                    <t t-if="doc.th_contract_html">
+                        <t t-out="doc.th_contract_html"/>
+                    </t>
+                    <t t-else="">
+                        <div class="alert alert-warning text-center" style="margin-top: 50px;">
+                            <h4>Hợp đồng chưa có nội dung văn bản</h4>
+                            <p>Vui lòng chọn mẫu hợp đồng và bấm nút "Soạn từ mẫu" trên hồ sơ hợp đồng trước khi kết xuất PDF.</p>
+                        </div>
+                    </t>
+                </div>
+            </t>
+        </t>
+    </template>
+</odoo>

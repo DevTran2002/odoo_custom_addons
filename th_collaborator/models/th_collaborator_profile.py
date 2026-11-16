@@ -32,6 +32,19 @@ class ThCollaboratorProfile(models.Model):
     user_id = fields.Many2one(
         'res.users', string='Người phụ trách', tracking=True,
         default=lambda self: self.env.user)
+    th_profile_level = fields.Selection([
+        ('L0', 'L0 - Phát sinh nguồn'),
+        ('L1', 'L1 - Đủ thông tin cơ bản'),
+        ('L2', 'L2 - Đủ hồ sơ ký HĐ'),
+        ('L3', 'L3 - Đạt tiêu chuẩn chuyên môn'),
+        ('L4', 'L4 - Đủ tiêu chuẩn ký HĐ'),
+    ], string='Cấp độ hồ sơ', default='L0', tracking=True, index=True)
+    th_is_qualified_for_contract = fields.Boolean(
+        string='Đủ điều kiện ký HĐ',
+        compute='_compute_qualified_for_contract',
+        store=True,
+        index=True
+    )
 
     th_identification_id = fields.Char(string='Số CCCD', index=True, tracking=True)
     th_id_issue_date = fields.Date(string='Ngày cấp CCCD', tracking=True)
@@ -76,6 +89,12 @@ class ThCollaboratorProfile(models.Model):
         """Đếm tổng số lượng hợp đồng của CTV."""
         for rec in self:
             rec.th_contract_count = len(rec.th_contract_ids)
+
+    @api.depends('th_profile_level')
+    def _compute_qualified_for_contract(self):
+        """Đánh dấu CTV đã đạt cấp độ L4 sẵn sàng ký kết hợp đồng."""
+        for rec in self:
+            rec.th_is_qualified_for_contract = (rec.th_profile_level == 'L4')
 
     @api.model
     def _normalize_phone(self, phone):

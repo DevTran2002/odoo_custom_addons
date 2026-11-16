@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Giao diện xem trước PDF trực tiếp trên hệ thống -->
+    <record id="view_th_collaborator_contract_preview_wizard_form" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.preview.wizard.form</field>
+        <field name="model">th.collaborator.contract.preview.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Xem trước văn bản hợp đồng" class="th_contract_preview_modal">
+                <field name="th_contract_id" invisible="1"/>
+                <field name="th_preview_url" invisible="1"/>
+                <field name="th_pdf_filename" invisible="1"/>
+
+                <div class="th_pdf_viewer_container">
+                    <field name="th_pdf_file" widget="pdf_viewer" filename="th_pdf_filename" readonly="1" nolabel="1"/>
+                </div>
+
+                <footer>
+                    <button name="action_generate_contract_pdf" string="Chốt &amp; Kết xuất PDF" type="object" class="btn-primary"/>
+                    <button name="action_open_in_new_tab" string="Mở trên trang mới" type="object" class="btn-secondary" icon="fa-external-link"/>
+                    <button string="Đóng" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

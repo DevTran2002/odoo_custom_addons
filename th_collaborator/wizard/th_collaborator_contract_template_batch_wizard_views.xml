@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Form View Wizard Soạn hợp đồng hàng loạt từ mẫu -->
+    <record id="th_collaborator_contract_template_batch_wizard_form_view" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.template.batch.wizard.form</field>
+        <field name="model">th.collaborator.contract.template.batch.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Soạn hợp đồng hàng loạt từ mẫu">
+                <div class="alert alert-info" role="alert">
+                    <p class="mb-0">
+                        <strong>Quy trình F2.1 &amp; F2.2:</strong> Hệ thống sẽ tự động ghép dữ liệu CTV vào Mẫu hợp đồng đã chọn cho các hồ sơ hợp lệ ở trạng thái <em>Dự thảo</em> và hồ sơ CTV đã đạt chuẩn <strong>L4 (Đủ tiêu chuẩn ký HĐ)</strong>. Các hồ sơ chưa đủ điều kiện sẽ được tự động bỏ qua kèm cảnh báo rõ ràng.
+                    </p>
+                </div>
+                <group>
+                    <group string="Cấu hình mẫu &amp; Thời hạn">
+                        <field name="th_contract_template_id" options="{'no_create': True, 'no_create_edit': True}"/>
+                        <field name="date_start"/>
+                        <field name="date_end"/>
+                        <field name="th_auto_generate_pdf"/>
+                    </group>
+                    <group string="Thống kê hồ sơ">
+                        <field name="th_total_selected" readonly="1"/>
+                        <field name="th_total_eligible" readonly="1" class="text-success fw-bold"/>
+                    </group>
+                </group>
+                <notebook>
+                    <page string="Danh sách hợp đồng áp dụng" name="contracts_list">
+                        <field name="th_contract_ids" readonly="1">
+                            <tree create="0" delete="0">
+                                <field name="th_code" string="Mã HĐ"/>
+                                <field name="name" string="Tên HĐ"/>
+                                <field name="th_collaborator_id" string="CTV"/>
+                                <field name="th_phone" string="SĐT"/>
+                                <field name="th_expiration_status" invisible="1"/>
+                                <field name="state" widget="badge"/>
+                            </tree>
+                        </field>
+                    </page>
+                </notebook>
+                <footer>
+                    <button name="action_apply" string="Soạn hợp đồng hàng loạt" type="object" class="btn-primary" icon="fa-magic"/>
+                    <button string="Hủy bỏ" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <!-- Action Window cho Wizard -->
+    <record id="action_th_collaborator_contract_template_batch_wizard" model="ir.actions.act_window">
+        <field name="name">Soạn hợp đồng từ mẫu hàng loạt</field>
+        <field name="res_model">th.collaborator.contract.template.batch.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="binding_model_id" ref="model_th_collaborator_contract"/>
+        <field name="binding_view_types">list</field>
+    </record>
+</odoo>
