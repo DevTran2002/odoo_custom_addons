@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Form View Dialog Từ chối phê duyệt hợp đồng -->
+    <record id="th_collaborator_contract_reject_wizard_form_view" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.reject.wizard.form</field>
+        <field name="model">th.collaborator.contract.reject.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Từ chối phê duyệt">
+                <div class="alert alert-warning mb-3" role="alert">
+                    <p class="mb-0">
+                        Vui lòng nhập rõ lý do từ chối. Hồ sơ sẽ chuyển sang trạng thái <b>Bị từ chối</b> và thông báo lý do này đến người phụ trách để tiến hành điều chỉnh nội dung.
+                    </p>
+                </div>
+                <group>
+                    <field name="th_draft_id" options="{'no_open': True}" attrs="{'invisible': [('th_draft_id', '=', False)]}"/>
+                    <field name="th_contract_id" options="{'no_open': True}" attrs="{'invisible': [('th_contract_id', '=', False)]}"/>
+                    <field name="th_reason" placeholder="Nhập lý do hoặc các điểm cần sửa đổi..." required="1"/>
+                </group>
+                <footer>
+                    <button name="action_confirm_reject" string="Xác nhận từ chối" type="object" class="btn-danger"/>
+                    <button string="Hủy bỏ" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

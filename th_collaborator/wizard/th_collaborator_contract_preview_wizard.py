@@ -5,30 +5,48 @@ from odoo.exceptions import UserError
 
 class ThCollaboratorContractPreviewWizard(models.TransientModel):
     _name = 'th.collaborator.contract.preview.wizard'
-    _description = 'Xem trước hợp đồng trực tiếp trên hệ thống'
+    _description = 'Xem trước hợp đồng trực quan dạng A4'
 
     th_contract_id = fields.Many2one(
         'th.collaborator.contract',
         string='Hợp đồng',
-        required=True,
         readonly=True,
         ondelete='cascade',
     )
-    th_pdf_file = fields.Binary(
-        string='Tệp PDF xem trước',
+    th_draft_id = fields.Many2one(
+        'th.collaborator.contract.draft',
+        string='Phiếu soạn hợp đồng',
+        readonly=True,
+        ondelete='cascade',
+    )
+    th_title = fields.Char(
+        string='Tiêu đề văn bản',
         readonly=True,
     )
-    th_pdf_filename = fields.Char(
-        string='Tên tệp PDF',
+    th_preview_html = fields.Html(
+        string='Nội dung văn bản xem trước',
         readonly=True,
+        sanitize=False,
     )
     th_preview_url = fields.Char(
-        string='Đường dẫn xem trước',
+        string='Đường dẫn xem toàn màn hình',
         readonly=True,
     )
 
+    @api.model
+    def _wrap_in_a4_paper(self, body_html, title=''):
+        """Đóng gói nội dung văn bản HTML vào khung giao diện mô phỏng tờ giấy in A4 chuẩn Nghị định 30."""
+        content = body_html or '<div class="text-center text-muted p-5">Chưa có nội dung văn bản hợp đồng.</div>'
+        return f"""
+        <div class="th_contract_preview_wrapper">
+            <div class="th_contract_preview_sheet">
+                {content}
+            </div>
+        </div>
+        """
+
     def action_open_in_new_tab(self):
-        """Mở toàn màn hình xem trước PDF trên tab mới của trình duyệt."""
+        """Mở toàn màn hình văn bản trên tab mới của trình duyệt mà không tải tệp về máy."""
         self.ensure_one()
         if not self.th_preview_url:
             raise UserError(_('Không tìm thấy đường dẫn xem trước của hợp đồng.'))
@@ -37,10 +55,3 @@ class ThCollaboratorContractPreviewWizard(models.TransientModel):
             'url': self.th_preview_url,
             'target': 'new',
         }
-
-    def action_generate_contract_pdf(self):
-        """Chốt và kết xuất tệp PDF chính thức gắn vào hồ sơ hợp đồng."""
-        self.ensure_one()
-        if not self.th_contract_id:
-            raise UserError(_('Không tìm thấy bản ghi hợp đồng để kết xuất.'))
-        return self.th_contract_id.action_generate_contract_pdf()

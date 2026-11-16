@@ -111,3 +111,26 @@ class ThCollaboratorContractTemplate(models.Model):
                 ]
             }
         ]
+
+    @api.model
+    def _get_default_placeholders_table(self):
+        """Sinh bảng HTML danh mục thẻ placeholder phục vụ xem nhanh và sao chép."""
+        catalog = self.get_placeholder_catalog()
+        html_parts = ['<div class="th_placeholder_catalog">']
+        for group in catalog:
+            html_parts.append(f'<div class="font-weight-bold text-dark mt-2 mb-1" style="font-size: 13px;">{group["group"]}</div>')
+            html_parts.append('<table class="table table-sm table-bordered mb-2" style="font-size: 12px;">')
+            html_parts.append('<thead class="bg-light"><tr><th>Ý nghĩa</th><th>Mã thẻ</th></tr></thead><tbody>')
+            for item in group['items']:
+                code = item['code']
+                label = item['label']
+                html_parts.append(
+                    f'<tr>'
+                    f'<td style="padding: 3px 6px;">{label}</td>'
+                    f'<td style="padding: 3px 6px;"><code style="cursor: pointer; user-select: all;" title="Sao chép thẻ">{code}</code></td>'
+                    f'</tr>'
+                )
+            html_parts.append('</tbody></table>')
+        html_parts.append('</div>')
+        return ''.join(html_parts)
+

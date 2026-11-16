@@ -32,12 +32,14 @@ class ThCollaboratorProfile(models.Model):
     user_id = fields.Many2one(
         'res.users', string='Người phụ trách', tracking=True,
         default=lambda self: self.env.user)
+    th_department_id = fields.Many2one(
+        'hr.department', string='Phòng ban', tracking=True)
     th_profile_level = fields.Selection([
-        ('L0', 'L0 - Phát sinh nguồn'),
-        ('L1', 'L1 - Đủ thông tin cơ bản'),
-        ('L2', 'L2 - Đủ hồ sơ ký HĐ'),
-        ('L3', 'L3 - Đạt tiêu chuẩn chuyên môn'),
-        ('L4', 'L4 - Đủ tiêu chuẩn ký HĐ'),
+        ('L0', 'L0'),
+        ('L1', 'L1'),
+        ('L2', 'L2'),
+        ('L3', 'L3'),
+        ('L4', 'L4'),
     ], string='Cấp độ hồ sơ', default='L0', tracking=True, index=True)
     th_is_qualified_for_contract = fields.Boolean(
         string='Đủ điều kiện ký HĐ',
@@ -95,6 +97,23 @@ class ThCollaboratorProfile(models.Model):
         """Đánh dấu CTV đã đạt cấp độ L4 sẵn sàng ký kết hợp đồng."""
         for rec in self:
             rec.th_is_qualified_for_contract = (rec.th_profile_level == 'L4')
+
+    def action_create_contract_from_template(self):
+        """Mở giao diện tạo phiếu soạn hợp đồng từ mẫu cho CTV đạt cấp độ L4."""
+        self.ensure_one()
+        if self.th_profile_level != 'L4':
+            raise UserError(_('Chỉ cho phép tạo hợp đồng từ mẫu khi CTV đạt cấp độ L4.'))
+        return {
+            'name': _('Soạn hợp đồng CTV'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'th.collaborator.contract.draft',
+            'view_mode': 'form',
+            'target': 'current',
+            'context': {
+                'default_th_collaborator_id': self.id,
+                'default_th_department_id': self.th_department_id.id if self.th_department_id else False,
+            }
+        }
 
     @api.model
     def _normalize_phone(self, phone):

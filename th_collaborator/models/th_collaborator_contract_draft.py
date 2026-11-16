@@ -1,0 +1,406 @@
+# -*- coding: utf-8 -*-
+import base64
+import logging
+import re
+from odoo import api, Command, fields, models, _
+from odoo.exceptions import UserError, ValidationError
+
+_logger = logging.getLogger(__name__)
+
+class ThCollaboratorContractDraft(models.Model):
+    """Quản lý quy trình soạn thảo và phê duyệt nội bộ 3 cấp của hợp đồng CTV."""
+    _name = 'th.collaborator.contract.draft'
+    _description = 'Phiếu soạn hợp đồng CTV'
+    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _order = 'id desc'
+
+    name = fields.Char(string='Tiêu đề phiếu soạn', required=True, tracking=True)
+    th_code = fields.Char(string='Mã hợp đồng dự kiến', required=True, copy=False, tracking=True)
+    th_collaborator_id = fields.Many2one(
+        'th.collaborator.profile', string='Cộng tác viên',
+        domain="[('th_profile_level', '=', 'l4')]",
+        required=True, index=True, tracking=True)
+    user_id = fields.Many2one(
+        'res.users', string='Người phụ trách',
+        related='th_collaborator_id.user_id', store=True, readonly=True)
+    th_department_id = fields.Many2one(
+        'hr.department', string='Phòng ban phụ trách',
+        related='th_collaborator_id.th_department_id', store=True, readonly=False, tracking=True)
+    th_phone = fields.Char(
+        string='Số điện thoại', related='th_collaborator_id.th_phone', readonly=True)
+    th_email = fields.Char(
+        string='Email', related='th_collaborator_id.th_email', readonly=True)
+    th_contract_template_id = fields.Many2one(
+        'th.collaborator.contract.template', string='Mẫu hợp đồng áp dụng',
+        required=True, domain="[('state', '=', 'approved')]", tracking=True)
+    th_contract_type_ids = fields.Many2many(
+        'th.collaborator.contract.type', 'th_collaborator_contract_draft_type_rel',
+        'th_draft_id', 'th_contract_type_id', string='Loại hợp đồng')
+    date_start = fields.Date(
+        string='Ngày bắt đầu', required=True, default=fields.Date.context_today, tracking=True)
+    date_end = fields.Date(
+        string='Ngày kết thúc', required=True, tracking=True)
+    th_contract_html = fields.Html(
+        string='Nội dung văn bản hợp đồng', sanitize=False)
+    th_reject_reason = fields.Text(string='Lý do từ chối', tracking=True)
+    th_contract_id = fields.Many2one(
+        'th.collaborator.contract', string='Hợp đồng chính thức',
+        readonly=True, copy=False, tracking=True)
+
+    state = fields.Selection([
+        ('draft', 'Dự thảo'),
+        ('pending', 'Chờ duyệt'),
+        ('approved', 'Đã duyệt'),
+        ('refused', 'Bị từ chối'),
+        ('cancel', 'Đã hủy'),
+    ], string='Trạng thái', default='draft', tracking=True)
+
+    th_approver_ids = fields.One2many(
+        'th.collaborator.contract.draft.approver', 'th_draft_id',
+        string='(Những) Người phê duyệt', copy=False)
+
+    th_user_status = fields.Selection([
+        ('new', 'Mới'),
+        ('waiting', 'Chờ'),
+        ('pending', 'Cần duyệt'),
+        ('approved', 'Đã duyệt'),
+        ('refused', 'Từ chối'),
+        ('cancel', 'Hủy'),
+    ], string='Trạng thái duyệt của tôi', compute='_compute_user_status')
+
+    @api.depends_context('uid')
+    @api.depends('th_approver_ids.th_status', 'th_approver_ids.th_user_id')
+    def _compute_user_status(self):
+        """Tính toán trạng thái phê duyệt của người dùng hiện tại trong quy trình duyệt tuần tự."""
+        for draft in self:
+            user_approvers = draft.th_approver_ids.filtered(lambda a: a.th_user_id == self.env.user)
+            if not user_approvers and self.env.is_superuser():
+                user_approvers = draft.th_approver_ids
+
+            # Ưu tiên bước đang cần duyệt (pending) nếu người dùng đảm nhận nhiều cấp duyệt liên tiếp
+            pending_step = user_approvers.filtered(lambda a: a.th_status == 'pending')
+            if pending_step:
+                draft.th_user_status = 'pending'
+            elif user_approvers.filtered(lambda a: a.th_status in ('waiting', 'new')):
+                draft.th_user_status = 'waiting'
+            elif user_approvers.filtered(lambda a: a.th_status == 'refused'):
+                draft.th_user_status = 'refused'
+            elif user_approvers.filtered(lambda a: a.th_status == 'approved'):
+                draft.th_user_status = 'approved'
+            elif user_approvers.filtered(lambda a: a.th_status == 'cancel'):
+                draft.th_user_status = 'cancel'
+            else:
+                draft.th_user_status = False
+
+    @api.onchange('th_contract_template_id')
+    def _onchange_contract_template_id(self):
+        """Gợi ý loại hợp đồng theo mẫu đã chọn."""
+        if self.th_contract_template_id and self.th_contract_template_id.th_contract_type_ids:
+            self.th_contract_type_ids = self.th_contract_template_id.th_contract_type_ids
+
+    @api.onchange('th_collaborator_id')
+    def _onchange_collaborator_id(self):
+        """Cập nhật phòng ban và tiêu đề phiếu theo CTV."""
+        if self.th_collaborator_id:
+            self.th_department_id = self.th_collaborator_id.th_department_id
+            if not self.name or self.name.startswith('Soạn HĐ CTV'):
+                self.name = f"Soạn HĐ CTV - {self.th_collaborator_id.name}"
+            if not self.th_code:
+                next_seq = self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or 'HDCTV-AUTO'
+                self.th_code = next_seq
+
+    def action_render_from_template(self):
+        """Trộn dữ liệu từ hồ sơ CTV vào mẫu văn bản HTML."""
+        self.ensure_one()
+        if not self.th_contract_template_id:
+            raise UserError(_('Vui lòng chọn mẫu hợp đồng trước khi thực hiện trộn dữ liệu.'))
+
+        body_html = self.th_contract_template_id.body_html or ''
+        collab = self.th_collaborator_id
+        today = fields.Date.context_today(self)
+
+        signature_company_html = (
+            '<div style="text-align: center; font-weight: bold; margin-top: 15px;">'
+            '<p>ĐẠI DIỆN BÊN A</p>'
+            '<p style="font-style: italic; font-weight: normal; font-size: 11pt;">(Ký, ghi rõ họ tên và đóng dấu)</p>'
+            '<div style="height: 80px;" data-sign-anchor="company"></div>'
+            '</div>'
+        )
+        signature_collaborator_html = (
+            '<div style="text-align: center; font-weight: bold; margin-top: 15px;">'
+            '<p>ĐẠI DIỆN BÊN B</p>'
+            '<p style="font-style: italic; font-weight: normal; font-size: 11pt;">(Ký và ghi rõ họ tên)</p>'
+            '<div style="height: 80px;" data-sign-anchor="collaborator"></div>'
+            '</div>'
+        )
+
+        replacements = {
+            '{{ ctv_name }}': collab.name or '',
+            '{{ ctv_phone }}': collab.th_phone or '',
+            '{{ ctv_email }}': collab.th_email or '',
+            '{{ ctv_cccd }}': collab.th_identification_id or '',
+            '{{ ctv_cccd_date }}': collab.th_id_issue_date.strftime('%d/%m/%Y') if collab.th_id_issue_date else '',
+            '{{ ctv_cccd_place }}': collab.th_id_issue_place or '',
+            '{{ ctv_birthday }}': collab.th_birthday.strftime('%d/%m/%Y') if collab.th_birthday else '',
+            '{{ ctv_permanent_address }}': collab.th_permanent_address or '',
+            '{{ ctv_tax_code }}': collab.th_tax_code or '',
+            '{{ ctv_bank_account }}': collab.th_bank_account_number or '',
+            '{{ ctv_bank_name }}': collab.th_bank_name or '',
+            '{{ ctv_bank_branch }}': collab.th_bank_branch or '',
+            '{{ contract_code }}': self.th_code or '',
+            '{{ contract_name }}': self.name or '',
+            '{{ contract_type }}': ', '.join(self.th_contract_type_ids.mapped('name')) or '',
+            '{{ date_start }}': self.date_start.strftime('%d/%m/%Y') if self.date_start else '',
+            '{{ date_end }}': self.date_end.strftime('%d/%m/%Y') if self.date_end else '',
+            '{{ program }}': collab.th_program or self.name or '',
+            '{{ current_day }}': f"{today.day:02d}",
+            '{{ current_month }}': f"{today.month:02d}",
+            '{{ current_year }}': f"{today.year}",
+            '{{ signature_company }}': signature_company_html,
+            '{{ signature_collaborator }}': signature_collaborator_html,
+        }
+
+        rendered = body_html
+        for placeholder, value in replacements.items():
+            pattern = re.compile(r'\{\{\s*' + re.escape(placeholder[2:-2].strip()) + r'\s*\}\}')
+            rendered = pattern.sub(str(value), rendered)
+
+        self.th_contract_html = rendered
+
+    def action_generate_approvers(self):
+        """Tự động thiết lập danh sách 3 cấp phê duyệt theo phòng ban của CTV."""
+        for draft in self:
+            draft.th_approver_ids.unlink()
+            approver_vals = []
+            dept = draft.th_department_id or draft.th_collaborator_id.th_department_id
+
+            config_model = self.env['th.collaborator.approval.config']
+            config = config_model.get_approval_matrix(
+                department_id=dept.id if dept else False,
+                template_id=draft.th_contract_template_id.id if draft.th_contract_template_id else False
+            )
+
+            if config:
+                for user in config.th_approver_l1_ids:
+                    approver_vals.append({
+                        'th_draft_id': draft.id,
+                        'th_sequence': 10,
+                        'th_user_id': user.id,
+                        'th_required': True,
+                        'th_status': 'new',
+                    })
+                for user in config.th_approver_l2_ids:
+                    approver_vals.append({
+                        'th_draft_id': draft.id,
+                        'th_sequence': 20,
+                        'th_user_id': user.id,
+                        'th_required': True,
+                        'th_status': 'new',
+                    })
+                for user in config.th_approver_l3_ids:
+                    approver_vals.append({
+                        'th_draft_id': draft.id,
+                        'th_sequence': 30,
+                        'th_user_id': user.id,
+                        'th_required': True,
+                        'th_status': 'new',
+                    })
+            elif dept and dept.th_manager_user_ids:
+                for user in dept.th_manager_user_ids:
+                    approver_vals.append({
+                        'th_draft_id': draft.id,
+                        'th_sequence': 10,
+                        'th_user_id': user.id,
+                        'th_required': True,
+                        'th_status': 'new',
+                    })
+
+            if approver_vals:
+                self.env['th.collaborator.contract.draft.approver'].create(approver_vals)
+
+    def action_submit_for_approval(self):
+        """Gửi phiếu soạn hợp đồng sang quy trình phê duyệt tuần tự."""
+        self.ensure_one()
+        if not self.th_contract_html:
+            self.action_render_from_template()
+
+        if not self.th_approver_ids:
+            self.action_generate_approvers()
+
+        if not self.th_approver_ids:
+            raise UserError(_('Không thể gửi duyệt vì chưa có người phê duyệt nào được chỉ định cho phòng ban này.'))
+
+        approvers = self.th_approver_ids.sorted('th_sequence')
+        approvers[1:].write({'th_status': 'waiting'})
+        approvers[:1].write({'th_status': 'pending'})
+
+        self.write({
+            'state': 'pending',
+            'th_reject_reason': False,
+        })
+
+    def action_approve(self, approver=None):
+        """Xử lý phê duyệt dòng hiện tại và ủy quyền chuyển bước tiếp theo."""
+        self.ensure_one()
+        if not approver:
+            approver = self.th_approver_ids.filtered(lambda a: a.th_user_id == self.env.user and a.th_status == 'pending')
+
+        if not approver:
+            if self.env.is_superuser():
+                approver = self.th_approver_ids.filtered(lambda a: a.th_status == 'pending')[:1]
+            if not approver:
+                raise UserError(_('Không tìm thấy lượt phê duyệt hợp lệ cho tài khoản của bạn.'))
+
+        approver = approver[:1]
+        approver.write({
+            'th_status': 'approved',
+            'th_approved_date': fields.Datetime.now(),
+        })
+
+        next_approvers = self.th_approver_ids.filtered(
+            lambda a: a.th_status in ['waiting', 'new'] and (
+                a.th_sequence > approver.th_sequence or (
+                    a.th_sequence == approver.th_sequence and a.id > approver.id
+                )
+            )
+        ).sorted('th_sequence')
+
+        if next_approvers:
+            next_approver = next_approvers[:1]
+            next_approver.write({'th_status': 'pending'})
+        else:
+            required_approvers = self.th_approver_ids.filtered('th_required')
+            if all(a.th_status == 'approved' for a in required_approvers):
+                self.write({'state': 'approved'})
+                self._action_create_official_contract()
+
+    def _action_create_official_contract(self):
+        """Kết xuất tệp PDF chính thức và tạo bản ghi Hợp đồng CTV ở trạng thái legal_review."""
+        self.ensure_one()
+        collab = self.th_collaborator_id
+
+        # 1. Render PDF bằng action report hợp đồng
+        report_ref = 'th_collaborator.action_report_th_collaborator_contract_draft'
+        pdf_content, _ = self.env['ir.actions.report']._render_qweb_pdf(report_ref, res_ids=self.ids)
+        pdf_base64 = base64.b64encode(pdf_content)
+
+        clean_collab_name = re.sub(r'[^\w\s-]', '', collab.name or '').strip().replace(' ', '_')
+        pdf_filename = f"{collab.th_phone or 'CTV'}_{clean_collab_name}_{self.th_code}.pdf"
+
+        # 2. Tạo bản ghi th.collaborator.contract chính thức ở trạng thái legal_review
+        contract_vals = {
+            'name': f"HĐ CTV - {collab.name}",
+            'th_code': self.th_code,
+            'th_collaborator_id': collab.id,
+            'th_department_id': self.th_department_id.id if self.th_department_id else False,
+            'th_contract_template_id': self.th_contract_template_id.id if self.th_contract_template_id else False,
+            'th_contract_type_ids': [(6, 0, self.th_contract_type_ids.ids)],
+            'date_start': self.date_start,
+            'date_end': self.date_end,
+            'state': 'legal_review',
+            'th_draft_id': self.id,
+            'th_contract_html': self.th_contract_html,
+            'th_is_locked': True,
+        }
+        contract = self.env['th.collaborator.contract'].create(contract_vals)
+
+        # 3. Đính kèm tệp PDF chính thức vào th.collaborator.contract.document
+        doc_vals = {
+            'th_contract_id': contract.id,
+            'name': f"Hợp đồng chính thức - {self.th_code}",
+            'th_document_type': 'company_raw',
+            'th_file': pdf_base64,
+            'th_file_name': pdf_filename,
+            'th_uploaded_by': 'company',
+            'th_notes': f"Được tự động kết xuất từ Phiếu soạn hợp đồng {self.name} sau khi hoàn tất phê duyệt 3 cấp.",
+        }
+        self.env['th.collaborator.contract.document'].create(doc_vals)
+
+        # 4. Lưu liên kết trên draft
+        self.write({'th_contract_id': contract.id})
+
+    def action_open_reject_wizard(self):
+        """Mở popup nhập lý do từ chối phê duyệt phiếu soạn hợp đồng."""
+        self.ensure_one()
+        return {
+            'name': _('Từ chối phê duyệt phiếu soạn hợp đồng'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'th.collaborator.contract.reject.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_th_draft_id': self.id,
+            }
+        }
+
+    def action_reset_to_draft(self):
+        """Khôi phục phiếu soạn về Dự thảo khi bị từ chối để chỉnh sửa."""
+        self.ensure_one()
+        if self.state not in ['refused', 'cancel']:
+            raise UserError(_('Chỉ có thể sửa lại khi phiếu soạn ở trạng thái Bị từ chối hoặc Đã hủy.'))
+        self.th_approver_ids.write({
+            'th_status': 'new',
+            'th_approved_date': False,
+        })
+        self.write({'state': 'draft'})
+
+    def action_open_contract_editor(self):
+        """Mở trình soạn thảo văn bản Summernote."""
+        self.ensure_one()
+        if not self.th_contract_html:
+            self.action_render_from_template()
+        return {
+            'name': _('Soạn thảo văn bản hợp đồng CTV'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'th.collaborator.contract.editor.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_th_draft_id': self.id,
+                'default_th_body_html': self.th_contract_html,
+            }
+        }
+
+    def action_preview_contract_pdf(self):
+        """Mở cửa sổ xem trước hợp đồng trực quan dạng modal A4 mà không tải tệp về máy."""
+        self.ensure_one()
+        if not self.th_contract_html:
+            self.action_render_from_template()
+
+        html_content = self.th_contract_html
+        if not html_content:
+            raise UserError(_('Phiếu soạn "%s" chưa có nội dung văn bản để xem trước.') % (self.name or self.th_code))
+
+        preview_url = f'/report/html/th_collaborator.report_contract_document/{self.id}'
+        wrapped_html = self.env['th.collaborator.contract.preview.wizard']._wrap_in_a4_paper(html_content, self.name)
+
+        wizard = self.env['th.collaborator.contract.preview.wizard'].create({
+            'th_draft_id': self.id,
+            'th_title': self.name or self.th_code or _('Phiếu soạn HĐ CTV'),
+            'th_preview_html': wrapped_html,
+            'th_preview_url': preview_url,
+        })
+
+        return {
+            'name': _('Xem trước hợp đồng - %s') % (self.name or self.th_code or ''),
+            'type': 'ir.actions.act_window',
+            'res_model': 'th.collaborator.contract.preview.wizard',
+            'res_id': wizard.id,
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {'dialog_size': 'extra-large'},
+        }
+
+    def action_view_official_contract(self):
+        """Mở xem bản ghi Hợp đồng chính thức đã sinh."""
+        self.ensure_one()
+        if not self.th_contract_id:
+            raise UserError(_('Chưa có hợp đồng chính thức nào được tạo từ phiếu soạn này.'))
+        return {
+            'name': _('Hợp đồng CTV chính thức'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'th.collaborator.contract',
+            'res_id': self.th_contract_id.id,
+            'view_mode': 'form',
+            'target': 'current',
+        }

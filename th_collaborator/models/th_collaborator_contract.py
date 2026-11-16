@@ -38,6 +38,10 @@ class ThCollaboratorContract(models.Model):
         'res.users', string='Người phụ trách',
         related='th_collaborator_id.user_id',
         store=True, readonly=True, index=True)
+    th_department_id = fields.Many2one(
+        'hr.department', string='Phòng ban phụ trách',
+        related='th_collaborator_id.th_department_id',
+        store=True, readonly=False, tracking=True)
     th_phone = fields.Char(
         string='Số điện thoại', store=True, readonly=True, tracking=True)
     th_email = fields.Char(
@@ -61,8 +65,9 @@ class ThCollaboratorContract(models.Model):
     ], string='Thời hạn hợp đồng', compute='_compute_expiration_status', store=True, index=True)
     state = fields.Selection([
         ('draft', 'Dự thảo'),
-        ('legal_review', 'Chờ duyệt'),
+        ('legal_review', 'Chờ pháp chế duyệt'),
         ('approved', 'Đã duyệt'),
+        ('refused', 'Bị từ chối'),
         ('sent', 'Gửi mail'),
         ('submitted', 'Kiểm tra'),
         ('pending_sign', 'Chờ ký'),
@@ -70,6 +75,11 @@ class ThCollaboratorContract(models.Model):
         ('mail_error', 'Gửi mail lỗi'),
         ('cancel', 'Đã hủy'),
     ], string='Trạng thái', default='draft', tracking=True)
+
+    th_draft_id = fields.Many2one(
+        'th.collaborator.contract.draft', string='Phiếu soạn hợp đồng',
+        readonly=True, copy=False, tracking=True)
+    th_reject_reason = fields.Text(string='Lý do từ chối', copy=False, tracking=True)
 
     th_contract_flow = fields.Selection([
         ('signed_template', 'Mẫu đã ký số'),
@@ -117,6 +127,8 @@ class ThCollaboratorContract(models.Model):
         'th.collaborator.contract.template', string='Mẫu hợp đồng', tracking=True)
     th_contract_html = fields.Html(
         string='Nội dung hợp đồng sau khi merge', sanitize=False)
+    th_can_preview = fields.Boolean(
+        string='Có thể xem trước', compute='_compute_can_preview')
     th_is_locked = fields.Boolean(
         string='Đã khóa nội dung', default=False, copy=False, tracking=True)
     th_source_type = fields.Selection([
@@ -608,24 +620,34 @@ class ThCollaboratorContract(models.Model):
             rec.write({'th_is_locked': False})
             rec.message_post(body=_('Đã mở khóa nội dung hợp đồng để chỉnh sửa lại.'))
 
-    def action_preview_contract_pdf(self):
-        """Mở cửa sổ xem trước PDF trực tiếp trên giao diện Odoo mà không tải tệp về máy."""
-        self.ensure_one()
-        if not self.th_contract_html:
-            raise UserError(_('Hợp đồng "%s" chưa có nội dung văn bản. Vui lòng bấm "Áp dụng từ mẫu" trước khi xem trước.') % self.name)
+    @api.depends('th_contract_html', 'th_draft_id.th_contract_html')
+    def _compute_can_preview(self):
+        """Kiểm tra hợp đồng có nội dung văn bản để xem trước hay không."""
+        for rec in self:
+            rec.th_can_preview = bool(rec.th_contract_html or (rec.th_draft_id and rec.th_draft_id.th_contract_html))
 
-        report_xmlid = 'th_collaborator.action_report_th_collaborator_contract'
-        pdf_content, _unused = self.env['ir.actions.report']._render_qweb_pdf(report_xmlid, self.ids)
+    def action_preview_contract_pdf(self):
+        """Mở cửa sổ xem trước hợp đồng trực quan dạng modal A4 mà không tải tệp về máy."""
+        self.ensure_one()
+        html_content = self.th_contract_html or (self.th_draft_id.th_contract_html if self.th_draft_id else False)
+        if not html_content:
+            raise UserError(_('Hợp đồng "%s" chưa có nội dung văn bản để xem trước.') % (self.name or self.th_code))
+
+        if not self.th_contract_html and html_content:
+            self.th_contract_html = html_content
+
+        preview_url = f'/report/html/th_collaborator.report_contract_document/{self.id}'
+        wrapped_html = self.env['th.collaborator.contract.preview.wizard']._wrap_in_a4_paper(html_content, self.name)
 
         wizard = self.env['th.collaborator.contract.preview.wizard'].create({
             'th_contract_id': self.id,
-            'th_pdf_file': base64.b64encode(pdf_content),
-            'th_pdf_filename': f'Xem_truoc_{self.name or "HopDong"}.pdf',
-            'th_preview_url': f'/report/pdf/{report_xmlid}/{self.id}',
+            'th_title': self.name or self.th_code or _('Hợp đồng CTV'),
+            'th_preview_html': wrapped_html,
+            'th_preview_url': preview_url,
         })
 
         return {
-            'name': _('Xem trước hợp đồng - %s') % (self.name or ''),
+            'name': _('Xem trước hợp đồng - %s') % (self.name or self.th_code or ''),
             'type': 'ir.actions.act_window',
             'res_model': 'th.collaborator.contract.preview.wizard',
             'res_id': wizard.id,
@@ -818,6 +840,20 @@ class ThCollaboratorContract(models.Model):
                 'th_is_locked': False,
             })
             rec.message_post(body=_('Bộ phận Pháp chế (%s) không chấp nhận duyệt và yêu cầu nhân viên phụ trách kiểm tra, cập nhật lại hợp đồng (trả về Dự thảo và mở khóa nội dung).') % self.env.user.name)
+
+    def action_open_reject_wizard(self):
+        """Mở popup tiếp nhận lý do từ chối phê duyệt pháp chế."""
+        self.ensure_one()
+        return {
+            'name': _('Pháp chế từ chối phê duyệt hợp đồng'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'th.collaborator.contract.reject.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_th_contract_id': self.id,
+            }
+        }
 
     def action_set_sent(self):
         """Chuyển hợp đồng sang trạng thái Gửi mail thủ công."""

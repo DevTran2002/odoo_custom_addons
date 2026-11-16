@@ -7,19 +7,15 @@
     <menuitem id="th_collaborator_profile_menu" name="Cộng tác viên" parent="th_collaborator_root_menu"
               action="th_collaborator_profile_action" sequence="10"/>
 
+    <menuitem id="th_collaborator_contract_draft_menu" name="Soạn hợp đồng" parent="th_collaborator_root_menu"
+              action="th_collaborator_contract_draft_action" sequence="15"
+              groups="th_collaborator.th_access_collaborator_user"/>
+
     <menuitem id="th_collaborator_contract_menu" name="Hợp đồng" parent="th_collaborator_root_menu"
               action="th_collaborator_contract_action" sequence="20"/>
 
     <menuitem id="th_collaborator_contract_template_menu" name="Mẫu hợp đồng" parent="th_collaborator_root_menu"
               action="th_collaborator_contract_template_action" sequence="25"
-              groups="th_collaborator.th_access_collaborator_user"/>
-
-    <menuitem id="th_collaborator_upload_wizard_menu" name="Upload hợp đồng" parent="th_collaborator_root_menu"
-              action="th_collaborator_upload_wizard_action" sequence="30"
-              groups="th_collaborator.th_access_collaborator_user"/>
-
-    <menuitem id="th_collaborator_mail_sent_menu" name="Mail đã gửi" parent="th_collaborator_root_menu"
-              action="th_collaborator_mail_sent_action" sequence="40"
               groups="th_collaborator.th_access_collaborator_user"/>
 
     <menuitem id="th_collaborator_config_menu" name="Cấu hình" parent="th_collaborator_root_menu" sequence="90"
@@ -32,5 +28,8 @@
               groups="th_collaborator.th_role_collaborator_admin"/>
     <menuitem id="th_collaborator_contract_type_menu" name="Loại hợp đồng" parent="th_collaborator_config_menu"
               action="th_collaborator_contract_type_action" sequence="20"
+              groups="th_collaborator.th_role_collaborator_manager"/>
+    <menuitem id="th_collaborator_approval_config_menu" name="Phê duyệt theo phòng ban" parent="th_collaborator_config_menu"
+              action="th_collaborator_approval_config_action" sequence="22"
               groups="th_collaborator.th_role_collaborator_manager"/>
 </odoo>

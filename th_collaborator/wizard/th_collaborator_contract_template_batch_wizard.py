@@ -8,9 +8,14 @@ _logger = logging.getLogger(__name__)
 
 
 class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
-    """Wizard hỗ trợ soạn hợp đồng hàng loạt từ mẫu cho danh sách Cộng tác viên (F2.1 & F2.2)."""
+    """Wizard hỗ trợ tạo phiếu soạn hợp đồng hàng loạt từ mẫu cho CTV đạt Level 4."""
     _name = 'th.collaborator.contract.template.batch.wizard'
     _description = 'Soạn hợp đồng hàng loạt từ mẫu'
+
+    th_source_model = fields.Selection([
+        ('draft', 'Từ Phiếu soạn hợp đồng'),
+        ('profile', 'Từ Hồ sơ Cộng tác viên'),
+    ], string='Nguồn thực hiện', default='profile')
 
     th_contract_template_id = fields.Many2one(
         'th.collaborator.contract.template',
@@ -18,6 +23,11 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
         required=True,
         domain=[('state', '=', 'approved')],
         help='Chỉ các mẫu hợp đồng đang ở trạng thái Đang áp dụng mới có thể sử dụng.'
+    )
+    th_department_id = fields.Many2one(
+        'hr.department',
+        string='Lọc theo phòng ban',
+        help='Tùy chọn lọc CTV theo phòng ban cụ thể.'
     )
     date_start = fields.Date(
         string='Ngày bắt đầu hiệu lực',
@@ -28,114 +38,165 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
         string='Ngày kết thúc hiệu lực',
         required=True
     )
-    th_auto_generate_pdf = fields.Boolean(
-        string='Tự động xuất tệp PDF chính thức',
+    th_auto_submit_approval = fields.Boolean(
+        string='Tự động kích hoạt quy trình duyệt 3 cấp',
         default=True,
-        help='Tự động kết xuất file PDF sau khi trộn dữ liệu và khóa nội dung để sẵn sàng gửi duyệt.'
+        help='Sau khi trộn dữ liệu và sinh danh sách người duyệt theo phòng ban, tự động chuyển sang Chờ duyệt.'
     )
-    th_contract_ids = fields.Many2many(
-        'th.collaborator.contract',
-        'th_collaborator_contract_template_batch_contract_rel',
-        'th_wizard_id', 'th_contract_id',
-        string='Danh sách hợp đồng áp dụng'
+    th_draft_ids = fields.Many2many(
+        'th.collaborator.contract.draft',
+        'th_collaborator_contract_template_batch_draft_rel',
+        'th_wizard_id', 'th_draft_id',
+        string='Danh sách phiếu soạn áp dụng'
+    )
+    th_collaborator_ids = fields.Many2many(
+        'th.collaborator.profile',
+        'th_collaborator_contract_template_batch_profile_rel',
+        'th_wizard_id', 'th_profile_id',
+        string='Danh sách CTV áp dụng',
+        domain=[('th_profile_level', '=', 'L4')]
     )
     th_total_selected = fields.Integer(
-        string='Tổng số HĐ đã chọn',
+        string='Tổng số đã chọn',
         compute='_compute_counts'
     )
     th_total_eligible = fields.Integer(
-        string='Số HĐ đủ điều kiện (Dự thảo & CTV đạt L4)',
+        string='Số lượng đủ điều kiện (L4)',
         compute='_compute_counts'
     )
 
     @api.model
     def default_get(self, fields_list):
-        """Khởi tạo danh sách hợp đồng được chọn từ giao diện danh sách."""
+        """Khởi tạo danh sách từ ngữ cảnh gọi action."""
         res = super().default_get(fields_list)
         active_model = self.env.context.get('active_model')
         active_ids = self.env.context.get('active_ids')
-        if active_model == 'th.collaborator.contract' and active_ids:
-            res['th_contract_ids'] = [fields.Command.set(active_ids)]
+        if active_model == 'th.collaborator.contract.draft' and active_ids:
+            res['th_source_model'] = 'draft'
+            res['th_draft_ids'] = [fields.Command.set(active_ids)]
+        elif active_model == 'th.collaborator.profile' and active_ids:
+            res['th_source_model'] = 'profile'
+            res['th_collaborator_ids'] = [fields.Command.set(active_ids)]
         return res
 
-    @api.depends('th_contract_ids', 'th_contract_ids.state', 'th_contract_ids.th_collaborator_id.th_profile_level')
+    @api.depends('th_source_model', 'th_draft_ids', 'th_collaborator_ids', 'th_draft_ids.state', 'th_collaborator_ids.th_profile_level')
     def _compute_counts(self):
-        """Tính toán tổng số hợp đồng đã chọn và số lượng đủ điều kiện soạn thảo."""
+        """Tính toán tổng số lượng được chọn và số lượng đạt điều kiện Level 4."""
         for rec in self:
-            rec.th_total_selected = len(rec.th_contract_ids)
-            rec.th_total_eligible = len(rec.th_contract_ids.filtered(
-                lambda c: c.state == 'draft' and c.th_collaborator_id.th_profile_level == 'L4'
-            ))
+            if rec.th_source_model == 'profile':
+                rec.th_total_selected = len(rec.th_collaborator_ids)
+                rec.th_total_eligible = len(rec.th_collaborator_ids.filtered(lambda p: p.th_profile_level == 'L4'))
+            else:
+                rec.th_total_selected = len(rec.th_draft_ids)
+                rec.th_total_eligible = len(rec.th_draft_ids.filtered(lambda d: d.state in ('draft', 'refused')))
 
     def action_apply(self):
-        """Thực hiện trộn dữ liệu từ mẫu và kết xuất PDF hàng loạt."""
+        """Thực hiện tạo phiếu soạn hợp đồng hoặc trộn dữ liệu từ mẫu hàng loạt kèm ma trận phê duyệt 3 cấp."""
         self.ensure_one()
-        if not self.th_contract_ids:
-            raise UserError(_('Vui lòng chọn ít nhất một bản ghi hợp đồng để thực hiện.'))
-
         if self.date_end < self.date_start:
             raise UserError(_('Ngày kết thúc hiệu lực không được nhỏ hơn ngày bắt đầu hiệu lực.'))
 
         success_count = 0
         skipped_records = []
-        state_selection = dict(self.env['th.collaborator.contract']._fields['state'].selection)
+        created_draft_ids = []
 
-        for contract in self.th_contract_ids:
-            collab = contract.th_collaborator_id
-            collab_name = collab.name or _('Chưa rõ CTV')
-            contract_ref = contract.th_code or contract.name
+        if self.th_source_model == 'profile':
+            if not self.th_collaborator_ids:
+                raise UserError(_('Vui lòng chọn ít nhất một Cộng tác viên để tạo hợp đồng.'))
 
-            # Kiểm tra trạng thái hợp đồng phải ở dự thảo
-            if contract.state != 'draft':
-                state_label = state_selection.get(contract.state, contract.state)
-                skipped_records.append((contract, _('Đang ở trạng thái "%s" (chỉ soạn từ Dự thảo)') % state_label))
-                continue
+            profiles = self.th_collaborator_ids
+            if self.th_department_id:
+                profiles = profiles.filtered(lambda p: p.th_department_id == self.th_department_id)
 
-            # Kiểm tra điều kiện hồ sơ CTV đạt chuẩn L4 theo quy trình QT01 Ver 6
-            if collab.th_profile_level != 'L4':
-                level_label = dict(collab._fields['th_profile_level'].selection).get(collab.th_profile_level, collab.th_profile_level)
-                skipped_records.append((contract, _('Hồ sơ CTV chưa đạt mức L4 (hiện tại: %s)') % level_label))
-                continue
+            for collab in profiles:
+                if collab.th_profile_level != 'L4':
+                    skipped_records.append((collab, _('Chưa đạt cấp độ L4 (hiện tại: %s)') % collab.th_profile_level))
+                    continue
 
-            try:
-                # Cập nhật thông tin chung
-                contract.write({
-                    'th_contract_template_id': self.th_contract_template_id.id,
-                    'date_start': self.date_start,
-                    'date_end': self.date_end,
-                })
-                # Trộn dữ liệu từ mẫu
-                contract.action_render_from_template()
+                if not collab.th_department_id:
+                    skipped_records.append((collab, _('Chưa được phân bổ Phòng ban phụ trách')))
+                    continue
 
-                # Tự động kết xuất PDF nếu có cấu hình
-                if self.th_auto_generate_pdf:
-                    contract.action_generate_contract_pdf()
+                try:
+                    code_seq = self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or f"HDCTV-{collab.th_sequence or collab.id}"
+                    draft_vals = {
+                        'name': f"Soạn HĐ CTV {self.th_contract_template_id.name} - {collab.name}",
+                        'th_code': code_seq,
+                        'th_collaborator_id': collab.id,
+                        'th_department_id': collab.th_department_id.id,
+                        'th_contract_template_id': self.th_contract_template_id.id,
+                        'th_contract_type_ids': [fields.Command.set(self.th_contract_template_id.th_contract_type_ids.ids)],
+                        'date_start': self.date_start,
+                        'date_end': self.date_end,
+                        'state': 'draft',
+                    }
+                    draft = self.env['th.collaborator.contract.draft'].create(draft_vals)
+                    draft.action_render_from_template()
+                    draft.action_generate_approvers()
 
-                success_count += 1
-            except Exception as e:
-                _logger.exception('Lỗi khi soạn hợp đồng hàng loạt cho ID %s: %s', contract.id, str(e))
-                skipped_records.append((contract, str(e)))
+                    if self.th_auto_submit_approval:
+                        draft.action_submit_for_approval()
 
-        # Tạo thông báo tóm tắt
+                    success_count += 1
+                    created_draft_ids.append(draft.id)
+                except Exception as e:
+                    _logger.exception('Lỗi khi tạo phiếu soạn hợp đồng hàng loạt cho CTV ID %s: %s', collab.id, str(e))
+                    skipped_records.append((collab, str(e)))
+
+        else:
+            if not self.th_draft_ids:
+                raise UserError(_('Vui lòng chọn ít nhất một bản ghi phiếu soạn hợp đồng để thực hiện.'))
+
+            drafts = self.th_draft_ids
+            if self.th_department_id:
+                drafts = drafts.filtered(lambda d: d.th_department_id == self.th_department_id)
+
+            for draft in drafts:
+                if draft.state not in ('draft', 'refused'):
+                    skipped_records.append((draft, _('Đang ở trạng thái "%s" (chỉ áp dụng cho Dự thảo hoặc Bị từ chối)') % draft.state))
+                    continue
+
+                try:
+                    draft.write({
+                        'th_contract_template_id': self.th_contract_template_id.id,
+                        'date_start': self.date_start,
+                        'date_end': self.date_end,
+                    })
+                    draft.action_render_from_template()
+                    draft.action_generate_approvers()
+
+                    if self.th_auto_submit_approval:
+                        draft.action_submit_for_approval()
+
+                    success_count += 1
+                    created_draft_ids.append(draft.id)
+                except Exception as e:
+                    _logger.exception('Lỗi khi trộn lại phiếu soạn hợp đồng ID %s: %s', draft.id, str(e))
+                    skipped_records.append((draft, str(e)))
+
         summary_lines = [
-            _('Đã soạn hợp đồng thành công cho %s/%s hồ sơ đã chọn.') % (success_count, len(self.th_contract_ids))
+            _('Đã xử lý thành công %s hồ sơ.') % success_count
         ]
         if skipped_records:
-            summary_lines.append(_('\nDanh sách bản ghi bị bỏ qua (%s):') % len(skipped_records))
-            summary_lines.append(
-                self.env['th.collaborator.contract']._format_batch_skip_lines(skipped_records, limit=10)
-            )
+            summary_lines.append(_('\nDanh sách bỏ qua (%s):') % len(skipped_records))
+            for item, reason in skipped_records[:10]:
+                item_name = getattr(item, 'name', str(item))
+                summary_lines.append(f"- {item_name}: {reason}")
 
-        _logger.info(
-            'Soạn hợp đồng hàng loạt hoàn tất: thành công %s, bỏ qua %s (người thực hiện: %s)',
-            success_count, len(skipped_records), self.env.user.login
-        )
+        if created_draft_ids:
+            return {
+                'name': _('Phiếu soạn hợp đồng vừa tạo / xử lý hàng loạt'),
+                'type': 'ir.actions.act_window',
+                'res_model': 'th.collaborator.contract.draft',
+                'view_mode': 'tree,form',
+                'domain': [('id', 'in', created_draft_ids)],
+            }
 
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {
-                'title': _('Soạn hợp đồng hàng loạt từ mẫu'),
+                'title': _('Xử lý soạn hợp đồng hàng loạt từ mẫu'),
                 'message': '\n'.join(summary_lines),
                 'type': 'warning' if skipped_records else 'success',
                 'sticky': bool(skipped_records),

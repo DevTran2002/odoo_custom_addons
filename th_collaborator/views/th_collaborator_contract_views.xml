@@ -15,6 +15,7 @@
                 <field name="th_code"/>
                 <field name="name"/>
                 <field name="th_collaborator_id"/>
+                <field name="th_department_id" optional="show"/>
                 <field name="th_phone" optional="show"/>
                 <field name="th_email_cc" optional="hide"/>
                 <field name="th_upload_url" widget="CopyClipboardChar" optional="hide"/>
@@ -119,18 +120,10 @@
         <field name="arch" type="xml">
             <form string="Hợp đồng CTV">
                 <header>
-                    <button name="action_render_from_template" type="object" string="Soạn từ mẫu"
-                            class="oe_highlight" icon="fa-magic"
-                            attrs="{'invisible': ['|', ('state', '!=', 'draft'), ('th_is_locked', '=', True)]}"/>
-                    <button name="action_unlock_contract_content" type="object" string="Mở khóa nội dung"
-                            class="btn-secondary" icon="fa-unlock"
-                            attrs="{'invisible': ['|', ('state', 'not in', ('draft', 'legal_review')), ('th_is_locked', '=', False)]}"/>
-                    <button name="action_preview_contract_pdf" type="object" string="Xem trước PDF"
+                    <field name="th_can_preview" invisible="1"/>
+                    <button name="action_preview_contract_pdf" type="object" string="Xem trước"
                             class="btn-secondary" icon="fa-eye"
-                            attrs="{'invisible': [('th_contract_html', '=', False)]}"/>
-                    <button name="action_generate_contract_pdf" type="object" string="Chốt xuất PDF"
-                            class="oe_highlight" icon="fa-file-pdf-o"
-                            attrs="{'invisible': ['|', ('th_contract_html', '=', False), '|', ('state', '!=', 'draft'), ('th_is_locked', '=', True)]}"/>
+                            attrs="{'invisible': [('th_can_preview', '=', False)]}"/>
                     <button name="action_open_upload_document_wizard" type="object"
                             string="Upload hợp đồng" class="oe_highlight" icon="fa-upload"
                             attrs="{'invisible': ['|', ('state', 'not in', ('draft', 'legal_review')), '|', ('th_is_readonly', '=', True), ('th_company_file_name', '!=', 'Chưa có file')]}"/>
@@ -224,6 +217,7 @@
                     <field name="user_id" invisible="1"/>
                     <field name="th_is_locked" invisible="1"/>
                     <field name="th_source_type" invisible="1"/>
+                    <field name="th_contract_html" invisible="1"/>
                     <div class="oe_title">
                         <label for="th_code" class="oe_edit_only"/>
                         <h2>
@@ -237,8 +231,10 @@
                         </h1>
                     </div>
                     <group>
-                        <group>
+                        <group string="Thông tin đối tác &amp; Phòng ban">
                             <field name="th_collaborator_id" options="{'no_open': True, 'no_create': True, 'no_create_edit': True}" required="1"
+                                   attrs="{'readonly': [('th_is_info_readonly', '=', True)]}"/>
+                            <field name="th_department_id" options="{'no_open': False, 'no_create': True, 'no_create_edit': True}"
                                    attrs="{'readonly': [('th_is_info_readonly', '=', True)]}"/>
                             <field name="th_phone" widget="phone" force_save="1" readonly="1"/>
                             <field name="th_email" widget="email" force_save="1" readonly="1"/>
@@ -247,11 +243,12 @@
                                    options="{'no_open': True, 'no_create': True, 'no_create_edit': True}" required="1"
                                    attrs="{'readonly': [('th_is_info_readonly', '=', True)]}"/>
                             <field name="th_contract_template_id" options="{'no_create': True, 'no_create_edit': True}"
-                                   attrs="{'readonly': ['|', ('th_is_info_readonly', '=', True), ('th_is_locked', '=', True)]}"/>
+                                   readonly="1"/>
                             <field name="th_batch_date" required="1"
                                    attrs="{'readonly': [('th_is_info_readonly', '=', True)]}"/>
                         </group>
-                        <group>
+                        <group string="Thông tin pháp lý &amp; Thời hạn">
+                            <field name="th_draft_id" readonly="1" attrs="{'invisible': [('th_draft_id', '=', False)]}"/>
                             <field name="date_start" required="1"
                                    attrs="{'readonly': [('th_is_info_readonly', '=', True)]}"/>
                             <field name="date_end" required="1"
@@ -264,15 +261,6 @@
                         </group>
                     </group>
                     <notebook>
-                        <page string="Nội dung soạn thảo" name="th_contract_content">
-                            <div class="alert alert-warning d-print-none" role="alert" style="margin-bottom: 10px;"
-                                 attrs="{'invisible': [('th_is_locked', '=', False)]}">
-                                <strong>Hợp đồng đã được khóa nội dung</strong> để bảo đảm tính thống nhất với tệp PDF trình duyệt. Bấm nút <em>"Mở khóa nội dung"</em> trên thanh công cụ nếu bạn cần chỉnh sửa lại.
-                            </div>
-                            <field name="th_contract_html" widget="html" options="{'style-inline': true}"
-                                   placeholder="Bấm nút 'Soạn từ mẫu' để nạp nội dung hợp đồng..."
-                                   attrs="{'readonly': [('th_is_locked', '=', True)]}"/>
-                        </page>
                         <page string="Danh sách tệp hợp đồng" name="th_documents">
                             <field name="th_document_ids" nolabel="1"
                                    attrs="{'readonly': [('th_is_readonly', '=', True)]}">
@@ -319,6 +307,7 @@
                 <field name="th_code"/>
                 <field name="name"/>
                 <field name="th_collaborator_id"/>
+                <field name="th_department_id"/>
                 <field name="th_phone"/>
                 <field name="user_id"/>
                 <field name="th_batch_date"/>
@@ -346,6 +335,7 @@
                 <filter name="filter_contract_not_expired" string="Hợp đồng chưa hết hạn" domain="[('th_is_expired', '=', False)]"/>
                 <filter name="filter_overdue_submission" string="Quá hạn nộp" domain="[('date_end', '&lt;', context_today().strftime('%Y-%m-%d')), ('state', '=', 'sent')]"/>
                 <group expand="0" string="Gom nhóm">
+                    <filter name="group_department" string="Phòng ban" context="{'group_by': 'th_department_id'}"/>
                     <filter name="group_collaborator" string="Cộng tác viên" context="{'group_by': 'th_collaborator_id'}"/>
                     <filter name="group_user" string="Người phụ trách" context="{'group_by': 'user_id'}"/>
                     <filter name="group_batch_date" string="Ngày đẩy hợp đồng" context="{'group_by': 'th_batch_date'}"/>

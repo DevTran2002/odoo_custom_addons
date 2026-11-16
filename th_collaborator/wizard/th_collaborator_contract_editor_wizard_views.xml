@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Giao diện Popup Soạn thảo văn bản Hợp đồng CTV chuyên dụng -->
+    <record id="view_th_collaborator_contract_editor_wizard_form" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.editor.wizard.form</field>
+        <field name="model">th.collaborator.contract.editor.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Soạn thảo văn bản hợp đồng" class="th_contract_editor_modal">
+                <field name="th_draft_id" invisible="1"/>
+                <field name="th_contract_id" invisible="1"/>
+                <field name="th_is_locked" invisible="1"/>
+
+                <!-- Thanh công cụ lựa chọn mẫu và trạng thái khóa -->
+                <div class="card mb-3 p-2 bg-light border-0 shadow-sm">
+                    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                        <div class="d-flex align-items-center flex-grow-1" style="max-width: 550px;">
+                            <label for="th_contract_template_id" class="mr-2 mb-0 font-weight-bold text-nowrap">Mẫu áp dụng:</label>
+                            <field name="th_contract_template_id" class="flex-grow-1" attrs="{'readonly': [('th_is_locked', '=', True)]}" options="{'no_create': True, 'no_open': True}" placeholder="Chọn mẫu hợp đồng cần trộn..."/>
+                            <button name="action_render_from_template" string="Áp dụng từ mẫu" type="object" class="btn btn-sm btn-primary ml-2 text-nowrap" attrs="{'invisible': [('th_is_locked', '=', True)]}" confirm="Hành động này sẽ thay thế toàn bộ nội dung văn bản hiện tại bằng mẫu mới. Bạn có chắc chắn muốn áp dụng không?" icon="fa-magic"/>
+                        </div>
+
+                        <div attrs="{'invisible': [('th_is_locked', '=', False)]}" class="d-flex align-items-center">
+                            <span class="badge badge-warning p-2 mr-2">
+                                <i class="fa fa-lock mr-1"/> Văn bản đã được khóa
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Khu vực soạn thảo văn bản khổ A4 toàn màn hình -->
+                <div class="th_contract_editor_canvas_container" style="background-color: #f1f5f9; padding: 20px; border-radius: 6px; border: 1px solid #cbd5e1; max-height: 72vh; overflow-y: auto;">
+                    <div class="th_a4_canvas" style="background-color: #ffffff; min-height: 850px; padding: 35px 50px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08); border-radius: 4px; margin: 0 auto; max-width: 880px;">
+                        <field name="th_contract_html" widget="html" options="{'collaborative': false}" attrs="{'readonly': [('th_is_locked', '=', True)]}" nolabel="1"/>
+                    </div>
+                </div>
+
+                <footer>
+                    <button name="action_save_and_close" string="Lưu &amp; Đóng" type="object" class="btn-primary"/>
+                    <button name="action_save_and_preview" string="Xem trước PDF" type="object" class="btn-secondary" icon="fa-eye"/>
+                    <button string="Hủy bỏ" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

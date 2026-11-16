@@ -9,6 +9,7 @@
                 <field name="th_sequence" string="STT" optional="show"/>
                 <field name="name"/>
                 <field name="th_program" optional="show"/>
+                <field name="th_department_id" optional="show"/>
                 <field name="th_profile_level" widget="badge"
                        decoration-muted="th_profile_level == 'L0'"
                        decoration-info="th_profile_level == 'L1'"
@@ -34,6 +35,12 @@
         <field name="model">th.collaborator.profile</field>
         <field name="arch" type="xml">
             <form string="Cộng tác viên">
+                <header>
+                    <button name="action_create_contract_from_template" type="object" string="Tạo hợp đồng từ mẫu"
+                            class="oe_highlight" icon="fa-pencil-square-o"
+                            attrs="{'invisible': [('th_profile_level', '!=', 'L4')]}"/>
+                    <field name="th_profile_level" widget="statusbar" statusbar_visible="L0,L1,L2,L3,L4" options="{'clickable': '1'}"/>
+                </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
                         <button name="action_open_collaborator_contracts" type="object"
@@ -73,6 +80,7 @@
                     <group>
                         <group string="Thông tin liên hệ">
                             <field name="th_profile_level"/>
+                            <field name="th_department_id" options="{'no_create': True}"/>
                             <field name="th_sequence"/>
                             <field name="th_phone" widget="phone" required="1"/>
                             <field name="th_email" widget="email" required="1"/>
@@ -169,6 +177,7 @@
                 <field name="th_email"/>
                 <field name="th_email_cc" optional="hide"/>
                 <field name="th_identification_id"/>
+                <field name="th_department_id"/>
                 <field name="th_permanent_address"/>
                 <field name="th_tax_code"/>
                 <field name="th_bank_account_number"/>
@@ -178,6 +187,7 @@
                 <filter name="th_filter_my" string="CTV của tôi" domain="[('user_id', '=', uid)]"/>
                 <filter name="th_filter_qualified_l4" string="Đủ điều kiện ký HĐ (L4)" domain="[('th_profile_level', '=', 'L4')]"/>
                 <group expand="0" string="Nhóm theo">
+                    <filter name="th_group_department" string="Phòng ban" context="{'group_by': 'th_department_id'}"/>
                     <filter name="th_group_profile_level" string="Cấp độ hồ sơ" context="{'group_by': 'th_profile_level'}"/>
                     <filter name="th_group_user" string="Người phụ trách" context="{'group_by': 'user_id'}"/>
                     <filter name="th_group_program" string="Chương trình" context="{'group_by': 'th_program'}"/>

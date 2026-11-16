@@ -29,6 +29,18 @@
         <field name="paperformat_id" ref="paperformat_th_contract_a4"/>
     </record>
 
+    <!-- Report Action Kết xuất PDF Phiếu soạn HĐ CTV -->
+    <record id="action_report_th_collaborator_contract_draft" model="ir.actions.report">
+        <field name="name">Bản in Phiếu soạn HĐ CTV</field>
+        <field name="model">th.collaborator.contract.draft</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">th_collaborator.report_contract_document</field>
+        <field name="report_file">th_collaborator.report_contract_document</field>
+        <field name="print_report_name">'%s_%s' % (object.th_collaborator_id.th_phone or '', object.name)</field>
+        <field name="binding_model_id" eval="False"/>
+        <field name="paperformat_id" ref="paperformat_th_contract_a4"/>
+    </record>
+
     <!-- QWeb Template cho Hợp đồng CTV -->
     <template id="report_contract_document">
         <t t-call="web.basic_layout">

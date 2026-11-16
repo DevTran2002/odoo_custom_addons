@@ -5,53 +5,69 @@
         <field name="name">th.collaborator.contract.template.batch.wizard.form</field>
         <field name="model">th.collaborator.contract.template.batch.wizard</field>
         <field name="arch" type="xml">
-            <form string="Soạn hợp đồng hàng loạt từ mẫu">
-                <div class="alert alert-info" role="alert">
-                    <p class="mb-0">
-                        <strong>Quy trình F2.1 &amp; F2.2:</strong> Hệ thống sẽ tự động ghép dữ liệu CTV vào Mẫu hợp đồng đã chọn cho các hồ sơ hợp lệ ở trạng thái <em>Dự thảo</em> và hồ sơ CTV đã đạt chuẩn <strong>L4 (Đủ tiêu chuẩn ký HĐ)</strong>. Các hồ sơ chưa đủ điều kiện sẽ được tự động bỏ qua kèm cảnh báo rõ ràng.
-                    </p>
-                </div>
+            <form string="Tạo / Soạn hợp đồng hàng loạt từ mẫu">
+                <field name="th_source_model" invisible="1"/>
                 <group>
                     <group string="Cấu hình mẫu &amp; Thời hạn">
                         <field name="th_contract_template_id" options="{'no_create': True, 'no_create_edit': True}"/>
+                        <field name="th_department_id" options="{'no_create': True}"/>
                         <field name="date_start"/>
                         <field name="date_end"/>
-                        <field name="th_auto_generate_pdf"/>
                     </group>
-                    <group string="Thống kê hồ sơ">
+                    <group string="Tùy chọn quy trình &amp; Thống kê">
+                        <field name="th_auto_submit_approval"/>
                         <field name="th_total_selected" readonly="1"/>
                         <field name="th_total_eligible" readonly="1" class="text-success fw-bold"/>
                     </group>
                 </group>
                 <notebook>
-                    <page string="Danh sách hợp đồng áp dụng" name="contracts_list">
-                        <field name="th_contract_ids" readonly="1">
-                            <tree create="0" delete="0">
-                                <field name="th_code" string="Mã HĐ"/>
-                                <field name="name" string="Tên HĐ"/>
-                                <field name="th_collaborator_id" string="CTV"/>
+                    <page string="Danh sách CTV áp dụng" name="profiles_list" attrs="{'invisible': [('th_source_model', '!=', 'profile')]}">
+                        <field name="th_collaborator_ids">
+                            <tree>
+                                <field name="name" string="Họ và tên"/>
                                 <field name="th_phone" string="SĐT"/>
-                                <field name="th_expiration_status" invisible="1"/>
+                                <field name="th_department_id" string="Phòng ban"/>
+                                <field name="th_profile_level" widget="badge" string="Cấp độ"/>
+                            </tree>
+                        </field>
+                    </page>
+                    <page string="Danh sách phiếu soạn áp dụng" name="drafts_list" attrs="{'invisible': [('th_source_model', '!=', 'draft')]}">
+                        <field name="th_draft_ids">
+                            <tree>
+                                <field name="th_code" string="Mã HĐ dự kiến"/>
+                                <field name="name" string="Tiêu đề"/>
+                                <field name="th_collaborator_id" string="CTV"/>
+                                <field name="th_department_id" string="Phòng ban"/>
                                 <field name="state" widget="badge"/>
                             </tree>
                         </field>
                     </page>
                 </notebook>
                 <footer>
-                    <button name="action_apply" string="Soạn hợp đồng hàng loạt" type="object" class="btn-primary" icon="fa-magic"/>
+                    <button name="action_apply" string="Tạo / Xử lý hàng loạt" type="object" class="btn-primary" icon="fa-magic"/>
                     <button string="Hủy bỏ" class="btn-secondary" special="cancel"/>
                 </footer>
             </form>
         </field>
     </record>
 
-    <!-- Action Window cho Wizard -->
-    <record id="action_th_collaborator_contract_template_batch_wizard" model="ir.actions.act_window">
-        <field name="name">Soạn hợp đồng từ mẫu hàng loạt</field>
+    <!-- Action Window cho Wizard trên List Soạn hợp đồng -->
+    <record id="action_th_collaborator_contract_draft_template_batch_wizard" model="ir.actions.act_window">
+        <field name="name">Soạn lại từ mẫu hàng loạt</field>
         <field name="res_model">th.collaborator.contract.template.batch.wizard</field>
         <field name="view_mode">form</field>
         <field name="target">new</field>
-        <field name="binding_model_id" ref="model_th_collaborator_contract"/>
+        <field name="binding_model_id" ref="model_th_collaborator_contract_draft"/>
+        <field name="binding_view_types">list</field>
+    </record>
+
+    <!-- Action Window cho Wizard trên List Cộng tác viên (Tạo HĐ hàng loạt cho CTV L4) -->
+    <record id="action_th_collaborator_profile_batch_create_contract" model="ir.actions.act_window">
+        <field name="name">Tạo phiếu soạn hợp đồng hàng loạt (CTV L4)</field>
+        <field name="res_model">th.collaborator.contract.template.batch.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="binding_model_id" ref="model_th_collaborator_profile"/>
         <field name="binding_view_types">list</field>
     </record>
 </odoo>

@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Tree View Cấu hình Phê duyệt theo Phòng ban -->
+    <record id="th_collaborator_approval_config_tree_view" model="ir.ui.view">
+        <field name="name">th.collaborator.approval.config.tree</field>
+        <field name="model">th.collaborator.approval.config</field>
+        <field name="arch" type="xml">
+            <tree string="Cấu hình Phê duyệt theo Phòng ban">
+                <field name="name"/>
+                <field name="th_department_id"/>
+                <field name="th_template_id"/>
+                <field name="th_approver_l1_ids" widget="many2many_tags"/>
+                <field name="th_approver_l2_ids" widget="many2many_tags"/>
+                <field name="th_approver_l3_ids" widget="many2many_tags"/>
+                <field name="active" widget="boolean_toggle"/>
+            </tree>
+        </field>
+    </record>
+
+    <!-- Form View Cấu hình Phê duyệt theo Phòng ban -->
+    <record id="th_collaborator_approval_config_form_view" model="ir.ui.view">
+        <field name="name">th.collaborator.approval.config.form</field>
+        <field name="model">th.collaborator.approval.config</field>
+        <field name="arch" type="xml">
+            <form string="Cấu hình Phê duyệt theo Phòng ban">
+                <sheet>
+                    <widget name="web_ribbon" title="Đã lưu trữ" bg_color="bg-danger" attrs="{'invisible': [('active', '=', True)]}"/>
+                    <div class="oe_title">
+                        <label for="name" class="oe_edit_only"/>
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Phạm vi áp dụng">
+                            <field name="th_department_id" options="{'no_create': True, 'no_open': False}"/>
+                            <field name="th_template_id" options="{'no_create': True, 'no_open': False}"/>
+                            <field name="active" widget="boolean_toggle"/>
+                        </group>
+                    </group>
+                    <group string="Ma trận phân quyền phê duyệt 3 cấp">
+                        <field name="th_approver_l1_ids" widget="many2many_tags"
+                               options="{'no_create': True}"
+                               placeholder="Chọn các Trưởng phòng/Phụ trách có quyền duyệt Cấp 1..."/>
+                        <field name="th_approver_l2_ids" widget="many2many_tags"
+                               options="{'no_create': True}"
+                               placeholder="Chọn nhân sự Khối BOF / Pháp chế có quyền duyệt Cấp 2..."/>
+                        <field name="th_approver_l3_ids" widget="many2many_tags"
+                               options="{'no_create': True}"
+                               placeholder="Chọn Ban Giám đốc có quyền phê duyệt Cấp 3..."/>
+                    </group>
+                    <group string="Ghi chú &amp; Hướng dẫn">
+                        <field name="th_note" nolabel="1" placeholder="Nhập ghi chú hoặc quy định phê duyệt nội bộ..."/>
+                    </group>
+                </sheet>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids"/>
+                    <field name="activity_ids"/>
+                    <field name="message_ids"/>
+                </div>
+            </form>
+        </field>
+    </record>
+
+    <!-- Search View Cấu hình Phê duyệt theo Phòng ban -->
+    <record id="th_collaborator_approval_config_search_view" model="ir.ui.view">
+        <field name="name">th.collaborator.approval.config.search</field>
+        <field name="model">th.collaborator.approval.config</field>
+        <field name="arch" type="xml">
+            <search string="Cấu hình Phê duyệt theo Phòng ban">
+                <field name="name"/>
+                <field name="th_department_id"/>
+                <field name="th_template_id"/>
+                <filter name="filter_active" string="Đang sử dụng" domain="[('active', '=', True)]"/>
+                <filter name="filter_archived" string="Đã lưu trữ" domain="[('active', '=', False)]"/>
+                <group expand="0" string="Nhóm theo">
+                    <filter name="group_by_department" string="Phòng ban" context="{'group_by': 'th_department_id'}"/>
+                    <filter name="group_by_template" string="Mẫu hợp đồng" context="{'group_by': 'th_template_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Action Cấu hình Phê duyệt theo Phòng ban -->
+    <record id="th_collaborator_approval_config_action" model="ir.actions.act_window">
+        <field name="name">Cấu hình Phê duyệt Phòng ban</field>
+        <field name="res_model">th.collaborator.approval.config</field>
+        <field name="view_mode">tree,form</field>
+        <field name="search_view_id" ref="th_collaborator_approval_config_search_view"/>
+        <field name="context">{'search_default_filter_active': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Tạo cấu hình ma trận người phê duyệt theo phòng ban đầu tiên!
+            </p>
+            <p>
+                Thiết lập danh sách nhân sự phê duyệt Cấp 1 (Trưởng phòng), Cấp 2 (BOF), Cấp 3 (Giám đốc) tương ứng với từng phòng ban và mẫu hợp đồng.
+            </p>
+        </field>
+    </record>
+</odoo>

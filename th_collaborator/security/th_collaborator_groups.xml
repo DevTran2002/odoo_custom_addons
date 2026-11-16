@@ -29,4 +29,21 @@
         <field name="implied_ids" eval="[(4, ref('th_role_collaborator_manager')), (4, ref('base.group_system'))]"/>
         <field name="users" eval="[(4, ref('base.user_root')), (4, ref('base.user_admin'))]"/>
     </record>
+
+    <!-- Nhóm quyền phê duyệt 3 cấp -->
+    <record id="th_group_collaborator_approver_l1" model="res.groups">
+        <field name="name">Phê duyệt HĐ - Cấp 1 (Trưởng phòng)</field>
+        <field name="category_id" ref="th_module_category_collaborator"/>
+        <field name="implied_ids" eval="[(4, ref('th_access_collaborator_user'))]"/>
+    </record>
+    <record id="th_group_collaborator_approver_l2" model="res.groups">
+        <field name="name">Phê duyệt HĐ - Cấp 2 (Khối BOF)</field>
+        <field name="category_id" ref="th_module_category_collaborator"/>
+        <field name="implied_ids" eval="[(4, ref('th_access_collaborator_user'))]"/>
+    </record>
+    <record id="th_group_collaborator_approver_l3" model="res.groups">
+        <field name="name">Phê duyệt HĐ - Cấp 3 (Ban Giám đốc)</field>
+        <field name="category_id" ref="th_module_category_collaborator"/>
+        <field name="implied_ids" eval="[(4, ref('th_access_collaborator_user'))]"/>
+    </record>
 </odoo>

@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Tree View Soạn hợp đồng CTV -->
+    <record id="th_collaborator_contract_draft_tree_view" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.draft.tree</field>
+        <field name="model">th.collaborator.contract.draft</field>
+        <field name="arch" type="xml">
+            <tree string="Danh sách soạn hợp đồng CTV" sample="1">
+                <field name="th_code"/>
+                <field name="name"/>
+                <field name="th_collaborator_id"/>
+                <field name="th_department_id"/>
+                <field name="th_contract_template_id"/>
+                <field name="date_start"/>
+                <field name="date_end"/>
+                <field name="state" widget="badge"
+                       decoration-muted="state == 'draft'"
+                       decoration-warning="state == 'pending'"
+                       decoration-success="state == 'approved'"
+                       decoration-danger="state in ('refused', 'cancel')"/>
+                <field name="th_user_status" optional="show"/>
+                <field name="th_contract_id" optional="show"/>
+            </tree>
+        </field>
+    </record>
+
+    <!-- Form View Soạn hợp đồng CTV -->
+    <record id="th_collaborator_contract_draft_form_view" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.draft.form</field>
+        <field name="model">th.collaborator.contract.draft</field>
+        <field name="arch" type="xml">
+            <form string="Phiếu soạn hợp đồng CTV">
+                <header>
+                    <field name="th_user_status" invisible="1"/>
+
+                    <!-- Chức năng soạn thảo và xem trước -->
+                    <button name="action_open_contract_editor" type="object" string="Soạn thảo văn bản"
+                            class="btn-secondary" icon="fa-pencil-square-o"
+                            attrs="{'invisible': [('state', 'not in', ('draft', 'refused'))]}"/>
+
+                    <button name="action_preview_contract_pdf" type="object" string="Xem trước"
+                            class="btn-secondary" icon="fa-eye"
+                            attrs="{'invisible': [('th_contract_html', '=', False)]}"/>
+
+                    <button name="action_render_from_template" type="object" string="Trộn lại từ mẫu"
+                            class="btn-secondary" icon="fa-refresh"
+                            attrs="{'invisible': [('state', 'not in', ('draft', 'refused'))]}"
+                            confirm="Hành động này sẽ tải lại nội dung từ mẫu và ghi đè các chỉnh sửa câu chữ hiện tại. Bạn có chắc muốn tiếp tục?"/>
+
+                    <button name="action_generate_approvers" type="object" string="Lấy lại người duyệt"
+                            class="btn-secondary" icon="fa-users"
+                            attrs="{'invisible': [('state', 'not in', ('draft', 'refused'))]}"/>
+
+                    <!-- Gửi duyệt 3 cấp -->
+                    <button name="action_submit_for_approval" type="object" string="Gửi duyệt"
+                            class="oe_highlight" icon="fa-paper-plane"
+                            attrs="{'invisible': [('state', 'not in', ('draft', 'refused'))]}"/>
+
+                    <!-- Phê duyệt tuần tự (chuẩn th_custom_approvals) -->
+                    <button name="action_approve" type="object" string="Duyệt" class="btn-success" icon="fa-check"
+                            attrs="{'invisible': ['|', ('th_user_status', '!=', 'pending'), ('state', '!=', 'pending')]}"/>
+                    <button name="action_open_reject_wizard" type="object" string="Từ chối" class="btn-danger" icon="fa-times"
+                            attrs="{'invisible': ['|', ('th_user_status', '!=', 'pending'), ('state', '!=', 'pending')]}"/>
+
+                    <!-- Sửa lại khi bị từ chối -->
+                    <button name="action_reset_to_draft" type="object" string="Sửa lại phiếu soạn" class="oe_highlight" icon="fa-pencil"
+                            attrs="{'invisible': [('state', '!=', 'refused')]}"/>
+
+                    <!-- Xem hợp đồng chính thức sau khi hoàn tất -->
+                    <button name="action_view_official_contract" type="object" string="Xem HĐ chính thức" class="btn-primary" icon="fa-file-text-o"
+                            attrs="{'invisible': [('th_contract_id', '=', False)]}"/>
+
+                    <field name="state" widget="statusbar" statusbar_visible="draft,pending,approved"/>
+                </header>
+                <sheet>
+                    <div class="alert alert-danger mb-3" role="alert" attrs="{'invisible': [('state', '!=', 'refused')]}">
+                        <strong>Phiếu soạn thảo đã bị từ chối phê duyệt!</strong>
+                        <div class="mt-1">
+                            <b>Lý do: </b><field name="th_reject_reason" readonly="1" nolabel="1"/>
+                        </div>
+                    </div>
+
+                    <div class="alert alert-success mb-3" role="alert" attrs="{'invisible': [('th_contract_id', '=', False)]}">
+                        <strong>Đã hoàn tất phê duyệt 3 cấp!</strong>
+                        Hợp đồng chính thức đã được tự động kết xuất đính kèm tệp PDF và chuyển sang bộ phận Pháp chế: 
+                        <field name="th_contract_id" readonly="1" class="oe_inline font-weight-bold"/>.
+                    </div>
+
+                    <div class="oe_title">
+                        <label for="name" class="oe_edit_only"/>
+                        <h1>
+                            <field name="name" placeholder="Tiêu đề phiếu soạn..."/>
+                        </h1>
+                    </div>
+
+                    <group>
+                        <group string="Thông tin CTV &amp; Hợp đồng">
+                            <field name="th_code" placeholder="Mã HĐ dự kiến"/>
+                            <field name="th_collaborator_id" options="{'no_create': True}"/>
+                            <field name="th_department_id" options="{'no_create': True}"/>
+                            <field name="user_id" options="{'no_open': True}"/>
+                            <field name="th_phone"/>
+                            <field name="th_email"/>
+                        </group>
+                        <group string="Mẫu &amp; Thời hạn áp dụng">
+                            <field name="th_contract_template_id" options="{'no_create': True}"/>
+                            <field name="th_contract_type_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                            <field name="date_start"/>
+                            <field name="date_end"/>
+                            <field name="th_contract_id" readonly="1" attrs="{'invisible': [('th_contract_id', '=', False)]}"/>
+                        </group>
+                    </group>
+
+                    <notebook>
+                        <page string="Nội dung văn bản hợp đồng" name="th_contract_content">
+                            <field name="th_contract_html" widget="html" options="{'collaborative': false}"
+                                   attrs="{'readonly': [('state', 'not in', ('draft', 'refused'))]}"/>
+                        </page>
+                        <page string="(Những) Người phê duyệt" name="th_approvers">
+                            <field name="th_approver_ids" nolabel="1"
+                                   attrs="{'readonly': [('state', 'not in', ('draft', 'refused'))]}">
+                                <tree editable="bottom">
+                                    <field name="th_sequence" widget="handle"/>
+                                    <field name="th_user_id" string="Người phê duyệt" options="{'no_create': True, 'no_open': True}"/>
+                                    <field name="th_required" string="Bắt buộc"/>
+                                    <field name="th_status" string="Trạng thái" widget="badge"
+                                           decoration-muted="th_status in ('new', 'waiting')"
+                                           decoration-warning="th_status == 'pending'"
+                                           decoration-success="th_status == 'approved'"
+                                           decoration-danger="th_status in ('refused', 'cancel')"/>
+                                    <field name="th_approved_date" string="Ngày duyệt" readonly="1"/>
+                                    <field name="th_note" string="Ý kiến / Lý do"/>
+                                </tree>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids"/>
+                    <field name="activity_ids"/>
+                    <field name="message_ids"/>
+                </div>
+            </form>
+        </field>
+    </record>
+
+    <!-- Search View Soạn hợp đồng CTV -->
+    <record id="th_collaborator_contract_draft_search_view" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.draft.search</field>
+        <field name="model">th.collaborator.contract.draft</field>
+        <field name="arch" type="xml">
+            <search string="Tìm kiếm phiếu soạn hợp đồng">
+                <field name="th_code"/>
+                <field name="name"/>
+                <field name="th_collaborator_id"/>
+                <field name="th_department_id"/>
+                <field name="th_contract_template_id"/>
+                <filter name="filter_state_draft" string="Dự thảo" domain="[('state', '=', 'draft')]"/>
+                <filter name="filter_state_pending" string="Chờ duyệt" domain="[('state', '=', 'pending')]"/>
+                <filter name="filter_state_refused" string="Bị từ chối" domain="[('state', '=', 'refused')]"/>
+                <filter name="filter_state_approved" string="Đã duyệt" domain="[('state', '=', 'approved')]"/>
+                <group expand="0" string="Gom nhóm theo">
+                    <filter string="Phòng ban" name="group_by_department" context="{'group_by': 'th_department_id'}"/>
+                    <filter string="Mẫu hợp đồng" name="group_by_template" context="{'group_by': 'th_contract_template_id'}"/>
+                    <filter string="Trạng thái" name="group_by_state" context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Action Window Soạn hợp đồng CTV -->
+    <record id="th_collaborator_contract_draft_action" model="ir.actions.act_window">
+        <field name="name">Soạn hợp đồng</field>
+        <field name="res_model">th.collaborator.contract.draft</field>
+        <field name="view_mode">tree,form</field>
+        <field name="search_view_id" ref="th_collaborator_contract_draft_search_view"/>
+        <field name="context">{'search_default_filter_state_draft': 1, 'search_default_filter_state_pending': 1, 'search_default_filter_state_refused': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Tạo phiếu soạn hợp đồng mới cho Cộng tác viên đạt Level 4
+            </p>
+            <p>
+                Chọn CTV và Mẫu hợp đồng để hệ thống tự động trộn dữ liệu và điều phối quy trình phê duyệt nội bộ 3 cấp.
+            </p>
+        </field>
+    </record>
+</odoo>
