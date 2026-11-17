@@ -156,6 +156,17 @@ class ThCollaboratorContractDraft(models.Model):
                 next_seq = self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or 'HDCTV-AUTO'
                 self.th_code = next_seq
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        """Tự động trộn nội dung văn bản từ mẫu và sinh người duyệt khi tạo mới phiếu soạn."""
+        records = super().create(vals_list)
+        for rec in records:
+            if not rec.th_contract_html and rec.th_contract_template_id:
+                rec.action_render_from_template()
+            if not rec.th_approver_ids:
+                rec.action_generate_approvers()
+        return records
+
     def write(self, vals):
         """Ghi nhận log note vào chatter khi nội dung văn bản hợp đồng bị thay đổi."""
         html_modified = 'th_contract_html' in vals
@@ -473,49 +484,99 @@ class ThCollaboratorContractDraft(models.Model):
             )
 
     def _action_create_official_contract(self):
-        """Kết xuất tệp PDF chính thức và tạo bản ghi Hợp đồng CTV ở trạng thái legal_review."""
+        """Kết xuất tệp PDF chính thức và cập nhật/tạo mới bản ghi Hợp đồng CTV ở trạng thái legal_review."""
         self.ensure_one()
         collab = self.th_collaborator_id
 
         # 1. Render PDF bằng action report hợp đồng
         report_ref = 'th_collaborator.action_report_th_collaborator_contract_draft'
-        pdf_content, _ = self.env['ir.actions.report']._render_qweb_pdf(report_ref, res_ids=self.ids)
+        pdf_content, _report_type = self.env['ir.actions.report']._render_qweb_pdf(report_ref, res_ids=self.ids)
         pdf_base64 = base64.b64encode(pdf_content)
 
         clean_collab_name = re.sub(r'[^\w\s-]', '', collab.name or '').strip().replace(' ', '_')
         pdf_filename = f"{collab.th_phone or 'CTV'}_{clean_collab_name}_{self.th_code}.pdf"
 
-        # 2. Tạo bản ghi th.collaborator.contract chính thức ở trạng thái legal_review
-        contract_vals = {
-            'name': f"HĐ CTV - {collab.name}",
-            'th_code': self.th_code,
-            'th_collaborator_id': collab.id,
-            'th_department_id': self.th_department_id.id if self.th_department_id else False,
-            'th_contract_template_id': self.th_contract_template_id.id if self.th_contract_template_id else False,
-            'th_contract_type_ids': [(6, 0, self.th_contract_type_ids.ids)],
-            'date_start': self.date_start,
-            'date_end': self.date_end,
+        # 2. Cơ chế Upsert: Tìm kiếm Hợp đồng đã tồn tại (import trước) hoặc tạo mới bản ghi hợp đồng
+        contract = self.th_contract_id
+        if not contract and self.th_code:
+            contract = self.env['th.collaborator.contract'].search([
+                ('th_code', '=', self.th_code),
+                ('th_collaborator_id', '=', collab.id),
+            ], limit=1)
+
+        is_new_contract = False
+        if not contract:
+            is_new_contract = True
+            contract_vals = {
+                'name': f"HĐ CTV - {collab.name}",
+                'th_code': self.th_code,
+                'th_collaborator_id': collab.id,
+                'th_department_id': self.th_department_id.id if self.th_department_id else False,
+                'th_contract_template_id': self.th_contract_template_id.id if self.th_contract_template_id else False,
+                'th_contract_type_ids': [(6, 0, self.th_contract_type_ids.ids)],
+                'date_start': self.date_start,
+                'date_end': self.date_end,
+                'state': 'draft',
+                'th_draft_id': self.id,
+                'th_contract_html': self.th_contract_html,
+                'th_is_locked': True,
+            }
+            contract = self.env['th.collaborator.contract'].create(contract_vals)
+
+        # 3. Đính kèm hoặc cập nhật tệp PDF chính thức vào danh mục tài liệu của Hợp đồng trước
+        existing_doc = self.env['th.collaborator.contract.document'].search([
+            ('th_contract_id', '=', contract.id),
+            ('th_document_type', '=', 'company_raw'),
+        ], limit=1)
+        if existing_doc:
+            existing_doc.write({
+                'th_file': pdf_base64,
+                'th_file_name': pdf_filename,
+                'th_notes': f"Cập nhật từ Phiếu soạn hợp đồng {self.name} sau khi hoàn tất duyệt 3 cấp.",
+            })
+        else:
+            doc_vals = {
+                'th_contract_id': contract.id,
+                'name': f"Hợp đồng chính thức - {self.th_code}",
+                'th_document_type': 'company_raw',
+                'th_file': pdf_base64,
+                'th_file_name': pdf_filename,
+                'th_uploaded_by': 'company',
+                'th_notes': f"Được tự động kết xuất từ Phiếu soạn hợp đồng {self.name} sau khi hoàn tất phê duyệt 3 cấp.",
+            }
+            self.env['th.collaborator.contract.document'].create(doc_vals)
+
+        # 4. Cập nhật trạng thái Hợp đồng sang 'legal_review' sau khi đã có tệp PDF hợp lệ
+        update_vals = {
             'state': 'legal_review',
-            'th_draft_id': self.id,
             'th_contract_html': self.th_contract_html,
             'th_is_locked': True,
+            'th_draft_id': self.id,
         }
-        contract = self.env['th.collaborator.contract'].create(contract_vals)
+        if not contract.th_contract_template_id and self.th_contract_template_id:
+            update_vals['th_contract_template_id'] = self.th_contract_template_id.id
+        if not contract.th_department_id and self.th_department_id:
+            update_vals['th_department_id'] = self.th_department_id.id
+        if not contract.date_start and self.date_start:
+            update_vals['date_start'] = self.date_start
+        if not contract.date_end and self.date_end:
+            update_vals['date_end'] = self.date_end
+        if not contract.th_contract_type_ids and self.th_contract_type_ids:
+            update_vals['th_contract_type_ids'] = [(6, 0, self.th_contract_type_ids.ids)]
 
-        # 3. Đính kèm tệp PDF chính thức vào th.collaborator.contract.document
-        doc_vals = {
-            'th_contract_id': contract.id,
-            'name': f"Hợp đồng chính thức - {self.th_code}",
-            'th_document_type': 'company_raw',
-            'th_file': pdf_base64,
-            'th_file_name': pdf_filename,
-            'th_uploaded_by': 'company',
-            'th_notes': f"Được tự động kết xuất từ Phiếu soạn hợp đồng {self.name} sau khi hoàn tất phê duyệt 3 cấp.",
-        }
-        self.env['th.collaborator.contract.document'].create(doc_vals)
+        contract.write(update_vals)
 
-        # 4. Lưu liên kết trên draft
+        if not is_new_contract:
+            contract.message_post(
+                body=_("Đã hoàn tất phê duyệt nội bộ 3 cấp từ phiếu soạn thảo <b>%s</b>. Hợp đồng được chuyển sang Pháp chế xem xét.") % self.name,
+                message_type='comment',
+                subtype_xmlid='mail.mt_note'
+            )
+
+        # 5. Đồng bộ liên kết 2 chiều
         self.write({'th_contract_id': contract.id})
+        if contract.th_draft_id != self:
+            contract.write({'th_draft_id': self.id})
 
     def action_open_reject_wizard(self):
         """Mở popup nhập lý do từ chối phê duyệt phiếu soạn hợp đồng."""
@@ -549,12 +610,12 @@ class ThCollaboratorContractDraft(models.Model):
         )
 
     def action_open_contract_editor(self):
-        """Mở trình soạn thảo văn bản Summernote."""
+        """Mở cửa sổ đổi hợp đồng CTV từ mẫu."""
         self.ensure_one()
         if not self.th_contract_html:
             self.action_render_from_template()
         return {
-            'name': _('Soạn thảo văn bản hợp đồng CTV'),
+            'name': _('Đổi hợp đồng CTV'),
             'type': 'ir.actions.act_window',
             'res_model': 'th.collaborator.contract.editor.wizard',
             'view_mode': 'form',

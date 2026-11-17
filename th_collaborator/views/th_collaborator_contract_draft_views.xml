@@ -5,7 +5,7 @@
         <field name="name">th.collaborator.contract.draft.kanban</field>
         <field name="model">th.collaborator.contract.draft</field>
         <field name="arch" type="xml">
-            <kanban default_group_by="th_approval_stage" class="o_kanban_small_column" sample="1" quick_create="false">
+            <kanban default_group_by="th_approval_stage" class="o_kanban_small_column" sample="1" quick_create="false" create="false">
                 <field name="id"/>
                 <field name="name"/>
                 <field name="th_code"/>
@@ -70,7 +70,7 @@
         <field name="name">th.collaborator.contract.draft.tree</field>
         <field name="model">th.collaborator.contract.draft</field>
         <field name="arch" type="xml">
-            <tree string="Danh sách soạn hợp đồng CTV" sample="1">
+            <tree string="Danh sách soạn hợp đồng CTV" sample="1" create="false">
                 <field name="th_code"/>
                 <field name="name"/>
                 <field name="th_collaborator_id"/>
@@ -100,27 +100,18 @@
         <field name="name">th.collaborator.contract.draft.form</field>
         <field name="model">th.collaborator.contract.draft</field>
         <field name="arch" type="xml">
-            <form string="Phiếu soạn hợp đồng CTV">
+            <form string="Phiếu soạn hợp đồng CTV" create="false">
                 <header>
                     <field name="th_user_status" invisible="1"/>
 
-                    <!-- Chức năng soạn thảo và xem trước -->
-                    <button name="action_open_contract_editor" type="object" string="Soạn thảo văn bản"
-                            class="btn-secondary" icon="fa-pencil-square-o"
+                    <!-- Chức năng đổi hợp đồng và xem trước -->
+                    <button name="action_open_contract_editor" type="object" string="Đổi hợp đồng"
+                            class="btn-secondary" icon="fa-exchange"
                             attrs="{'invisible': [('state', 'not in', ('draft', 'refused'))]}"/>
 
                     <button name="action_preview_contract_pdf" type="object" string="Xem trước"
                             class="btn-secondary" icon="fa-eye"
                             attrs="{'invisible': [('th_contract_html', '=', False)]}"/>
-
-                    <button name="action_render_from_template" type="object" string="Trộn lại từ mẫu"
-                            class="btn-secondary" icon="fa-refresh"
-                            attrs="{'invisible': [('state', 'not in', ('draft', 'refused'))]}"
-                            confirm="Hành động này sẽ tải lại nội dung từ mẫu và ghi đè các chỉnh sửa câu chữ hiện tại. Bạn có chắc muốn tiếp tục?"/>
-
-                    <button name="action_generate_approvers" type="object" string="Lấy lại người duyệt"
-                            class="btn-secondary" icon="fa-users"
-                            attrs="{'invisible': [('state', 'not in', ('draft', 'refused'))]}"/>
 
                     <!-- Gửi duyệt 3 cấp -->
                     <button name="action_submit_for_approval" type="object" string="Gửi duyệt"
@@ -225,7 +216,7 @@
         <field name="res_model">th.collaborator.contract.draft</field>
         <field name="view_mode">kanban,tree,form</field>
         <field name="search_view_id" ref="th_collaborator_contract_draft_search_view"/>
-        <field name="context">{}</field>
+        <field name="context">{'create': False}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">
                 Tạo phiếu soạn hợp đồng mới cho Cộng tác viên đạt Level 4

@@ -6,7 +6,7 @@ from odoo.exceptions import UserError
 
 class ThCollaboratorContractEditorWizard(models.TransientModel):
     _name = 'th.collaborator.contract.editor.wizard'
-    _description = 'Cửa sổ soạn thảo văn bản hợp đồng CTV'
+    _description = 'Cửa sổ đổi hợp đồng CTV'
 
     th_draft_id = fields.Many2one(
         'th.collaborator.contract.draft',
@@ -72,13 +72,14 @@ class ThCollaboratorContractEditorWizard(models.TransientModel):
         if self.th_draft_id:
             self.th_draft_id.th_contract_template_id = self.th_contract_template_id
             self.th_draft_id.action_render_from_template()
+            self.th_draft_id.action_generate_approvers()
             self.th_contract_html = self.th_draft_id.th_contract_html
         elif self.th_contract_id:
             raise UserError(_('Không thể trộn lại mẫu trên bản ghi Hợp đồng chính thức. Việc trộn mẫu chỉ thực hiện trên Phiếu soạn hợp đồng.'))
 
         title = self.th_draft_id.name if self.th_draft_id else (self.th_contract_id.name if self.th_contract_id else '')
         return {
-            'name': _('Soạn thảo hợp đồng - %s') % title,
+            'name': _('Đổi hợp đồng - %s') % title,
             'type': 'ir.actions.act_window',
             'res_model': self._name,
             'res_id': self.id,

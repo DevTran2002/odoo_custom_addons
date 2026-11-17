@@ -527,6 +527,42 @@ class ThCollaboratorContract(models.Model):
         """Chuyển hợp đồng về trạng thái dự thảo."""
         self.write({'state': 'draft'})
 
+    def action_open_create_draft(self):
+        """Mở phiếu soạn thảo hoặc khởi tạo phiếu soạn mới từ mẫu cho hợp đồng này."""
+        self.ensure_one()
+        if self.th_draft_id:
+            return {
+                'name': _('Phiếu soạn hợp đồng CTV - %s') % (self.th_collaborator_id.name or self.th_code),
+                'type': 'ir.actions.act_window',
+                'res_model': 'th.collaborator.contract.draft',
+                'res_id': self.th_draft_id.id,
+                'view_mode': 'form',
+                'target': 'current',
+            }
+
+        collab = self.th_collaborator_id
+        if not collab:
+            raise UserError(_('Hợp đồng chưa gắn với Cộng tác viên nào.'))
+
+        if collab.th_profile_level != 'L4':
+            raise UserError(_('Cộng tác viên "%s" chưa đạt cấp độ L4 để tạo hợp đồng.') % collab.name)
+
+        return {
+            'name': _('Soạn hợp đồng từ mẫu - %s') % (self.th_code or self.name),
+            'type': 'ir.actions.act_window',
+            'res_model': 'th.collaborator.contract.create.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_th_collaborator_id': collab.id,
+                'default_th_contract_id': self.id,
+                'default_th_contract_template_id': self.th_contract_template_id.id if self.th_contract_template_id else False,
+                'default_th_contract_type_ids': [(6, 0, self.th_contract_type_ids.ids)],
+                'default_date_start': self.date_start,
+                'default_date_end': self.date_end,
+            }
+        }
+
     @api.depends('th_contract_html', 'th_draft_id.th_contract_html')
     def _compute_can_preview(self):
         """Kiểm tra hợp đồng có nội dung văn bản để xem trước hay không."""

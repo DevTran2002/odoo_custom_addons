@@ -8,6 +8,12 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
     _name = 'th.collaborator.contract.create.wizard'
     _description = 'Khởi tạo phiếu soạn hợp đồng từ mẫu'
 
+    th_contract_id = fields.Many2one(
+        'th.collaborator.contract',
+        string='Hợp đồng áp dụng (nếu đã tạo trước)',
+        domain="[('th_collaborator_id', '=?', th_collaborator_id), ('state', '=', 'draft'), ('th_draft_id', '=', False)]",
+        help='Chọn hợp đồng đã import hoặc tạo trước đó để khớp đúng hợp đồng cần soạn thảo.'
+    )
     th_collaborator_id = fields.Many2one(
         'th.collaborator.profile',
         string='Cộng tác viên',
@@ -55,6 +61,27 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
         required=True
     )
 
+    @api.onchange('th_contract_id')
+    def _onchange_contract_id(self):
+        """Khi chọn hợp đồng có sẵn, tự động điền các thông tin từ hợp đồng đó."""
+        if self.th_contract_id:
+            if not self.th_collaborator_id:
+                self.th_collaborator_id = self.th_contract_id.th_collaborator_id
+            if self.th_contract_id.th_contract_template_id:
+                self.th_contract_template_id = self.th_contract_id.th_contract_template_id
+            if self.th_contract_id.th_contract_type_ids:
+                self.th_contract_type_ids = self.th_contract_id.th_contract_type_ids
+            if self.th_contract_id.date_start:
+                self.date_start = self.th_contract_id.date_start
+            if self.th_contract_id.date_end:
+                self.date_end = self.th_contract_id.date_end
+
+    @api.onchange('th_collaborator_id')
+    def _onchange_collaborator_id(self):
+        """Khi thay đổi CTV, làm mới hợp đồng đang chọn nếu không thuộc CTV này."""
+        if self.th_contract_id and self.th_contract_id.th_collaborator_id != self.th_collaborator_id:
+            self.th_contract_id = False
+
     @api.onchange('th_contract_template_id')
     def _onchange_contract_template_id(self):
         """Gợi ý các loại hợp đồng tương ứng với mẫu hợp đồng đã chọn."""
@@ -77,21 +104,35 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
         if self.date_start and self.date_end and self.date_start > self.date_end:
             raise UserError(_('Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu hiệu lực.'))
 
-        next_seq = self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or f"HDCTV-{collab.id}"
+        if self.th_contract_id:
+            contract_code = self.th_contract_id.th_code or f"HDCTV-{collab.id}"
+            draft_name = f"Soạn HĐ CTV {self.th_contract_template_id.name} - {collab.name} ({contract_code})"
+            contract_target_id = self.th_contract_id.id
+        else:
+            contract_code = self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or f"HDCTV-{collab.id}"
+            draft_name = f"Soạn HĐ CTV {self.th_contract_template_id.name} - {collab.name}"
+            contract_target_id = False
+
         draft_vals = {
-            'name': f"Soạn HĐ CTV {self.th_contract_template_id.name} - {collab.name}",
-            'th_code': next_seq,
+            'name': draft_name,
+            'th_code': contract_code,
             'th_collaborator_id': collab.id,
             'th_department_id': collab.th_department_id.id if collab.th_department_id else False,
             'th_contract_template_id': self.th_contract_template_id.id,
             'th_contract_type_ids': [(6, 0, self.th_contract_type_ids.ids)],
             'date_start': self.date_start,
             'date_end': self.date_end,
+            'th_contract_id': contract_target_id,
             'state': 'draft',
         }
         draft = self.env['th.collaborator.contract.draft'].create(draft_vals)
-        draft.action_render_from_template()
-        draft.action_generate_approvers()
+        if self.th_contract_id:
+            self.th_contract_id.write({'th_draft_id': draft.id})
+            self.th_contract_id.message_post(
+                body=_("Đã khởi tạo phiếu soạn thảo hợp đồng <b>%s</b> từ mẫu <b>%s</b>.") % (
+                    draft.name, self.th_contract_template_id.name
+                )
+            )
 
         return {
             'name': _('Phiếu soạn hợp đồng CTV - %s') % (collab.name or ''),

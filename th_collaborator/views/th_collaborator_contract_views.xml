@@ -121,7 +121,17 @@
         <field name="arch" type="xml">
             <form string="Hợp đồng CTV">
                 <header>
+                    <field name="th_draft_id" invisible="1"/>
                     <field name="th_can_preview" invisible="1"/>
+
+                    <!-- Soạn thảo hoặc xem phiếu soạn thảo hợp đồng từ mẫu -->
+                    <button name="action_open_create_draft" type="object" string="Soạn hợp đồng từ mẫu"
+                            class="btn-primary" icon="fa-pencil-square-o"
+                            attrs="{'invisible': ['|', ('state', '!=', 'draft'), '|', ('th_is_readonly', '=', True), ('th_draft_id', '!=', False)]}"/>
+                    <button name="action_open_create_draft" type="object" string="Xem phiếu soạn thảo"
+                            class="btn-secondary" icon="fa-file-text-o"
+                            attrs="{'invisible': [('th_draft_id', '=', False)]}"/>
+
                     <button name="action_preview_contract_pdf" type="object" string="Xem trước"
                             class="btn-secondary" icon="fa-eye"
                             attrs="{'invisible': [('th_can_preview', '=', False)]}"/>

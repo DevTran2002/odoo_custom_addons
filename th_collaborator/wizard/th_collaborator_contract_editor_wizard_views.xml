@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- Giao diện Popup Soạn thảo văn bản Hợp đồng CTV chuyên dụng -->
+    <!-- Giao diện Popup Đổi hợp đồng CTV -->
     <record id="view_th_collaborator_contract_editor_wizard_form" model="ir.ui.view">
         <field name="name">th.collaborator.contract.editor.wizard.form</field>
         <field name="model">th.collaborator.contract.editor.wizard</field>
         <field name="arch" type="xml">
-            <form string="Soạn thảo văn bản hợp đồng" class="th_contract_editor_modal">
+            <form string="Đổi hợp đồng CTV" class="th_contract_editor_modal">
                 <field name="th_draft_id" invisible="1"/>
                 <field name="th_contract_id" invisible="1"/>
                 <field name="th_is_locked" invisible="1"/>
