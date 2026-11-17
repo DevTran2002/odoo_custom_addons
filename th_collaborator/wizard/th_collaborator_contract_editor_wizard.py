@@ -74,11 +74,7 @@ class ThCollaboratorContractEditorWizard(models.TransientModel):
             self.th_draft_id.action_render_from_template()
             self.th_contract_html = self.th_draft_id.th_contract_html
         elif self.th_contract_id:
-            render_context = self.th_contract_id._get_template_render_context()
-            rendered_html = self.th_contract_template_id.body_html
-            for key, val in render_context.items():
-                rendered_html = re.sub(r'\{\{\s*' + re.escape(key) + r'\s*\}\}', str(val), rendered_html)
-            self.th_contract_html = rendered_html
+            raise UserError(_('Không thể trộn lại mẫu trên bản ghi Hợp đồng chính thức. Việc trộn mẫu chỉ thực hiện trên Phiếu soạn hợp đồng.'))
 
         title = self.th_draft_id.name if self.th_draft_id else (self.th_contract_id.name if self.th_contract_id else '')
         return {

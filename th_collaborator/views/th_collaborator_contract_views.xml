@@ -7,6 +7,7 @@
         <field name="arch" type="xml">
             <tree string="Hợp đồng CTV">
                 <header>
+                    <button name="%(th_collaborator.th_collaborator_upload_wizard_action)d" type="action" string="Nạp HĐ từ máy tính" class="btn-primary"/>
                     <button name="th_action_send_contract_mail_batch" type="object" string="Gửi mail hợp đồng"
                             confirm="Bạn có chắc chắn muốn gửi email cho các hợp đồng đã chọn không?"/>
                     <button name="action_open_batch_contract_wizard" type="object" string="Tải / Nạp tệp hàng loạt"/>
@@ -216,7 +217,6 @@
                     <field name="th_mail_error" invisible="1"/>
                     <field name="user_id" invisible="1"/>
                     <field name="th_is_locked" invisible="1"/>
-                    <field name="th_source_type" invisible="1"/>
                     <field name="th_contract_html" invisible="1"/>
                     <div class="oe_title">
                         <label for="th_code" class="oe_edit_only"/>

@@ -96,6 +96,30 @@
             <field name="perm_create" eval="0"/>
             <field name="perm_unlink" eval="0"/>
         </record>
+
+        <!-- Nhân viên: Chỉ xem và thao tác trên phiếu soạn hợp đồng của CTV phụ trách hoặc được phân công duyệt -->
+        <record id="th_collaborator_contract_draft_officer_rule" model="ir.rule">
+            <field name="name">Phiếu soạn HĐ: Nhân viên chỉ xem phiếu soạn của CTV phụ trách</field>
+            <field name="model_id" ref="model_th_collaborator_contract_draft"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_officer'))]"/>
+            <field name="domain_force">['|', '|', ('user_id', '=', user.id), ('user_id', '=', False), ('th_approver_ids.th_user_id', '=', user.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="1"/>
+            <field name="perm_create" eval="1"/>
+            <field name="perm_unlink" eval="1"/>
+        </record>
+
+        <!-- Pháp chế, Quản lý, Admin: Xem toàn bộ phiếu soạn hợp đồng -->
+        <record id="th_collaborator_contract_draft_manager_rule" model="ir.rule">
+            <field name="name">Phiếu soạn HĐ: Cấp trên xem toàn bộ phiếu soạn</field>
+            <field name="model_id" ref="model_th_collaborator_contract_draft"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_legal'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="1"/>
+            <field name="perm_create" eval="1"/>
+            <field name="perm_unlink" eval="1"/>
+        </record>
     </data>
 </odoo>
 

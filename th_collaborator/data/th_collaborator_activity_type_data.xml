@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <!-- Định nghĩa kiểu hoạt động Approval Request cho quy trình duyệt hợp đồng CTV -->
+        <record id="mail_activity_data_contract_approval" model="mail.activity.type">
+            <field name="name">Approval Request</field>
+            <field name="summary">Approval Request</field>
+            <field name="delay_count">3</field>
+            <field name="delay_unit">days</field>
+            <field name="icon">fa-thumbs-up</field>
+            <field name="res_model">th.collaborator.contract.draft</field>
+        </record>
+    </data>
+</odoo>

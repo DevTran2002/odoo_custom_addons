@@ -13,6 +13,7 @@
         'security/th_collaborator_rules.xml',
         'data/th_collaborator_mail_template_data.xml',
         'data/th_collaborator_cron_data.xml',
+        'data/th_collaborator_activity_type_data.xml',
         'views/th_collaborator_contract_type_views.xml',
         'views/th_collaborator_approval_config_views.xml',
         'views/th_collaborator_contract_template_views.xml',

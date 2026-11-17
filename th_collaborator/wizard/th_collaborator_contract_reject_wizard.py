@@ -61,6 +61,10 @@ class ThCollaboratorContractRejectWizard(models.TransientModel):
                     'th_note': self.th_reason,
                 })
 
+            other_pending = draft.th_approver_ids.filtered(lambda a: a.th_status == 'pending' and a.id != (approver[:1].id if approver else 0))
+            if other_pending:
+                other_pending.write({'th_status': 'cancel'})
+
             remaining = draft.th_approver_ids.filtered(lambda a: a.th_status in ('waiting', 'new'))
             if remaining:
                 remaining.write({'th_status': 'cancel'})
@@ -69,6 +73,9 @@ class ThCollaboratorContractRejectWizard(models.TransientModel):
                 'state': 'refused',
                 'th_reject_reason': self.th_reason,
             })
+            draft._clear_approval_activities(
+                feedback=_("Phiếu soạn bị từ chối phê duyệt bởi %s: %s") % (current_user.name, self.th_reason)
+            )
             draft.message_post(
                 body=_(
                     f"Phiếu soạn hợp đồng đã bị từ chối phê duyệt bởi <b>{current_user.name}</b>.<br/>"
