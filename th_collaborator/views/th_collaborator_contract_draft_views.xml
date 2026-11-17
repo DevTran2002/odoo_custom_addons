@@ -206,6 +206,11 @@
                     <filter string="Mẫu hợp đồng" name="group_by_template" context="{'group_by': 'th_contract_template_id'}"/>
                     <filter string="Trạng thái" name="group_by_state" context="{'group_by': 'state'}"/>
                 </group>
+                <searchpanel>
+                    <field name="th_approval_stage" string="Giai đoạn xét duyệt" icon="fa-tasks" enable_counters="1" select="multi"/>
+                    <field name="th_department_id" string="Phòng ban" icon="fa-building-o" enable_counters="1"/>
+                    <field name="th_contract_template_id" string="Mẫu hợp đồng" icon="fa-file-text-o" enable_counters="1"/>
+                </searchpanel>
             </search>
         </field>
     </record>

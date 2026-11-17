@@ -99,12 +99,12 @@ class ThCollaboratorProfile(models.Model):
             rec.th_is_qualified_for_contract = (rec.th_profile_level == 'L4')
 
     def action_create_contract_from_template(self):
-        """Mở wizard tạo phiếu soạn hợp đồng từ mẫu cho CTV đạt cấp độ L4."""
+        """Mở wizard tạo và soạn hợp đồng từ mẫu cho CTV đạt cấp độ L4."""
         self.ensure_one()
         if self.th_profile_level != 'L4':
             raise UserError(_('Chỉ cho phép tạo hợp đồng từ mẫu khi CTV đạt cấp độ L4.'))
         return {
-            'name': _('Tạo hợp đồng CTV từ mẫu'),
+            'name': _('Tạo và soạn Hợp đồng CTV'),
             'type': 'ir.actions.act_window',
             'res_model': 'th.collaborator.contract.create.wizard',
             'view_mode': 'form',

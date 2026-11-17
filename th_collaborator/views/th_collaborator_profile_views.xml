@@ -36,7 +36,7 @@
         <field name="arch" type="xml">
             <form string="Cộng tác viên">
                 <header>
-                    <button name="action_create_contract_from_template" type="object" string="Tạo hợp đồng từ mẫu"
+                    <button name="action_create_contract_from_template" type="object" string="Tạo và soạn Hợp đồng"
                             class="oe_highlight" icon="fa-pencil-square-o"
                             attrs="{'invisible': [('th_profile_level', '!=', 'L4')]}"/>
                     <field name="th_profile_level" widget="statusbar" statusbar_visible="L0,L1,L2,L3,L4" options="{'clickable': '1'}"/>

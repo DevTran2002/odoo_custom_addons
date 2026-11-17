@@ -158,9 +158,34 @@ class ThCollaboratorContractDraft(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        """Tự động trộn nội dung văn bản từ mẫu và sinh người duyệt khi tạo mới phiếu soạn."""
+        """Tự động đảm bảo luôn có hợp đồng liên kết 2 chiều, trộn văn bản từ mẫu và sinh người duyệt."""
         records = super().create(vals_list)
         for rec in records:
+            if not rec.th_contract_id and rec.th_collaborator_id:
+                base_code = rec.th_code or (self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or f"HDCTV-{rec.th_collaborator_id.id}")
+                contract_code = base_code
+                suffix = 1
+                while self.env['th.collaborator.contract'].search_count([('th_code', '=', contract_code)]):
+                    contract_code = f"{base_code}-{suffix}"
+                    suffix += 1
+
+                contract_vals = {
+                    'name': f"HĐ CTV - {rec.th_collaborator_id.name}",
+                    'th_code': contract_code,
+                    'th_collaborator_id': rec.th_collaborator_id.id,
+                    'th_department_id': rec.th_department_id.id if rec.th_department_id else False,
+                    'th_contract_template_id': rec.th_contract_template_id.id if rec.th_contract_template_id else False,
+                    'th_contract_type_ids': [(6, 0, rec.th_contract_type_ids.ids)],
+                    'date_start': rec.date_start,
+                    'date_end': rec.date_end,
+                    'state': 'draft',
+                    'th_draft_id': rec.id,
+                }
+                contract = self.env['th.collaborator.contract'].create(contract_vals)
+                rec.th_contract_id = contract.id
+            elif rec.th_contract_id and rec.th_contract_id.th_draft_id != rec:
+                rec.th_contract_id.th_draft_id = rec.id
+
             if not rec.th_contract_html and rec.th_contract_template_id:
                 rec.action_render_from_template()
             if not rec.th_approver_ids:
@@ -484,7 +509,7 @@ class ThCollaboratorContractDraft(models.Model):
             )
 
     def _action_create_official_contract(self):
-        """Kết xuất tệp PDF chính thức và cập nhật/tạo mới bản ghi Hợp đồng CTV ở trạng thái legal_review."""
+        """Kết xuất tệp PDF chính thức và cập nhật Hợp đồng CTV đã liên kết sang trạng thái legal_review."""
         self.ensure_one()
         collab = self.th_collaborator_id
 
@@ -496,34 +521,22 @@ class ThCollaboratorContractDraft(models.Model):
         clean_collab_name = re.sub(r'[^\w\s-]', '', collab.name or '').strip().replace(' ', '_')
         pdf_filename = f"{collab.th_phone or 'CTV'}_{clean_collab_name}_{self.th_code}.pdf"
 
-        # 2. Cơ chế Upsert: Tìm kiếm Hợp đồng đã tồn tại (import trước) hoặc tạo mới bản ghi hợp đồng
+        # 2. Lấy bản ghi Hợp đồng CTV đã được liên kết sẵn từ đầu
         contract = self.th_contract_id
         if not contract and self.th_code:
             contract = self.env['th.collaborator.contract'].search([
                 ('th_code', '=', self.th_code),
                 ('th_collaborator_id', '=', collab.id),
             ], limit=1)
-
-        is_new_contract = False
         if not contract:
-            is_new_contract = True
-            contract_vals = {
-                'name': f"HĐ CTV - {collab.name}",
-                'th_code': self.th_code,
-                'th_collaborator_id': collab.id,
-                'th_department_id': self.th_department_id.id if self.th_department_id else False,
-                'th_contract_template_id': self.th_contract_template_id.id if self.th_contract_template_id else False,
-                'th_contract_type_ids': [(6, 0, self.th_contract_type_ids.ids)],
-                'date_start': self.date_start,
-                'date_end': self.date_end,
-                'state': 'draft',
-                'th_draft_id': self.id,
-                'th_contract_html': self.th_contract_html,
-                'th_is_locked': True,
-            }
-            contract = self.env['th.collaborator.contract'].create(contract_vals)
+            contract = self.env['th.collaborator.contract'].search([
+                ('th_draft_id', '=', self.id),
+            ], limit=1)
 
-        # 3. Đính kèm hoặc cập nhật tệp PDF chính thức vào danh mục tài liệu của Hợp đồng trước
+        if not contract:
+            raise UserError(_('Không tìm thấy bản ghi Hợp đồng liên kết với phiếu soạn "%s". Vui lòng kiểm tra lại liên kết hợp đồng trước khi phê duyệt.') % self.name)
+
+        # 3. Đính kèm hoặc cập nhật tệp PDF chính thức vào danh mục tài liệu của Hợp đồng
         existing_doc = self.env['th.collaborator.contract.document'].search([
             ('th_contract_id', '=', contract.id),
             ('th_document_type', '=', 'company_raw'),
@@ -566,12 +579,11 @@ class ThCollaboratorContractDraft(models.Model):
 
         contract.write(update_vals)
 
-        if not is_new_contract:
-            contract.message_post(
-                body=_("Đã hoàn tất phê duyệt nội bộ 3 cấp từ phiếu soạn thảo <b>%s</b>. Hợp đồng được chuyển sang Pháp chế xem xét.") % self.name,
-                message_type='comment',
-                subtype_xmlid='mail.mt_note'
-            )
+        contract.message_post(
+            body=_("Đã hoàn tất phê duyệt nội bộ 3 cấp từ phiếu soạn thảo <b>%s</b>. Hợp đồng được chuyển sang Pháp chế xem xét.") % self.name,
+            message_type='comment',
+            subtype_xmlid='mail.mt_note'
+        )
 
         # 5. Đồng bộ liên kết 2 chiều
         self.write({'th_contract_id': contract.id})

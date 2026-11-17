@@ -105,34 +105,50 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
             raise UserError(_('Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu hiệu lực.'))
 
         if self.th_contract_id:
-            contract_code = self.th_contract_id.th_code or f"HDCTV-{collab.id}"
+            contract = self.th_contract_id
+            contract_code = contract.th_code or f"HDCTV-{collab.id}"
             draft_name = f"Soạn HĐ CTV {self.th_contract_template_id.name} - {collab.name} ({contract_code})"
-            contract_target_id = self.th_contract_id.id
         else:
-            contract_code = self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or f"HDCTV-{collab.id}"
-            draft_name = f"Soạn HĐ CTV {self.th_contract_template_id.name} - {collab.name}"
-            contract_target_id = False
+            base_code = self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or f"HDCTV-{collab.id}"
+            contract_code = base_code
+            suffix = 1
+            while self.env['th.collaborator.contract'].search_count([('th_code', '=', contract_code)]):
+                contract_code = f"{base_code}-{suffix}"
+                suffix += 1
+
+            draft_name = f"Soạn HĐ CTV {self.th_contract_template_id.name} - {collab.name} ({contract_code})"
+            contract_vals = {
+                'name': f"HĐ CTV - {collab.name}",
+                'th_code': contract_code,
+                'th_collaborator_id': collab.id,
+                'th_department_id': collab.th_department_id.id if collab.th_department_id else False,
+                'th_contract_template_id': self.th_contract_template_id.id,
+                'th_contract_type_ids': [(6, 0, self.th_contract_type_ids.ids)],
+                'date_start': self.date_start,
+                'date_end': self.date_end,
+                'state': 'draft',
+            }
+            contract = self.env['th.collaborator.contract'].create(contract_vals)
 
         draft_vals = {
             'name': draft_name,
-            'th_code': contract_code,
+            'th_code': contract.th_code or contract_code,
             'th_collaborator_id': collab.id,
             'th_department_id': collab.th_department_id.id if collab.th_department_id else False,
             'th_contract_template_id': self.th_contract_template_id.id,
             'th_contract_type_ids': [(6, 0, self.th_contract_type_ids.ids)],
             'date_start': self.date_start,
             'date_end': self.date_end,
-            'th_contract_id': contract_target_id,
+            'th_contract_id': contract.id,
             'state': 'draft',
         }
         draft = self.env['th.collaborator.contract.draft'].create(draft_vals)
-        if self.th_contract_id:
-            self.th_contract_id.write({'th_draft_id': draft.id})
-            self.th_contract_id.message_post(
-                body=_("Đã khởi tạo phiếu soạn thảo hợp đồng <b>%s</b> từ mẫu <b>%s</b>.") % (
-                    draft.name, self.th_contract_template_id.name
-                )
+        contract.write({'th_draft_id': draft.id})
+        contract.message_post(
+            body=_("Đã khởi tạo phiếu soạn thảo hợp đồng <b>%s</b> từ mẫu <b>%s</b>.") % (
+                draft.name, self.th_contract_template_id.name
             )
+        )
 
         return {
             'name': _('Phiếu soạn hợp đồng CTV - %s') % (collab.name or ''),
