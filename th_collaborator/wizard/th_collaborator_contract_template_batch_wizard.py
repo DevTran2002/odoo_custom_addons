@@ -8,7 +8,7 @@ _logger = logging.getLogger(__name__)
 
 
 class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
-    """Wizard hỗ trợ tạo phiếu soạn hợp đồng hàng loạt từ mẫu cho CTV đạt Level 4."""
+    """Wizard hỗ trợ soạn hợp đồng hàng loạt từ mẫu cho CTV đạt Level 4."""
     _name = 'th.collaborator.contract.template.batch.wizard'
     _description = 'Soạn hợp đồng hàng loạt từ mẫu'
 
@@ -140,7 +140,7 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
                     success_count += 1
                     created_draft_ids.append(draft.id)
                 except Exception as e:
-                    _logger.exception('Lỗi khi tạo phiếu soạn hợp đồng hàng loạt cho CTV ID %s: %s', collab.id, str(e))
+                    _logger.exception('Lỗi khi soạn hợp đồng hàng loạt cho CTV ID %s: %s', collab.id, str(e))
                     skipped_records.append((collab, str(e)))
 
         else:

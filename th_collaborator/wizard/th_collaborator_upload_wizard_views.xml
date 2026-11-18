@@ -115,11 +115,11 @@
     </record>
 
     <record id="th_collaborator_upload_wizard_action" model="ir.actions.act_window">
-        <field name="name">Nạp hợp đồng hàng loạt</field>
+        <field name="name">Upload hợp đồng</field>
         <field name="res_model">th.collaborator.upload.wizard</field>
         <field name="view_mode">form</field>
         <field name="target">new</field>
-        <field name="binding_model_id" ref="model_th_collaborator_contract"/>
-        <field name="binding_view_types">list</field>
+        <field name="binding_model_id" eval="False"/>
+        <field name="binding_view_types" eval="False"/>
     </record>
 </odoo>

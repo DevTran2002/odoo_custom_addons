@@ -2,7 +2,7 @@
 {
     'name': 'Hợp đồng CTV',
     'summary': 'Quản lý thông tin và hợp đồng cộng tác viên',
-    'author': 'Sonbn, Ngoitv',
+    'author': 'AUM',
     'version': '16.0.20261105',
     'license': 'LGPL-3',
     'category': 'Human Resources',

@@ -7,7 +7,6 @@
         <field name="arch" type="xml">
             <tree string="Hợp đồng CTV">
                 <header>
-                    <button name="%(th_collaborator.th_collaborator_upload_wizard_action)d" type="action" string="Nạp HĐ từ máy tính" class="btn-primary"/>
                     <button name="th_action_send_contract_mail_batch" type="object" string="Gửi mail hợp đồng"
                             confirm="Bạn có chắc chắn muốn gửi email cho các hợp đồng đã chọn không?"/>
                     <button name="action_open_batch_contract_wizard" type="object" string="Tải / Nạp tệp hàng loạt"/>

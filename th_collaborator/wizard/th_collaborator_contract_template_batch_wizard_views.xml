@@ -63,7 +63,7 @@
 
     <!-- Action Window cho Wizard trên List Cộng tác viên (Tạo HĐ hàng loạt cho CTV L4) -->
     <record id="action_th_collaborator_profile_batch_create_contract" model="ir.actions.act_window">
-        <field name="name">Tạo phiếu soạn hợp đồng hàng loạt (CTV L4)</field>
+        <field name="name">Soạn hợp đồng hàng loạt</field>
         <field name="res_model">th.collaborator.contract.template.batch.wizard</field>
         <field name="view_mode">form</field>
         <field name="target">new</field>
