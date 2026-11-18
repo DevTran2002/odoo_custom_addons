@@ -527,18 +527,26 @@ class ThCollaboratorContract(models.Model):
         """Chuyển hợp đồng về trạng thái dự thảo."""
         self.write({'state': 'draft'})
 
-    def action_open_create_draft(self):
-        """Mở phiếu soạn thảo hoặc khởi tạo phiếu soạn mới từ mẫu cho hợp đồng này."""
+    def th_action_open_draft(self):
+        """Mở phiếu soạn thảo hợp đồng đã được khởi tạo cho hợp đồng hiện tại."""
+        self.ensure_one()
+        if not self.th_draft_id:
+            raise UserError(_('Hợp đồng này chưa có phiếu soạn thảo nào.'))
+
+        return {
+            'name': _('Phiếu soạn hợp đồng CTV - %s') % (self.th_collaborator_id.name or self.th_code),
+            'type': 'ir.actions.act_window',
+            'res_model': 'th.collaborator.contract.draft',
+            'res_id': self.th_draft_id.id,
+            'view_mode': 'form',
+            'target': 'current',
+        }
+
+    def th_action_create_draft(self):
+        """Mở wizard khởi tạo phiếu soạn thảo hợp đồng từ mẫu khi chưa có phiếu soạn."""
         self.ensure_one()
         if self.th_draft_id:
-            return {
-                'name': _('Phiếu soạn hợp đồng CTV - %s') % (self.th_collaborator_id.name or self.th_code),
-                'type': 'ir.actions.act_window',
-                'res_model': 'th.collaborator.contract.draft',
-                'res_id': self.th_draft_id.id,
-                'view_mode': 'form',
-                'target': 'current',
-            }
+            raise UserError(_('Hợp đồng này đã có phiếu soạn thảo "%s".') % (self.th_draft_id.name or self.th_draft_id.id))
 
         collab = self.th_collaborator_id
         if not collab:
