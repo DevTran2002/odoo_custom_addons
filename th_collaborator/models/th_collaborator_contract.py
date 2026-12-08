@@ -552,7 +552,7 @@ class ThCollaboratorContract(models.Model):
         if not collab:
             raise UserError(_('Hợp đồng chưa gắn với Cộng tác viên nào.'))
 
-        if collab.th_profile_level != 'L4':
+        if collab.th_profile_level != 'l4':
             raise UserError(_('Cộng tác viên "%s" chưa đạt cấp độ L4 để tạo hợp đồng.') % collab.name)
 
         return {
@@ -1010,6 +1010,13 @@ class ThCollaboratorContract(models.Model):
             attachments = self.th_company_attachment_ids
         return attachments
 
+    def _th_merge_mail_attachments(self, template, company_attachments):
+        """Gộp danh sách tệp hợp đồng công ty với tệp đính kèm cố định trên mẫu email."""
+        template_attachments = template.attachment_ids if template else self.env['ir.attachment']
+        all_attachments = company_attachments | template_attachments
+        attachment_commands = [Command.link(att_id) for att_id in all_attachments.ids]
+        return attachment_commands, all_attachments
+
     def _get_contract_mail_cc(self, include_officer=False):
         """Lấy danh sách địa chỉ email CC từ hợp đồng (kèm email người phụ trách nếu cần)."""
         self.ensure_one()
@@ -1062,10 +1069,12 @@ class ThCollaboratorContract(models.Model):
             }
 
         try:
+            attachment_commands, all_attachments = self._th_merge_mail_attachments(
+                default_template, company_attachments)
             email_values = {
                 'email_from': self.user_id.email_formatted,
                 'reply_to': self.user_id.email_formatted,
-                'attachment_ids': company_attachments.ids,
+                'attachment_ids': attachment_commands,
             }
             email_cc = self._get_contract_mail_cc()
             if email_cc:
@@ -1098,7 +1107,7 @@ class ThCollaboratorContract(models.Model):
                 'state': 'sent',
             }
             self.write(vals)
-            attached_names = ', '.join(company_attachments.mapped('name'))
+            attached_names = ', '.join(all_attachments.mapped('name'))
             self.message_post(
                 body=_('Đã phát hành email hợp đồng thành công cho CTV: %s (Đính kèm: %s)') % (self.th_email, attached_names)
             )
@@ -1189,10 +1198,12 @@ class ThCollaboratorContract(models.Model):
                 continue
 
             try:
+                attachment_commands, all_attachments = rec._th_merge_mail_attachments(
+                    default_template, company_attachments)
                 email_values = {
                     'email_from': rec.user_id.email_formatted,
                     'reply_to': rec.user_id.email_formatted,
-                    'attachment_ids': company_attachments.ids,
+                    'attachment_ids': attachment_commands,
                 }
                 email_cc = rec._get_contract_mail_cc()
                 if email_cc:
@@ -1216,7 +1227,7 @@ class ThCollaboratorContract(models.Model):
                     'state': 'sent',
                 }
                 rec.write(vals)
-                attached_names = ', '.join(company_attachments.mapped('name'))
+                attached_names = ', '.join(all_attachments.mapped('name'))
                 rec.message_post(
                     body=_('Đã phát hành email hợp đồng thành công cho CTV: %s (Đính kèm: %s)') % (rec.th_email, attached_names)
                 )
@@ -1389,18 +1400,20 @@ class ThCollaboratorContract(models.Model):
             raise UserError(_('Không tìm thấy mẫu email nhắc nhở hợp đồng.'))
 
         try:
+            attachment_commands, all_attachments = self._th_merge_mail_attachments(
+                reminder_template, company_attachments)
             email_values = {
                 'email_from': self.user_id.email_formatted or self.env.company.email,
                 'reply_to': self.user_id.email_formatted or self.env.company.email,
                 'email_to': self.th_email,
                 'email_cc': self._get_contract_mail_cc(include_officer=True),
-                'attachment_ids': company_attachments.ids,
+                'attachment_ids': attachment_commands,
             }
             reminder_template.send_mail(self.id, force_send=True, email_values=email_values)
             self.write({
                 'th_reminder_date': fields.Datetime.now(),
             })
-            attached_names = ', '.join(company_attachments.mapped('name'))
+            attached_names = ', '.join(all_attachments.mapped('name'))
             self.message_post(
                 body=_('Đã gửi email nhắc nhở CTV nộp bản ký hợp đồng đến: %s (Đính kèm: %s)') % (self.th_email, attached_names)
             )
@@ -1463,18 +1476,20 @@ class ThCollaboratorContract(models.Model):
             if days_diff >= 2:
                 try:
                     company_attachments = contract._get_company_mail_attachments()
+                    attachment_commands, all_attachments = contract._th_merge_mail_attachments(
+                        reminder_template, company_attachments)
                     email_values = {
                         'email_from': contract.user_id.email_formatted or self.env.company.email,
                         'reply_to': contract.user_id.email_formatted or self.env.company.email,
                         'email_to': contract.th_email,
                         'email_cc': contract._get_contract_mail_cc(include_officer=True),
-                        'attachment_ids': company_attachments.ids,
+                        'attachment_ids': attachment_commands,
                     }
                     reminder_template.send_mail(contract.id, force_send=True, email_values=email_values)
                     contract.write({
                         'th_reminder_date': fields.Datetime.now(),
                     })
-                    attached_names = ', '.join(company_attachments.mapped('name'))
+                    attached_names = ', '.join(all_attachments.mapped('name'))
                     contract.message_post(
                         body=_(
                             'Hệ thống đã tự động gửi email nhắc nhở CTV nộp bản ký hợp đồng sau %s ngày gửi thư lần đầu (Đính kèm: %s).'
