@@ -66,7 +66,10 @@ class ThCollaboratorContractEditorWizard(models.TransientModel):
             raise UserError(_('Nội dung hợp đồng đang bị khóa. Vui lòng bấm "Mở khóa sửa đổi" trước khi áp dụng mẫu mới.'))
         if not self.th_contract_template_id:
             raise UserError(_('Vui lòng chọn Mẫu hợp đồng trước khi thực hiện trộn dữ liệu.'))
-        if not self.th_contract_template_id.body_html:
+        if self.th_contract_template_id.th_template_mode == 'docx':
+            if not (self.th_contract_template_id.th_docx_mapped_file or self.th_contract_template_id.th_docx_file):
+                raise UserError(_('Mẫu hợp đồng "%s" chưa có tệp Word (.docx).') % self.th_contract_template_id.name)
+        elif not self.th_contract_template_id.body_html:
             raise UserError(_('Mẫu hợp đồng "%s" chưa có nội dung văn bản mẫu.') % self.th_contract_template_id.name)
 
         if self.th_draft_id:

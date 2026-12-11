@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="th_collaborator.ThDocxMapperField" owl="1">
+        <div class="th_docx_mapper_root">
+            <t t-if="!structure">
+                <div class="alert alert-secondary mb-0">
+                    Chưa có dữ liệu xem trước tệp Word. Vui lòng tải tệp <b>.docx</b> lên ở phía trên rồi lưu hoặc bấm <b>Nạp lại tệp Word</b>.
+                </div>
+            </t>
+            <t t-else="">
+                <div class="th_docx_mapper_layout">
+                    <!-- CỘT TRÁI: HIỂN THỊ TỜ HỢP ĐỒNG A4 TỪ FILE WORD -->
+                    <div class="th_docx_canvas_col">
+                        <div class="th_docx_status_bar">
+                            <div>
+                                <span class="badge bg-success me-2" t-if="structure.has_sign_a and structure.has_sign_b">
+                                    Đã tự động định vị Chữ ký Bên A &amp; Bên B
+                                </span>
+                                <span class="badge bg-warning text-dark me-2" t-else="">
+                                    Chưa tự nhận diện đủ vị trí Chữ ký Bên A/B
+                                </span>
+                                <span class="text-muted small">
+                                    Đã đặt <b><t t-esc="placements.length"/></b> trường dữ liệu
+                                </span>
+                            </div>
+                            <div t-if="!props.readonly and placements.length">
+                                <button type="button" class="btn btn-sm btn-outline-danger" t-on-click="clearAllPlacements">
+                                    Xóa toàn bộ thẻ đã đặt
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="th_docx_a4_sheet">
+                            <t t-foreach="structure.blocks" t-as="blk" t-key="blk_index">
+                                <t t-if="blk.type === 'p'">
+                                    <div t-if="state.editingParaKey === blk.para_key" class="th_docx_inline_edit d-flex gap-2 my-1">
+                                        <input type="text" class="form-control form-control-sm" t-model="state.editingText"/>
+                                        <button type="button" class="btn btn-sm btn-primary" t-on-click="saveEditPara">Lưu</button>
+                                        <button type="button" class="btn btn-sm btn-secondary" t-on-click="cancelEditPara">Hủy</button>
+                                    </div>
+                                    <div t-else=""
+                                         t-attf-class="th_docx_para {{ state.hoverParaKey === blk.para_key ? 'th_docx_drop_hover' : '' }} {{ state.activeCursor and state.activeCursor.para_key === blk.para_key ? 'th_docx_cursor_active' : '' }}"
+                                         t-att-style="'text-align: ' + blk.align + ';'"
+                                         t-att-data-para-key="blk.para_key"
+                                         t-on-click="(ev) => this.onParaClick(ev, blk)"
+                                         t-on-dragover="(ev) => this.onParaDragOver(ev, blk)"
+                                         t-on-drop="(ev) => this.onParaDrop(ev, blk)">
+                                        <t t-foreach="getParagraphSegments(blk)" t-as="seg" t-key="seg.key">
+                                            <t t-if="seg.kind === 'text'">
+                                                <span class="th_docx_text_seg"
+                                                      t-att-data-seg-start="seg.start"
+                                                      t-att-data-seg-end="seg.end"
+                                                      t-att-style="(seg.bold ? 'font-weight:bold;' : '') + (seg.italic ? 'font-style:italic;' : '') + (seg.underline ? 'text-decoration:underline;' : '')"><t t-esc="seg.text"/></span>
+                                            </t>
+                                            <t t-elif="seg.kind === 'empty'">
+                                                <span class="th_docx_empty_seg" data-seg-start="0" data-seg-end="0">&#160;</span>
+                                            </t>
+                                            <t t-elif="seg.kind === 'chip'">
+                                                <span t-attf-class="th_docx_chip {{ seg.placement.code === 'th_space_4' ? 'th_docx_chip_space' : '' }}" t-att-data-placement-id="seg.placement.id">
+                                                    <span t-esc="seg.label"/>
+                                                    <button t-if="!props.readonly" type="button" class="th_docx_chip_del"
+                                                            title="Gỡ thẻ này"
+                                                            t-on-click.stop="() => this.removePlacement(seg.placement.id)">×</button>
+                                                </span>
+                                            </t>
+                                        </t>
+                                        <div t-if="structure.auto_sign_a_key === blk.para_key" class="th_docx_auto_sign_badge">
+                                            [Tự động gắn khung Ký số Bên A]
+                                        </div>
+                                        <div t-if="structure.auto_sign_b_key === blk.para_key" class="th_docx_auto_sign_badge">
+                                            [Tự động gắn khung Ký số Bên B]
+                                        </div>
+                                    </div>
+                                </t>
+                                <t t-elif="blk.type === 'tbl'">
+                                    <table class="th_docx_table">
+                                        <colgroup t-if="blk.col_widths and blk.col_widths.length">
+                                            <t t-foreach="blk.col_widths" t-as="cw" t-key="cw_index">
+                                                <col t-att-style="'width: ' + cw + '%;'"/>
+                                            </t>
+                                        </colgroup>
+                                        <tbody>
+                                            <t t-foreach="blk.rows" t-as="row" t-key="row_index">
+                                                <tr>
+                                                    <t t-foreach="row" t-as="cell" t-key="cell_index">
+                                                        <td>
+                                                            <t t-foreach="cell.paragraphs" t-as="cp" t-key="cp.para_key">
+                                                                <div t-if="state.editingParaKey === cp.para_key" class="th_docx_inline_edit d-flex gap-2 my-1">
+                                                                    <input type="text" class="form-control form-control-sm" t-model="state.editingText"/>
+                                                                    <button type="button" class="btn btn-sm btn-primary" t-on-click="saveEditPara">Lưu</button>
+                                                                    <button type="button" class="btn btn-sm btn-secondary" t-on-click="cancelEditPara">Hủy</button>
+                                                                </div>
+                                                                <div t-else=""
+                                                                     t-attf-class="th_docx_para {{ state.hoverParaKey === cp.para_key ? 'th_docx_drop_hover' : '' }} {{ state.activeCursor and state.activeCursor.para_key === cp.para_key ? 'th_docx_cursor_active' : '' }}"
+                                                                     t-att-style="'text-align: ' + cp.align + ';'"
+                                                                     t-att-data-para-key="cp.para_key"
+                                                                     t-on-click="(ev) => this.onParaClick(ev, cp)"
+                                                                     t-on-dragover="(ev) => this.onParaDragOver(ev, cp)"
+                                                                     t-on-drop="(ev) => this.onParaDrop(ev, cp)">
+                                                                    <t t-foreach="getParagraphSegments(cp)" t-as="seg" t-key="seg.key">
+                                                                        <t t-if="seg.kind === 'text'">
+                                                                            <span class="th_docx_text_seg"
+                                                                                  t-att-data-seg-start="seg.start"
+                                                                                  t-att-data-seg-end="seg.end"
+                                                                                  t-att-style="(seg.bold ? 'font-weight:bold;' : '') + (seg.italic ? 'font-style:italic;' : '') + (seg.underline ? 'text-decoration:underline;' : '')"><t t-esc="seg.text"/></span>
+                                                                        </t>
+                                                                        <t t-elif="seg.kind === 'empty'">
+                                                                            <span class="th_docx_empty_seg" data-seg-start="0" data-seg-end="0">&#160;</span>
+                                                                        </t>
+                                                                        <t t-elif="seg.kind === 'chip'">
+                                                                            <span t-attf-class="th_docx_chip {{ seg.placement.code === 'th_space_4' ? 'th_docx_chip_space' : '' }}" t-att-data-placement-id="seg.placement.id">
+                                                                                <span t-esc="seg.label"/>
+                                                                                <button t-if="!props.readonly" type="button" class="th_docx_chip_del"
+                                                                                        title="Gỡ thẻ này"
+                                                                                        t-on-click.stop="() => this.removePlacement(seg.placement.id)">×</button>
+                                                                            </span>
+                                                                        </t>
+                                                                    </t>
+                                                                    <div t-if="structure.auto_sign_a_key === cp.para_key" class="th_docx_auto_sign_badge">
+                                                                        [Tự động gắn khung Ký số Bên A]
+                                                                    </div>
+                                                                    <div t-if="structure.auto_sign_b_key === cp.para_key" class="th_docx_auto_sign_badge">
+                                                                        [Tự động gắn khung Ký số Bên B]
+                                                                    </div>
+                                                                </div>
+                                                            </t>
+                                                        </td>
+                                                    </t>
+                                                </tr>
+                                            </t>
+                                        </tbody>
+                                    </table>
+                                </t>
+                            </t>
+                        </div>
+                    </div>
+
+                    <!-- CỘT PHẢI: HỘP TRƯỜNG KÉO THẢ HOẶC CHỌN CHÈN -->
+                    <div class="th_docx_palette_col" t-if="!props.readonly">
+                        <div class="th_docx_palette_sticky">
+                            <div class="th_docx_palette_title">
+                                Kéo hộp trường thả vào văn bản
+                            </div>
+                            <div class="th_docx_cursor_hint" t-if="state.activeCursor">
+                                <div>Đang chọn vị trí sau: <b><t t-esc="state.activeCursor.preview"/></b>. Bấm vào trường bên dưới để chèn ngay.</div>
+                                <button type="button" class="btn btn-sm btn-outline-primary mt-2 w-100"
+                                        t-if="props.record.resId"
+                                        t-on-click="startEditSelectedPara">
+                                    Sửa chữ / Xóa khoảng trắng dòng này
+                                </button>
+                            </div>
+                            <div class="th_docx_cursor_hint text-muted" t-else="">
+                                Kéo thả trực tiếp vào dòng cần điền, hoặc bấm chuột vào chỗ trống trên văn bản rồi bấm chọn trường.
+                            </div>
+
+                            <t t-foreach="fieldGroups" t-as="grp" t-key="grp.group">
+                                <div class="th_docx_group_title" t-esc="grp.group"/>
+                                <div class="th_docx_pill_list">
+                                    <t t-foreach="grp.items" t-as="fld" t-key="fld.code">
+                                        <div class="th_docx_palette_pill"
+                                             draggable="true"
+                                             t-att-title="'Kéo thả hoặc bấm để chèn: ' + fld.label"
+                                             t-on-dragstart="(ev) => this.onFieldDragStart(ev, fld)"
+                                             t-on-dragend="onFieldDragEnd"
+                                             t-on-click="() => this.onPaletteFieldClick(fld)">
+                                            <span class="th_docx_pill_grip">::</span>
+                                            <span t-esc="fld.label"/>
+                                        </div>
+                                    </t>
+                                </div>
+                            </t>
+                        </div>
+                    </div>
+                </div>
+            </t>
+        </div>
+    </t>
+</templates>

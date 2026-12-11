@@ -29,3 +29,5 @@ Thumbs.db
 # File dump dữ liệu Odoo
 *.dump
 *.pot
+
+/th_collaborator/doc

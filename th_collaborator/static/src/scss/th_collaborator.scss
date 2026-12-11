@@ -178,6 +178,220 @@
     }
 }
 
+/* Giao diện kéo thả và chọn vị trí trường dữ liệu trực quan trên mẫu Word (.docx) */
+.th_docx_mapper_root {
+    width: 100%;
+
+    .th_docx_mapper_layout {
+        display: flex;
+        gap: 16px;
+        align-items: flex-start;
+    }
+
+    .th_docx_canvas_col {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    .th_docx_status_bar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 8px 12px;
+        margin-bottom: 10px;
+        background-color: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 6px;
+    }
+
+    .th_docx_a4_sheet {
+        background-color: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 28px 34px;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+        font-family: "Times New Roman", serif;
+        font-size: 13pt;
+        line-height: 1.5;
+        color: #111827;
+        max-height: 760px;
+        overflow-y: auto;
+    }
+
+    .th_docx_para {
+        min-height: 22px;
+        padding: 2px 4px;
+        margin: 2px 0;
+        border-radius: 4px;
+        white-space: pre-wrap;
+        tab-size: 6;
+        cursor: text;
+        transition: background-color 0.12s ease;
+
+        &:hover {
+            background-color: #f8fafc;
+        }
+
+        &.th_docx_drop_hover {
+            background-color: #e0f2fe;
+            outline: 1px dashed #0284c7;
+        }
+
+        &.th_docx_cursor_active {
+            background-color: #fef9c3;
+            outline: 1px solid #eab308;
+        }
+    }
+
+    .th_docx_table {
+        width: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+        margin: 8px 0;
+
+        td {
+            border: 1px dashed #cbd5e1;
+            padding: 6px 8px;
+            vertical-align: top;
+        }
+    }
+
+    .th_docx_chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 1px 7px;
+        margin: 0 2px;
+        background-color: #1f4e79;
+        color: #ffffff;
+        border-radius: 4px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1.4;
+        vertical-align: baseline;
+        user-select: none;
+
+        &.th_docx_chip_space {
+            background-color: #f1f5f9;
+            color: #475569;
+            border: 1px dashed #94a3b8;
+
+            .th_docx_chip_del {
+                color: #64748b;
+
+                &:hover {
+                    color: #0f172a;
+                }
+            }
+        }
+    }
+
+    .th_docx_chip_del {
+        border: none;
+        background: transparent;
+        color: #e2e8f0;
+        font-weight: bold;
+        padding: 0 2px;
+        cursor: pointer;
+        line-height: 1;
+
+        &:hover {
+            color: #ffffff;
+        }
+    }
+
+    .th_docx_auto_sign_badge {
+        display: inline-block;
+        margin-top: 4px;
+        padding: 2px 8px;
+        border-radius: 4px;
+        background-color: #ecfdf5;
+        border: 1px dashed #10b981;
+        color: #065f46;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-size: 11px;
+        font-weight: 600;
+    }
+
+    .th_docx_palette_col {
+        flex: 0 0 270px;
+        width: 270px;
+    }
+
+    .th_docx_palette_sticky {
+        position: sticky;
+        top: 12px;
+        background-color: #f8fafc;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 12px;
+        max-height: 760px;
+        overflow-y: auto;
+    }
+
+    .th_docx_palette_title {
+        font-weight: 700;
+        font-size: 13px;
+        color: #1f4e79;
+        margin-bottom: 6px;
+    }
+
+    .th_docx_cursor_hint {
+        font-size: 12px;
+        padding: 6px 8px;
+        background-color: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 4px;
+        margin-bottom: 10px;
+    }
+
+    .th_docx_group_title {
+        font-size: 12px;
+        font-weight: 700;
+        color: #334155;
+        margin: 10px 0 6px;
+    }
+
+    .th_docx_pill_list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .th_docx_palette_pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 8px;
+        background-color: #ffffff;
+        border: 1px solid #94a3b8;
+        border-radius: 4px;
+        font-size: 12px;
+        color: #0f172a;
+        cursor: grab;
+        user-select: none;
+        transition: all 0.12s ease;
+
+        &:hover {
+            border-color: #1f4e79;
+            background-color: #eff6ff;
+            color: #1f4e79;
+        }
+
+        &:active {
+            cursor: grabbing;
+        }
+    }
+
+    .th_docx_pill_grip {
+        color: #94a3b8;
+        font-weight: bold;
+        letter-spacing: -1px;
+    }
+}
+
+
 
 
 

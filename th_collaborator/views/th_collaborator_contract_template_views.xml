@@ -9,6 +9,7 @@
                 <field name="th_code"/>
                 <field name="name"/>
                 <field name="th_program"/>
+                <field name="th_template_mode" widget="badge" optional="show"/>
                 <field name="th_contract_type_ids" widget="many2many_tags"/>
                 <field name="th_contract_count"/>
                 <field name="state" widget="badge"
@@ -60,16 +61,61 @@
                         <group>
                             <field name="th_code" placeholder="HDCTV-MKT-3T"/>
                             <field name="th_program" placeholder="Ví dụ: OM'E"/>
+                            <field name="th_template_mode" widget="radio" options="{'horizontal': true}"
+                                   attrs="{'readonly': [('state', '!=', 'draft')]}"/>
                         </group>
                         <group>
                             <field name="th_contract_type_ids" widget="many2many_tags"
                                    options="{'color_field': 'th_color', 'no_create_edit': True}"
                                    placeholder="Chọn loại hợp đồng áp dụng..."/>
                             <field name="active" widget="boolean_toggle"/>
+                            <field name="th_has_sign_anchors" invisible="1"/>
                         </group>
                     </group>
                     <notebook>
-                        <page string="Soạn thảo mẫu văn bản (A4)" name="template_content">
+                        <page string="Mẫu Word &amp; Ánh xạ trường dữ liệu" name="template_docx"
+                              attrs="{'invisible': [('th_template_mode', '!=', 'docx')]}">
+                            <div class="alert alert-info mb-3" role="alert">
+                                <strong>Hướng dẫn gắn trường trực tiếp trên mẫu Word (.docx):</strong>
+                                <ol class="mb-0 mt-1 ps-3">
+                                    <li>Tải lên file Word chuẩn của Pháp chế; hệ thống hiển thị toàn bộ văn bản bên dưới và <b>tự động định vị hai khung chữ ký Bên A, Bên B</b>.</li>
+                                    <li>Kéo hộp trường từ cột bên phải thả vào đúng vị trí cần điền (hoặc bấm vào chỗ trống trên dòng rồi bấm chọn trường).</li>
+                                    <li>Bấm <b>Áp dụng vào tệp Word</b> rồi bấm <b>Xem thử kết quả trộn</b> để kiểm tra trước khi Phê duyệt.</li>
+                                </ol>
+                            </div>
+                            <group>
+                                <group>
+                                    <field name="th_docx_filename" invisible="1"/>
+                                    <field name="th_docx_file" filename="th_docx_filename"
+                                           attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                                </group>
+                                <group>
+                                    <field name="th_docx_mapped_filename" invisible="1"/>
+                                    <field name="th_docx_mapped_file" filename="th_docx_mapped_filename" readonly="1"/>
+                                    <field name="th_mapping_count" string="Số thẻ trường đã gắn"/>
+                                </group>
+                            </group>
+                            <div class="mb-3 d-flex flex-wrap gap-2">
+                                <button name="action_scan_docx_slots" type="object"
+                                        string="Nạp lại nội dung Word" class="btn-secondary" icon="fa-refresh"
+                                        attrs="{'invisible': ['|', ('state', '!=', 'draft'), ('th_docx_file', '=', False)]}"/>
+                                <button name="action_apply_docx_mapping" type="object"
+                                        string="Áp dụng vào tệp Word" class="btn-primary" icon="fa-magic"
+                                        attrs="{'invisible': ['|', ('state', '!=', 'draft'), ('th_docx_file', '=', False)]}"/>
+                                <button name="action_preview_docx_template" type="object"
+                                        string="Xem thử kết quả trộn" class="btn-secondary" icon="fa-eye"
+                                        attrs="{'invisible': [('th_docx_file', '=', False)]}"/>
+                            </div>
+                            <div class="alert alert-warning py-2" role="alert"
+                                 attrs="{'invisible': ['|', ('th_docx_file', '=', False), ('th_has_sign_anchors', '=', True)]}">
+                                Chưa tìm thấy tự động thẻ vị trí <b>Chữ ký Bên A</b> và <b>Chữ ký Bên B</b> trong file Word. Vui lòng kiểm tra dòng "ĐẠI DIỆN BÊN A / BÊN B" hoặc bấm <b>Áp dụng vào tệp Word</b>.
+                            </div>
+                            <field name="th_docx_structure_json" invisible="1"/>
+                            <field name="th_docx_placements_json" widget="th_docx_mapper" nolabel="1"
+                                   attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                        </page>
+                        <page string="Soạn thảo mẫu văn bản (A4)" name="template_content"
+                              attrs="{'invisible': [('th_template_mode', '!=', 'html')]}">
                             <div class="alert alert-info d-print-none" role="alert" style="margin-bottom: 15px;">
                                 <strong>Bảng tra cứu thẻ trường dữ liệu (Placeholder):</strong>
                                 <p class="mb-1">Sao chép các mã thẻ dưới đây vào nội dung mẫu văn bản. Khi soạn hợp đồng, hệ thống sẽ tự động thay thế bằng dữ liệu thực tế của Cộng tác viên:</p>

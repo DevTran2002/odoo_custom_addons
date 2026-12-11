@@ -5,6 +5,8 @@ import re
 from odoo import api, Command, fields, models, _
 from odoo.exceptions import UserError, ValidationError
 
+from ..services import th_docx_helper
+
 _logger = logging.getLogger(__name__)
 
 class ThCollaboratorContractDraft(models.Model):
@@ -33,6 +35,18 @@ class ThCollaboratorContractDraft(models.Model):
     th_contract_template_id = fields.Many2one(
         'th.collaborator.contract.template', string='Mẫu hợp đồng áp dụng',
         required=True, domain="[('state', '=', 'approved')]", tracking=True)
+    th_template_mode = fields.Selection(
+        related='th_contract_template_id.th_template_mode', readonly=True)
+    th_custom_terms = fields.Text(
+        string='Điều khoản bổ sung / Thỏa thuận riêng', tracking=True)
+    th_docx_rendered_file = fields.Binary(
+        string='Tệp Word đã trộn (.docx)', attachment=True, copy=False)
+    th_docx_rendered_filename = fields.Char(
+        string='Tên tệp Word đã trộn', copy=False)
+    th_docx_override_file = fields.Binary(
+        string='Tệp Word sửa riêng (nếu có)', attachment=True, copy=False)
+    th_docx_override_filename = fields.Char(
+        string='Tên tệp Word sửa riêng', copy=False)
     th_contract_type_ids = fields.Many2many(
         'th.collaborator.contract.type', 'th_collaborator_contract_draft_type_rel',
         'th_draft_id', 'th_contract_type_id', string='Loại hợp đồng')
@@ -186,7 +200,7 @@ class ThCollaboratorContractDraft(models.Model):
             elif rec.th_contract_id and rec.th_contract_id.th_draft_id != rec:
                 rec.th_contract_id.th_draft_id = rec.id
 
-            if not rec.th_contract_html and rec.th_contract_template_id:
+            if not rec.th_contract_html and not rec.th_docx_rendered_file and rec.th_contract_template_id:
                 rec.action_render_from_template()
             if not rec.th_approver_ids:
                 rec.action_generate_approvers()
@@ -221,61 +235,88 @@ class ThCollaboratorContractDraft(models.Model):
                         )
         return res
 
-    def action_render_from_template(self):
-        """Trộn dữ liệu từ hồ sơ CTV vào mẫu văn bản HTML."""
+    def _get_merge_context(self):
+        """Chuẩn bị từ điển dữ liệu trộn hợp đồng dùng chung cho cả mẫu Word (.docx) và mẫu HTML."""
         self.ensure_one()
-        if not self.th_contract_template_id:
-            raise UserError(_('Vui lòng chọn mẫu hợp đồng trước khi thực hiện trộn dữ liệu.'))
-
-        body_html = self.th_contract_template_id.body_html or ''
         collab = self.th_collaborator_id
         today = fields.Date.context_today(self)
+        return {
+            'ctv_name': collab.name or '',
+            'ctv_phone': collab.th_phone or '',
+            'ctv_email': collab.th_email or '',
+            'ctv_cccd': collab.th_identification_id or '',
+            'ctv_cccd_date': collab.th_id_issue_date.strftime('%d/%m/%Y') if collab.th_id_issue_date else '',
+            'ctv_cccd_place': collab.th_id_issue_place or '',
+            'ctv_birthday': collab.th_birthday.strftime('%d/%m/%Y') if collab.th_birthday else '',
+            'ctv_permanent_address': collab.th_permanent_address or '',
+            'ctv_tax_code': collab.th_tax_code or '',
+            'ctv_bank_account': collab.th_bank_account_number or '',
+            'ctv_bank_name': collab.th_bank_name or '',
+            'ctv_bank_branch': collab.th_bank_branch or '',
+            'contract_code': self.th_code or '',
+            'contract_name': self.name or '',
+            'contract_type': ', '.join(self.th_contract_type_ids.mapped('name')) or '',
+            'date_start': self.date_start.strftime('%d/%m/%Y') if self.date_start else '',
+            'date_end': self.date_end.strftime('%d/%m/%Y') if self.date_end else '',
+            'program': collab.th_program or self.name or '',
+            'current_day': f"{today.day:02d}",
+            'current_month': f"{today.month:02d}",
+            'current_year': f"{today.year}",
+            'th_custom_terms': self.th_custom_terms or '',
+        }
 
+    def action_render_from_template(self):
+        """Trộn dữ liệu từ hồ sơ CTV vào mẫu Word (.docx) hoặc mẫu văn bản HTML."""
+        self.ensure_one()
+        template = self.th_contract_template_id
+        if not template:
+            raise UserError(_('Vui lòng chọn mẫu hợp đồng trước khi thực hiện trộn dữ liệu.'))
+
+        merge_ctx = self._get_merge_context()
+        if template.th_template_mode == 'docx':
+            raw_b64 = template.th_docx_mapped_file or template.th_docx_file
+            if not raw_b64:
+                raise UserError(_('Mẫu hợp đồng "%s" chưa có tệp Word (.docx) để trộn dữ liệu.') % template.name)
+
+            rendered_bytes = th_docx_helper.render_docx_template(base64.b64decode(raw_b64), merge_ctx)
+            preview_html = th_docx_helper.extract_docx_preview_html(rendered_bytes)
+            collab = self.th_collaborator_id
+            clean_name = re.sub(r'[^\w\s-]', '', collab.name or '').strip().replace(' ', '_')
+            docx_filename = f"{collab.th_phone or 'CTV'}_{clean_name}_{self.th_code}.docx"
+
+            self.with_context(th_rendered_from_template=True).write({
+                'th_docx_rendered_file': base64.b64encode(rendered_bytes),
+                'th_docx_rendered_filename': docx_filename,
+                'th_contract_html': preview_html,
+            })
+            return
+
+        body_html = template.body_html or ''
         signature_company_html = (
-            '<div style="text-align: center; font-weight: bold; margin-top: 15px;">'
+            '<div style="text-align: center; font-weight: bold; margin-top: 15px; page-break-inside: avoid;">'
             '<p>ĐẠI DIỆN BÊN A</p>'
             '<p style="font-style: italic; font-weight: normal; font-size: 11pt;">(Ký, ghi rõ họ tên và đóng dấu)</p>'
-            '<div style="height: 80px;" data-sign-anchor="company"></div>'
-            '</div>'
+            '<div style="height: 80px; line-height: 80px; text-align: center;" data-sign-anchor="company">'
+            '<span style="font-size: 4pt; color: #ffffff; white-space: nowrap;">[[TH_SIGN_A]]</span>'
+            '</div></div>'
         )
         signature_collaborator_html = (
-            '<div style="text-align: center; font-weight: bold; margin-top: 15px;">'
+            '<div style="text-align: center; font-weight: bold; margin-top: 15px; page-break-inside: avoid;">'
             '<p>ĐẠI DIỆN BÊN B</p>'
             '<p style="font-style: italic; font-weight: normal; font-size: 11pt;">(Ký và ghi rõ họ tên)</p>'
-            '<div style="height: 80px;" data-sign-anchor="collaborator"></div>'
-            '</div>'
+            '<div style="height: 80px; line-height: 80px; text-align: center;" data-sign-anchor="collaborator">'
+            '<span style="font-size: 4pt; color: #ffffff; white-space: nowrap;">[[TH_SIGN_B]]</span>'
+            '</div></div>'
         )
 
-        replacements = {
-            '{{ ctv_name }}': collab.name or '',
-            '{{ ctv_phone }}': collab.th_phone or '',
-            '{{ ctv_email }}': collab.th_email or '',
-            '{{ ctv_cccd }}': collab.th_identification_id or '',
-            '{{ ctv_cccd_date }}': collab.th_id_issue_date.strftime('%d/%m/%Y') if collab.th_id_issue_date else '',
-            '{{ ctv_cccd_place }}': collab.th_id_issue_place or '',
-            '{{ ctv_birthday }}': collab.th_birthday.strftime('%d/%m/%Y') if collab.th_birthday else '',
-            '{{ ctv_permanent_address }}': collab.th_permanent_address or '',
-            '{{ ctv_tax_code }}': collab.th_tax_code or '',
-            '{{ ctv_bank_account }}': collab.th_bank_account_number or '',
-            '{{ ctv_bank_name }}': collab.th_bank_name or '',
-            '{{ ctv_bank_branch }}': collab.th_bank_branch or '',
-            '{{ contract_code }}': self.th_code or '',
-            '{{ contract_name }}': self.name or '',
-            '{{ contract_type }}': ', '.join(self.th_contract_type_ids.mapped('name')) or '',
-            '{{ date_start }}': self.date_start.strftime('%d/%m/%Y') if self.date_start else '',
-            '{{ date_end }}': self.date_end.strftime('%d/%m/%Y') if self.date_end else '',
-            '{{ program }}': collab.th_program or self.name or '',
-            '{{ current_day }}': f"{today.day:02d}",
-            '{{ current_month }}': f"{today.month:02d}",
-            '{{ current_year }}': f"{today.year}",
-            '{{ signature_company }}': signature_company_html,
-            '{{ signature_collaborator }}': signature_collaborator_html,
-        }
+        replacements = {f'{{{{ {k} }}}}': v for k, v in merge_ctx.items()}
+        replacements['{{ signature_company }}'] = signature_company_html
+        replacements['{{ signature_collaborator }}'] = signature_collaborator_html
 
         rendered = body_html
         for placeholder, value in replacements.items():
             pattern = re.compile(r'\{\{\s*' + re.escape(placeholder[2:-2].strip()) + r'\s*\}\}')
-            rendered = pattern.sub(str(value), rendered)
+            rendered = pattern.sub(lambda _m, v=str(value): v, rendered)
 
         self.with_context(th_rendered_from_template=True).write({'th_contract_html': rendered})
 
@@ -378,7 +419,7 @@ class ThCollaboratorContractDraft(models.Model):
     def action_submit_for_approval(self):
         """Gửi phiếu soạn hợp đồng sang quy trình phê duyệt nội bộ theo cấp (Lựa chọn A)."""
         self.ensure_one()
-        if not self.th_contract_html:
+        if not self.th_contract_html and not self.th_docx_rendered_file and not self.th_docx_override_file:
             self.action_render_from_template()
 
         if not self.th_approver_ids:
@@ -513,9 +554,18 @@ class ThCollaboratorContractDraft(models.Model):
         self.ensure_one()
         collab = self.th_collaborator_id
 
-        # 1. Render PDF bằng action report hợp đồng
-        report_ref = 'th_collaborator.action_report_th_collaborator_contract_draft'
-        pdf_content, _report_type = self.env['ir.actions.report']._render_qweb_pdf(report_ref, res_ids=self.ids)
+        # 1. Render PDF từ file Word (.docx) qua LibreOffice hoặc từ HTML qua QWeb
+        if self.th_docx_override_file or self.th_template_mode == 'docx':
+            if not self.th_docx_override_file and not self.th_docx_rendered_file:
+                self.action_render_from_template()
+            active_docx_b64 = self.th_docx_override_file or self.th_docx_rendered_file
+            if not active_docx_b64:
+                raise UserError(_('Phiếu soạn "%s" chưa có tệp Word để kết xuất PDF.') % (self.name or self.th_code))
+            custom_lo = self.env['ir.config_parameter'].sudo().get_param('th_collaborator.libreoffice_path')
+            pdf_content = th_docx_helper.convert_docx_to_pdf(base64.b64decode(active_docx_b64), custom_lo)
+        else:
+            report_ref = 'th_collaborator.action_report_th_collaborator_contract_draft'
+            pdf_content, _report_type = self.env['ir.actions.report']._render_qweb_pdf(report_ref, res_ids=self.ids)
         pdf_base64 = base64.b64encode(pdf_content)
 
         clean_collab_name = re.sub(r'[^\w\s-]', '', collab.name or '').strip().replace(' ', '_')
@@ -639,12 +689,34 @@ class ThCollaboratorContractDraft(models.Model):
         }
 
     def action_preview_contract_pdf(self):
-        """Mở cửa sổ xem trước hợp đồng trực quan dạng modal A4 mà không tải tệp về máy."""
+        """Mở cửa sổ xem trước hợp đồng trực quan dạng modal A4 hoặc PDF xuất từ Word."""
         self.ensure_one()
-        if not self.th_contract_html:
-            self.action_render_from_template()
+        if self.th_docx_override_file or self.th_template_mode == 'docx':
+            if not self.th_docx_override_file and not self.th_docx_rendered_file:
+                self.action_render_from_template()
+            active_docx_b64 = self.th_docx_override_file or self.th_docx_rendered_file
+            custom_lo = self.env['ir.config_parameter'].sudo().get_param('th_collaborator.libreoffice_path')
+            if active_docx_b64 and th_docx_helper.find_libreoffice_binary(custom_lo):
+                pdf_bytes = th_docx_helper.convert_docx_to_pdf(base64.b64decode(active_docx_b64), custom_lo)
+                att = self.env['ir.attachment'].create({
+                    'name': f'Xem_truoc_{self.th_code or self.id}.pdf',
+                    'type': 'binary',
+                    'datas': base64.b64encode(pdf_bytes),
+                    'mimetype': 'application/pdf',
+                    'res_model': self._name,
+                    'res_id': self.id,
+                })
+                return {
+                    'type': 'ir.actions.act_url',
+                    'url': f'/web/content/{att.id}?download=false',
+                    'target': 'new',
+                }
+            html_content = th_docx_helper.extract_docx_preview_html(base64.b64decode(active_docx_b64)) if active_docx_b64 else ''
+        else:
+            if not self.th_contract_html:
+                self.action_render_from_template()
+            html_content = self.th_contract_html
 
-        html_content = self.th_contract_html
         if not html_content:
             raise UserError(_('Phiếu soạn "%s" chưa có nội dung văn bản để xem trước.') % (self.name or self.th_code))
 

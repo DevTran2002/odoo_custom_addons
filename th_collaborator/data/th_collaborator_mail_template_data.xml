@@ -13,61 +13,35 @@
             <field name="body_html" type="html">
                 <div style="margin: 0px; padding: 0px; font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.6; color: #333333;">
                     <p>Kính gửi Anh/Chị 
-                        <strong t-out="object.th_collaborator_id.name or ''">Cộng tác viên</strong>,
+                        <strong t-out="object.th_collaborator_id.name or ''">Cộng tác viên</strong>
                     </p>
-                    <p>Nhằm hoàn thiện hồ sơ, chứng từ liên quan đến quá trình hợp tác giữa Anh/Chị và Công ty Cổ phần Tư vấn Dịch vụ Đào tạo AUM Việt Nam, Công ty gửi Anh/Chị Hợp đồng và Phụ lục Hợp đồng dưới dạng PDF để thực hiện ký xác nhận điện tử.
-                    </p>
-                    <p style="font-weight: bold; margin-top: 18px; margin-bottom: 6px; color: #111111;">I. Ký xác nhận điện tử:
-                    </p>
-                    <p style="margin-bottom: 6px;">Anh/Chị vui lòng thực hiện theo các bước sau (có hướng dẫn chi tiết kèm theo mail này):
-                    </p>
+                    <p>Công ty Cổ phần Tư vấn Dịch vụ Đào tạo AUM Việt Nam gửi Anh/Chị Hợp đồng và Phụ lục Hợp đồng đính kèm email để thực hiện ký kết.</p>
+                    <p style="font-weight: bold; margin-top: 18px; margin-bottom: 6px; color: #111111;">Hướng dẫn ký Hợp đồng:</p>
+                    <p style="margin-bottom: 6px;">Anh/Chị vui lòng thực hiện theo các bước sau:</p>
                     <ol style="margin-top: 4px; padding-left: 20px;">
-                        <li style="margin-bottom: 6px;">Kiểm tra thông tin cá nhân và nội dung Hợp đồng/Phụ lục Hợp đồng đính kèm email.</li>
-                        <li style="margin-bottom: 6px;">Thực hiện ký điện tử trực tiếp trên file PDF theo <a href="https://drive.google.com/drive/folders/12lIyAfv4X_OZbBuTlsl87AMnBzk_b89Q?usp=drive_link" target="_blank" style="color: #714B67; text-decoration: underline;">Hướng dẫn ký điện tử</a> được gửi kèm hoặc in bản cứng, ký và scan.</li>
+                        <li style="margin-bottom: 6px;">Tải file Hợp đồng và Phụ lục Hợp đồng đính kèm email.</li>
+                        <li style="margin-bottom: 6px;">Kiểm tra thông tin cá nhân và nội dung Hợp đồng/Phụ lục Hợp đồng.</li>
+                        <li style="margin-bottom: 6px;">Thực hiện ký: Ký điện tử trực tiếp trên file PDF theo <a href="https://drive.google.com/drive/folders/12lIyAfv4X_OZbBuTlsl87AMnBzk_b89Q?usp=drive_link" target="_blank" style="color: #714B67; text-decoration: underline;">Hướng dẫn ký điện tử</a> (hoặc in bản cứng để ký và scan lại).</li>
                         <li style="margin-bottom: 6px;">
-            Sau khi ký, vui lòng gửi lại file PDF đã ký bằng cách tải lên trực tiếp qua đường link cổng thông tin bên dưới:
-            
+                            Sau khi ký, Anh/Chị vui lòng tải file PDF đã ký qua đường link cổng thông tin bên dưới.
                             <div style="margin: 12px 0px;">
                                 <a t-att-href="object.th_upload_url"
-                   style="background-color: #714B67; padding: 10px 20px; color: #FFFFFF; text-decoration: none; border-radius: 4px; font-weight: bold; display: inline-block;">
-                    Tải lên hợp đồng đã ký
-                </a>
+                                   style="background-color: #714B67; padding: 10px 20px; color: #FFFFFF; text-decoration: none; border-radius: 4px; font-weight: bold; display: inline-block;">
+                                    Tải lên hợp đồng đã ký
+                                </a>
                             </div>
                         </li>
-                        <li style="margin-bottom: 6px;">
-            Đồng thời, trong nội dung email phản hồi, Anh/Chị vui lòng xác nhận:
-                            <br/>
-                            <blockquote style="margin: 8px 0px; padding: 8px 12px; background-color: #f8f9fa; border-left: 4px solid #714B67; font-style: italic;">
-                “Tôi xác nhận chữ ký trên Hợp đồng và Phụ lục Hợp đồng đính kèm là chữ ký của tôi; tôi đã đọc, hiểu và đồng ý với toàn bộ nội dung của Hợp đồng và Phụ lục Hợp đồng.”
-            </blockquote></li>
                     </ol>
-                    <p style="font-weight: bold; margin-top: 18px; margin-bottom: 6px; color: #111111;">II. Tài liệu đính kèm:
-                    </p>
-                    <p style="margin-bottom: 6px;">Kèm theo mail này có các văn bản sau:
-                    </p>
-                    <ul style="margin-top: 4px; padding-left: 20px;">
-                        <li style="margin-bottom: 4px;">1. Hợp đồng có chữ ký của Công ty: Hợp đồng 
-                            <strong t-out="object.name or ''"></strong> (Mã: 
-                            <span t-out="object.th_code or ''"></span>) - sử dụng khi chọn ký in bản cứng, ký và scan lại</li>
-                        <li style="margin-bottom: 4px;">2. Hợp đồng chưa có chữ ký của Công ty - sử dụng khi ký điện tử trực tiếp trên file PDF theo tài liệu hướng dẫn</li>
-                        <li style="margin-bottom: 4px;">3. Phụ lục 01 kèm theo hợp đồng</li>
-                        <li style="margin-bottom: 4px;">4. <a href="https://drive.google.com/drive/folders/12lIyAfv4X_OZbBuTlsl87AMnBzk_b89Q?usp=drive_link" target="_blank" style="color: #714B67; text-decoration: underline;">Hướng dẫn ký điện tử trên file PDF</a></li>
-                        <li style="margin-bottom: 4px;">5. Giấy ủy quyền đăng ký mã số thuế cá nhân</li>
-                    </ul>
                     <p style="margin-top: 16px;">
-        Kính mong Anh/Chị phối hợp hoàn thiện và gửi lại Hợp đồng và Phụ lục trong thời gian sớm nhất
-        
+                        Anh/Chị vui lòng hoàn thiện và gửi lại hồ sơ
                         <t t-if="object.date_end">
-            (trước ngày 
-                            <strong t-out="object.date_end.strftime('%d/%m/%Y')"></strong>)
-        
-                        </t>.
-    
+                            trước ngày <strong t-out="object.date_end.strftime('%d/%m/%Y')"></strong>
+                        </t>
+                        để Công ty tổng hợp và hoàn tất thủ tục hợp đồng.
                     </p>
-                    <p>Trân trọng cảm ơn sự phối hợp của Anh/Chị.
-                    </p>
+                    <p>Cảm ơn sự phối hợp của Anh/Chị.</p>
                     <p style="margin-top: 24px;">
-        Trân trọng,
+                        Trân trọng!
                         <br/>
                         <strong t-out="object.user_id.name or object.env.company.name"></strong>
                         <br/>
