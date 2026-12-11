@@ -1,0 +1,265 @@
+# -*- coding: utf-8 -*-
+import logging
+import uuid
+
+from odoo import _, api, fields, models
+from odoo.exceptions import UserError
+
+from .th_collaborator_sign_transaction import ACTIVE_TX_STATES
+
+_logger = logging.getLogger(__name__)
+
+
+class ThCollaboratorContract(models.Model):
+    """Mở rộng Hợp đồng CTV để theo dõi tiến trình ký số hai chiều VNPT SmartCA và lịch sử giao dịch."""
+    _inherit = 'th.collaborator.contract'
+
+    th_company_sign_state = fields.Selection([
+        ('none', 'Chưa ký'),
+        ('queued', 'Chờ ký lô'),
+        ('signing', 'Đang gọi API'),
+        ('signed', 'Đã ký Bên A'),
+        ('error', 'Lỗi ký số'),
+    ], string='Trạng thái ký số Bên A', default='none', copy=False, tracking=True, index=True)
+
+    th_ctv_sign_state = fields.Selection([
+        ('none', 'Chưa gửi ký'),
+        ('waiting_confirm', 'Chờ xác nhận App'),
+        ('signed', 'CTV đã ký số'),
+        ('expired', 'Hết hạn 299s'),
+        ('rejected', 'CTV từ chối trên App'),
+        ('error', 'Lỗi kỹ thuật'),
+    ], string='Trạng thái ký số Bên B', default='none', copy=False, tracking=True, index=True)
+
+    th_last_sign_error = fields.Text(string='Lỗi ký số gần nhất', copy=False)
+    th_sign_positions_json = fields.Text(string='Tọa độ chữ ký PDF (JSON)', copy=False)
+
+    th_sign_transaction_ids = fields.One2many(
+        'th.collaborator.sign.transaction', 'th_contract_id',
+        string='Lịch sử giao dịch ký số')
+    th_sign_transaction_count = fields.Integer(
+        string='Số giao dịch ký số', compute='_compute_sign_transaction_count')
+    th_smartca_sign_url = fields.Char(
+        string='Link ký số SmartCA', compute='_compute_smartca_sign_url')
+
+    @api.depends('th_sign_transaction_ids')
+    def _compute_sign_transaction_count(self):
+        """Đếm tổng số lượt giao dịch ký số phát sinh trên hợp đồng."""
+        for rec in self:
+            rec.th_sign_transaction_count = len(rec.th_sign_transaction_ids)
+
+    @api.depends('th_access_token')
+    def _compute_smartca_sign_url(self):
+        """Dựng đường dẫn cổng ký số trực tuyến VNPT SmartCA dành cho CTV."""
+        for rec in self:
+            rec.th_smartca_sign_url = rec.th_access_token and '%s/th_collaborator/smartca/sign/%s' % (
+                rec.get_base_url().rstrip('/'), rec.th_access_token
+            ) or False
+
+    def _get_company_mail_attachments(self):
+        """Ưu tiên lấy bản công ty đã ký số (company_signed) để đính kèm gửi CTV khi hợp đồng đã ký số Bên A."""
+        self.ensure_one()
+        signed_docs = self.th_document_ids.filtered(lambda d: d.th_document_type == 'company_signed')
+        signed_atts = signed_docs.mapped('th_attachment_id')
+        if signed_atts:
+            return signed_atts
+        return super()._get_company_mail_attachments()
+
+    def _th_get_smartca_fallback_box_config(self, smartca_config=None):
+        """Tổng hợp tọa độ dự phòng tầng 3 theo thứ tự ưu tiên từ mẫu hợp đồng đến cấu hình SmartCA chung."""
+        self.ensure_one()
+        cfg = smartca_config or self.env['th.collaborator.smartca.config']._get_active_config()
+        tpl = self.th_contract_template_id
+
+        sign_a_page = cfg.th_default_sign_a_page if cfg else -1
+        sign_a_rect = cfg.th_default_sign_a_rect if cfg else '58,132,238,197'
+        sign_b_page = cfg.th_default_sign_b_page if cfg else -1
+        sign_b_rect = cfg.th_default_sign_b_rect if cfg else '336,132,516,197'
+
+        if tpl:
+            if getattr(tpl, 'th_sign_a_rect', False):
+                sign_a_rect = tpl.th_sign_a_rect
+                sign_a_page = tpl.th_sign_a_page or sign_a_page
+            if getattr(tpl, 'th_sign_b_rect', False):
+                sign_b_rect = tpl.th_sign_b_rect
+                sign_b_page = tpl.th_sign_b_page or sign_b_page
+
+        return {
+            'th_sign_a_page': sign_a_page,
+            'th_sign_a_rect': sign_a_rect,
+            'th_sign_b_page': sign_b_page,
+            'th_sign_b_rect': sign_b_rect,
+        }
+
+    def write(self, vals):
+        """Tự động đẩy hợp đồng vào hàng đợi ký eSeal Bên A khi chuyển sang approved và hủy giao dịch chờ khi hủy hợp đồng."""
+        old_states = {rec.id: rec.state for rec in self} if 'state' in vals else {}
+        res = super().write(vals)
+
+        if vals.get('state') == 'approved':
+            newly_approved = self.filtered(lambda c: old_states.get(c.id) != 'approved')
+            if newly_approved:
+                config = self.env['th.collaborator.smartca.config']._get_active_config()
+                if config and config.th_auto_sign_on_approve:
+                    newly_approved._th_enqueue_company_sign(raise_if_empty=False)
+
+        elif vals.get('state') == 'cancel':
+            queued_txs = self.env['th.collaborator.sign.transaction'].sudo().search([
+                ('th_contract_id', 'in', self.ids),
+                ('state', '=', 'queued'),
+            ])
+            if queued_txs:
+                queued_txs._th_cleanup_prepared_attachment()
+                queued_txs.write({
+                    'state': 'cancelled',
+                    'th_completed_at': fields.Datetime.now(),
+                })
+        return res
+
+    def _th_has_company_raw_pdf(self):
+        """Kiểm tra hợp đồng đã có tệp PDF gốc chưa ký (company_raw) hoặc tệp công ty để ký số Bên A."""
+        self.ensure_one()
+        return bool(
+            self.th_document_ids.filtered(lambda d: d.th_document_type == 'company_raw')
+            or self.th_company_attachment_ids
+        )
+
+    def _th_enqueue_company_sign(self, raise_if_empty=True):
+        """Khóa tư vấn từng hợp đồng, tạo giao dịch queued, chia lô theo batch_size và đẩy queue_job kênh root.smartca."""
+        config = self.env['th.collaborator.smartca.config']._get_active_config(raise_if_missing=raise_if_empty)
+        if not config:
+            return {'queued_count': 0, 'skipped': []}
+
+        TxModel = self.env['th.collaborator.sign.transaction'].sudo()
+        TxModel._th_reclaim_stale_processing(contract_ids=self.ids, max_age_minutes=10)
+
+        eligible_contracts = self.env['th.collaborator.contract']
+        skipped = []
+        for rec in self:
+            if rec.state in ('close', 'cancel'):
+                skipped.append((rec, _('Hợp đồng đã hoàn tất hoặc đã hủy')))
+                continue
+            if rec.state != 'approved':
+                skipped.append((rec, _('Hợp đồng chưa ở trạng thái Đã duyệt')))
+                continue
+            if rec.th_company_sign_state == 'signed':
+                skipped.append((rec, _('Hợp đồng đã ký số Bên A trước đó')))
+                continue
+            if not rec._th_has_company_raw_pdf():
+                skipped.append((rec, _('Chưa có tệp PDF gốc (company_raw) để ký số')))
+                continue
+            if not TxModel._th_try_advisory_lock(rec.id, 'company'):
+                skipped.append((rec, _('Hợp đồng đang được tiến trình khác xử lý ký số')))
+                continue
+
+            active_tx = TxModel.search([
+                ('th_contract_id', '=', rec.id),
+                ('th_sign_side', '=', 'company'),
+                ('state', 'in', ACTIVE_TX_STATES),
+            ], limit=1)
+            if active_tx:
+                skipped.append((rec, _('Đang có giao dịch ký Bên A ở trạng thái chờ/đang xử lý')))
+                continue
+            eligible_contracts |= rec
+
+        if not eligible_contracts:
+            if raise_if_empty:
+                details = self._format_batch_skip_lines(skipped)
+                raise UserError(_('Không có hợp đồng nào đủ điều kiện ký số Bên A.\n%s') % details)
+            return {'queued_count': 0, 'skipped': skipped}
+
+        batch_size = max(1, min(50, int(config.th_batch_size or 15)))
+        contract_list = list(eligible_contracts)
+        total_queued = 0
+
+        for idx in range(0, len(contract_list), batch_size):
+            chunk = contract_list[idx:idx + batch_size]
+            batch_uid = f'BATCH-{uuid.uuid4().hex[:12].upper()}'
+            created_txs = self.env['th.collaborator.sign.transaction'].sudo()
+            for contract in chunk:
+                tx = TxModel.create({
+                    'th_contract_id': contract.id,
+                    'th_config_id': config.id,
+                    'th_transaction_id': str(uuid.uuid4()),
+                    'th_doc_id': f'DOCA-{contract.id}-{uuid.uuid4().hex[:8].upper()}',
+                    'th_batch_uid': batch_uid,
+                    'th_sign_side': 'company',
+                    'th_environment': config.th_environment,
+                    'th_signer_uid': config.th_eseal_user_id,
+                    'state': 'queued',
+                    'th_requested_at': fields.Datetime.now(),
+                })
+                created_txs |= tx
+                contract.sudo().write({
+                    'th_company_sign_state': 'queued',
+                    'th_last_sign_error': False,
+                })
+                total_queued += 1
+
+            job_desc = _('Ký số eSeal Bên A lô %s (%s hợp đồng)') % (batch_uid, len(created_txs))
+            delayed = TxModel.with_delay(
+                channel='root.smartca',
+                max_retries=0,
+                description=job_desc,
+            )._job_process_company_sign_batch(batch_uid, created_txs.ids)
+            if delayed and getattr(delayed, 'db_record', None):
+                created_txs.write({'th_queue_job_uuid': delayed.db_record.uuid})
+
+            TxModel.with_delay(
+                channel='root.smartca',
+                eta=600,
+                max_retries=0,
+                description=_('Giám sát giải phóng lô eSeal %s') % batch_uid,
+            )._job_watchdog_company_batch(batch_uid)
+
+        return {'queued_count': total_queued, 'skipped': skipped}
+
+    def action_smartca_sign_company(self):
+        """Đẩy hợp đồng hiện tại vào hàng đợi ký số eSeal Bên A qua VNPT SmartCA."""
+        self.ensure_one()
+        result = self._th_enqueue_company_sign(raise_if_empty=True)
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Đã đưa vào hàng đợi ký số Bên A'),
+                'message': _('Hợp đồng "%s" đã được xếp vào hàng đợi ký số eSeal VNPT SmartCA.') % (self.th_code or self.name),
+                'type': 'success',
+                'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            }
+        }
+
+    def action_smartca_sign_company_batch(self):
+        """Ký số Bên A hàng loạt cho các hợp đồng đã chọn trên danh sách."""
+        if not self:
+            raise UserError(_('Vui lòng chọn ít nhất một hợp đồng để ký số Bên A.'))
+        result = self._th_enqueue_company_sign(raise_if_empty=True)
+        skipped = result['skipped']
+        msg_lines = [_('Đã xếp vào hàng đợi ký số eSeal %s/%s hợp đồng.') % (result['queued_count'], len(self))]
+        if skipped:
+            msg_lines.append(_('\nCác hợp đồng bị bỏ qua (%s):') % len(skipped))
+            msg_lines.append(self._format_batch_skip_lines(skipped))
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Ký số Bên A hàng loạt'),
+                'message': '\n'.join(msg_lines),
+                'type': 'warning' if skipped else 'success',
+                'sticky': bool(skipped),
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            }
+        }
+
+    def action_view_sign_transactions(self):
+        """Mở danh sách toàn bộ giao dịch ký số VNPT SmartCA của hợp đồng hiện tại."""
+        self.ensure_one()
+        return {
+            'name': _('Lịch sử ký số - %s') % (self.th_code or self.name),
+            'type': 'ir.actions.act_window',
+            'res_model': 'th.collaborator.sign.transaction',
+            'view_mode': 'tree,form',
+            'domain': [('th_contract_id', '=', self.id)],
+            'context': {'create': False, 'edit': False},
+        }

@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="th_collaborator_contract_tree_smartca_inherit" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.tree.smartca.inherit</field>
+        <field name="model">th.collaborator.contract</field>
+        <field name="inherit_id" ref="th_collaborator.th_collaborator_contract_tree_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_smartca_sign_company_batch" type="object"
+                        string="Ký số Bên A hàng loạt"
+                        confirm="Bạn có chắc chắn muốn đẩy các hợp đồng đã chọn vào hàng đợi ký số eSeal Bên A không?"/>
+            </xpath>
+            <xpath expr="//field[@name='state']" position="before">
+                <field name="th_company_sign_state" string="Ký số Bên A" widget="badge" optional="show"
+                       decoration-info="th_company_sign_state in ('queued', 'signing')"
+                       decoration-success="th_company_sign_state == 'signed'"
+                       decoration-danger="th_company_sign_state == 'error'"/>
+                <field name="th_ctv_sign_state" string="Ký số Bên B" widget="badge" optional="show"
+                       decoration-info="th_ctv_sign_state == 'waiting_confirm'"
+                       decoration-warning="th_ctv_sign_state == 'expired'"
+                       decoration-success="th_ctv_sign_state == 'signed'"
+                       decoration-danger="th_ctv_sign_state in ('rejected', 'error')"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="th_collaborator_contract_form_smartca_inherit" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.form.smartca.inherit</field>
+        <field name="model">th.collaborator.contract</field>
+        <field name="inherit_id" ref="th_collaborator.th_collaborator_contract_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <field name="th_company_sign_state" invisible="1"/>
+                <field name="th_ctv_sign_state" invisible="1"/>
+                <button name="action_smartca_sign_company" type="object"
+                        string="Ký số Bên A (eSeal)" class="oe_highlight"
+                        attrs="{'invisible': ['|', ('state', '!=', 'approved'), ('th_company_sign_state', 'in', ('queued', 'signing', 'signed'))]}"/>
+                <button name="action_smartca_sign_company" type="object"
+                        string="Ký lại Bên A" class="btn-warning"
+                        attrs="{'invisible': ['|', ('state', '!=', 'approved'), ('th_company_sign_state', '!=', 'error')]}"/>
+            </xpath>
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button name="action_view_sign_transactions" type="object"
+                        class="oe_stat_button" icon="fa-pencil">
+                    <field name="th_sign_transaction_count" widget="statinfo" string="Giao dịch ký số"/>
+                </button>
+            </xpath>
+            <xpath expr="//field[@name='th_last_upload_date']" position="after">
+                <field name="th_company_sign_state" readonly="1"/>
+                <field name="th_ctv_sign_state" readonly="1"/>
+                <field name="th_last_sign_error" readonly="1" attrs="{'invisible': [('th_last_sign_error', '=', False)]}"/>
+            </xpath>
+            <xpath expr="//page[@name='th_upload_portal']//group" position="inside">
+                <label for="th_smartca_sign_url"/>
+                <div class="o_row">
+                    <field name="th_smartca_sign_url" widget="CopyClipboardChar" readonly="1"/>
+                </div>
+            </xpath>
+            <xpath expr="//notebook" position="inside">
+                <page string="Lịch sử ký số (SmartCA)" name="th_smartca_history">
+                    <field name="th_sign_transaction_ids" readonly="1" nolabel="1">
+                        <tree create="false" edit="false">
+                            <field name="th_requested_at"/>
+                            <field name="th_doc_id"/>
+                            <field name="th_sign_side"/>
+                            <field name="th_environment"/>
+                            <field name="th_cert_serial"/>
+                            <field name="th_confirm_method"/>
+                            <field name="state" widget="badge"
+                                   decoration-info="state in ('queued', 'processing', 'waiting_confirm')"
+                                   decoration-warning="state in ('retry_waiting', 'expired')"
+                                   decoration-success="state == 'signed'"
+                                   decoration-danger="state in ('failed', 'rejected')"/>
+                            <field name="th_error_message"/>
+                        </tree>
+                    </field>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="th_collaborator_contract_search_smartca_inherit" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.search.smartca.inherit</field>
+        <field name="model">th.collaborator.contract</field>
+        <field name="inherit_id" ref="th_collaborator.th_collaborator_contract_search_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//filter[@name='filter_state_close']" position="after">
+                <separator/>
+                <filter name="filter_smartca_a_signed" string="Bên A đã ký số" domain="[('th_company_sign_state', '=', 'signed')]"/>
+                <filter name="filter_smartca_a_error" string="Lỗi ký số Bên A" domain="[('th_company_sign_state', '=', 'error')]"/>
+                <filter name="filter_smartca_b_waiting" string="Chờ CTV xác nhận App" domain="[('th_ctv_sign_state', '=', 'waiting_confirm')]"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

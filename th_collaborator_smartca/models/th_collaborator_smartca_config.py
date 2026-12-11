@@ -1,0 +1,273 @@
+# -*- coding: utf-8 -*-
+import json
+import logging
+
+from odoo import _, api, fields, models
+from odoo.exceptions import UserError, ValidationError
+
+from ..services import th_crypto_helper
+from ..services.th_smartca_client import SmartCAError, ThSmartCAClient
+
+_logger = logging.getLogger(__name__)
+
+SECRET_FIELDS = (
+    'th_sp_password',
+    'th_eseal_password',
+    'th_eseal_totp_secret',
+    'th_tsa_password',
+)
+
+DEFAULT_URLS = {
+    'sandbox': {
+        'base_url': 'https://rmgateway.vnptit.vn',
+        'esca_base_url': 'https://rmgateway.vnptit.vn',
+    },
+    'production': {
+        'base_url': 'https://gwsca.vnpt.vn',
+        'esca_base_url': 'https://gwsca.vnpt.vn',
+    },
+}
+
+
+class ThCollaboratorSmartCAConfig(models.Model):
+    """Quản lý các hồ sơ cấu hình kết nối VNPT SmartCA với cơ chế mã hóa khóa bí mật và switch một bản ghi chạy."""
+    _name = 'th.collaborator.smartca.config'
+    _description = 'Cấu hình kết nối VNPT SmartCA'
+    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _order = 'th_is_active desc, id desc'
+
+    name = fields.Char(string='Tên cấu hình', required=True, tracking=True)
+    th_environment = fields.Selection([
+        ('sandbox', 'Sandbox (Thử nghiệm)'),
+        ('production', 'Production (Chính thức)'),
+    ], string='Môi trường', required=True, default='sandbox', tracking=True)
+    th_is_active = fields.Boolean(
+        string='Đang kích hoạt', default=False, copy=False, tracking=True)
+
+    th_base_url = fields.Char(
+        string='URL Gateway 769', required=True,
+        default=lambda self: DEFAULT_URLS['sandbox']['base_url'], tracking=True)
+    th_esca_base_url = fields.Char(
+        string='URL đồng bộ TOTP',
+        default=lambda self: DEFAULT_URLS['sandbox']['esca_base_url'], tracking=True)
+    th_webhook_url = fields.Char(
+        string='URL Webhook Odoo', compute='_compute_webhook_url')
+
+    th_sp_id = fields.Char(string='Mã đối tác (SP ID)', required=True, copy=False)
+    th_sp_password = fields.Char(string='Mật khẩu đối tác (SP Password)', copy=False)
+    th_eseal_user_id = fields.Char(string='Mã tài khoản eSeal (Bên A)', copy=False)
+    th_eseal_password = fields.Char(string='Mật khẩu ký eSeal', copy=False)
+    th_eseal_totp_secret = fields.Text(string='Khóa bí mật TOTP eSeal', copy=False)
+    th_tsa_password = fields.Char(string='Mật khẩu TSA', copy=False)
+
+    th_eseal_serial_number = fields.Char(
+        string='Serial chứng thư eSeal', readonly=True, copy=False, tracking=True)
+    th_eseal_cert_subject = fields.Char(
+        string='Chủ thể chứng thư eSeal', readonly=True, copy=False)
+    th_eseal_cert_valid_to = fields.Datetime(
+        string='Hiệu lực chứng thư đến', readonly=True, copy=False, tracking=True)
+    th_eseal_cert_b64 = fields.Text(
+        string='Nội dung chứng thư eSeal (Base64)', readonly=True, copy=False)
+    th_eseal_cert_chain_json = fields.Text(
+        string='Chuỗi chứng thư CA (JSON)', readonly=True, copy=False)
+
+    th_company_stamp_image = fields.Binary(
+        string='Ảnh con dấu công ty trên chữ ký', attachment=True)
+    th_tsa_url = fields.Char(string='URL dịch vụ TSA (RFC 3161)')
+    th_tsa_username = fields.Char(string='Tài khoản TSA')
+
+    th_batch_size = fields.Integer(
+        string='Số hợp đồng mỗi lô eSeal', default=15, required=True)
+    th_http_timeout_sec = fields.Integer(
+        string='Timeout HTTP (giây)', default=30, required=True)
+    th_max_retries = fields.Integer(
+        string='Số lần thử lại tối đa', default=3, required=True)
+    th_retry_backoff_sec = fields.Integer(
+        string='Độ trễ thử lại cơ sở (giây)', default=60, required=True)
+    th_ctv_confirm_timeout_sec = fields.Integer(
+        string='Thời hạn xác nhận App CTV (giây)', default=299, required=True)
+
+    th_auto_sign_on_approve = fields.Boolean(
+        string='Tự động ký Bên A khi duyệt hợp đồng', default=True, tracking=True)
+    th_auto_send_mail_after_company_sign = fields.Boolean(
+        string='Tự động gửi email mời ký Bên B sau khi Bên A ký xong', default=True, tracking=True)
+    th_auto_close_after_ctv_sign = fields.Boolean(
+        string='Tự động chốt Hoàn tất và gửi mail sau khi đủ 2 chữ ký', default=True, tracking=True)
+
+    th_default_sign_a_page = fields.Integer(
+        string='Trang dự phòng Bên A (-1 = trang cuối)', default=-1)
+    th_default_sign_a_rect = fields.Char(
+        string='Tọa độ dự phòng Bên A (llx,lly,urx,ury)', default='58,132,238,197')
+    th_default_sign_b_page = fields.Integer(
+        string='Trang dự phòng Bên B (-1 = trang cuối)', default=-1)
+    th_default_sign_b_rect = fields.Char(
+        string='Tọa độ dự phòng Bên B (llx,lly,urx,ury)', default='336,132,516,197')
+
+    def _auto_init(self):
+        """Khởi tạo Partial Unique Index ở cấp PostgreSQL để đảm bảo tối đa một cấu hình được kích hoạt."""
+        res = super()._auto_init()
+        self.env.cr.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS th_collaborator_smartca_config_active_uniq
+            ON th_collaborator_smartca_config (th_is_active)
+            WHERE th_is_active IS TRUE
+        """)
+        return res
+
+    @api.constrains('th_batch_size', 'th_http_timeout_sec', 'th_max_retries', 'th_retry_backoff_sec', 'th_ctv_confirm_timeout_sec')
+    def _check_numeric_thresholds(self):
+        """Kiểm tra ngưỡng hợp lệ cho các tham số chia lô, timeout và số lần thử lại."""
+        for rec in self:
+            if not (1 <= rec.th_batch_size <= 50):
+                raise ValidationError(_('Số hợp đồng mỗi lô eSeal phải nằm trong khoảng từ 1 đến 50.'))
+            if rec.th_http_timeout_sec <= 0 or rec.th_retry_backoff_sec <= 0 or rec.th_ctv_confirm_timeout_sec <= 0:
+                raise ValidationError(_('Các tham số thời gian chờ và độ trễ thử lại phải lớn hơn 0.'))
+            if rec.th_max_retries < 0:
+                raise ValidationError(_('Số lần thử lại tối đa không được âm.'))
+
+    @api.depends_context('uid')
+    def _compute_webhook_url(self):
+        """Tính đường dẫn Webhook công khai của Odoo để khai báo với VNPT SmartCA."""
+        base_url = self.get_base_url().rstrip('/')
+        for rec in self:
+            rec.th_webhook_url = f'{base_url}/th_collaborator/smartca/webhook'
+
+    @api.onchange('th_environment')
+    def _onchange_environment(self):
+        """Gợi ý URL cổng VNPT mặc định khi chuyển loại môi trường Sandbox/Production."""
+        urls = DEFAULT_URLS.get(self.th_environment)
+        if urls:
+            self.th_base_url = urls['base_url']
+            self.th_esca_base_url = urls['esca_base_url']
+
+    @api.model
+    def _encrypt_secret_vals(self, vals):
+        """Mã hóa các trường bí mật bằng Fernet trước khi ghi xuống PostgreSQL."""
+        encrypted_vals = dict(vals)
+        for field_name in SECRET_FIELDS:
+            if field_name in encrypted_vals and encrypted_vals[field_name]:
+                encrypted_vals[field_name] = th_crypto_helper.encrypt_secret(encrypted_vals[field_name])
+        return encrypted_vals
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        """Mã hóa thông tin bí mật và đảm bảo chỉ một bản ghi được kích hoạt khi tạo mới."""
+        secured_list = [self._encrypt_secret_vals(vals) for vals in vals_list]
+        if any(vals.get('th_is_active') for vals in secured_list):
+            self.search([('th_is_active', '=', True)]).write({'th_is_active': False})
+        return super().create(secured_list)
+
+    def write(self, vals):
+        """Mã hóa thông tin bí mật khi cập nhật và tắt cấu hình cũ nếu bật kích hoạt bản ghi hiện tại."""
+        secured_vals = self._encrypt_secret_vals(vals)
+        if secured_vals.get('th_is_active'):
+            others = self.search([('th_is_active', '=', True), ('id', 'not in', self.ids)])
+            if others:
+                others.write({'th_is_active': False})
+        return super().write(secured_vals)
+
+    def _get_decrypted_secrets(self):
+        """Giải mã tạm thời các trường bí mật trong bộ nhớ phục vụ gọi API VNPT SmartCA."""
+        self.ensure_one()
+        return {
+            'sp_password': th_crypto_helper.decrypt_secret(self.th_sp_password),
+            'eseal_password': th_crypto_helper.decrypt_secret(self.th_eseal_password),
+            'eseal_totp_secret': th_crypto_helper.decrypt_secret(self.th_eseal_totp_secret),
+            'tsa_password': th_crypto_helper.decrypt_secret(self.th_tsa_password),
+        }
+
+    def _build_client(self):
+        """Khởi tạo đối tượng ThSmartCAClient từ hồ sơ cấu hình hiện tại."""
+        self.ensure_one()
+        secrets_map = self._get_decrypted_secrets()
+        return ThSmartCAClient(
+            base_url=self.th_base_url,
+            esca_base_url=self.th_esca_base_url or self.th_base_url,
+            sp_id=self.th_sp_id,
+            sp_password=secrets_map['sp_password'],
+            timeout=self.th_http_timeout_sec,
+        )
+
+    @api.model
+    def _get_active_config(self, raise_if_missing=False):
+        """Lấy bản ghi cấu hình VNPT SmartCA duy nhất đang ở trạng thái kích hoạt (dùng sudo cho luồng nền/portal)."""
+        config = self.sudo().search([('th_is_active', '=', True)], limit=1)
+        if not config and raise_if_missing:
+            raise UserError(_(
+                'Chưa có cấu hình VNPT SmartCA nào được kích hoạt. '
+                'Vui lòng vào Hợp đồng CTV > Cấu hình > Kết nối VNPT SmartCA để kích hoạt.'
+            ))
+        return config
+
+    def action_activate_config(self):
+        """Chuyển đổi trạng thái kích hoạt sang hồ sơ cấu hình này và tự động tắt hồ sơ đang chạy cũ."""
+        self.ensure_one()
+        old_actives = self.search([('th_is_active', '=', True), ('id', '!=', self.id)])
+        if old_actives:
+            old_actives.write({'th_is_active': False})
+        self.write({'th_is_active': True})
+        self.message_post(body=_('Đã kích hoạt cấu hình kết nối VNPT SmartCA "%s" (%s).') % (
+            self.name, dict(self._fields['th_environment'].selection).get(self.th_environment)
+        ))
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Kích hoạt thành công'),
+                'message': _('Cấu hình "%s" đã được đặt làm kết nối VNPT SmartCA đang chạy.') % self.name,
+                'type': 'success',
+                'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            }
+        }
+
+    def action_test_connection_and_fetch_cert(self):
+        """Kiểm tra kết nối cổng VNPT SmartCA và tự động lấy thông tin chứng thư số eSeal của Bên A."""
+        self.ensure_one()
+        if not self.th_eseal_user_id:
+            raise UserError(_('Vui lòng nhập Mã tài khoản eSeal (Bên A) trước khi kiểm tra kết nối.'))
+        client = self._build_client()
+        try:
+            certs = client.get_certificates(self.th_eseal_user_id)
+        except SmartCAError as exc:
+            raise UserError(_('Kiểm tra kết nối VNPT SmartCA thất bại: %s') % exc.message)
+
+        valid_certs = [c for c in certs if c.get('is_valid')]
+        target_cert = valid_certs[0] if valid_certs else (certs[0] if certs else None)
+        if not target_cert:
+            raise UserError(_('Kết nối thành công nhưng không tìm thấy chứng thư số nào cho tài khoản eSeal "%s".') % self.th_eseal_user_id)
+
+        self.write({
+            'th_eseal_serial_number': target_cert.get('serial_number') or False,
+            'th_eseal_cert_subject': target_cert.get('subject') or False,
+            'th_eseal_cert_valid_to': target_cert.get('valid_to') or False,
+            'th_eseal_cert_b64': target_cert.get('cert_b64') or False,
+            'th_eseal_cert_chain_json': json.dumps(target_cert.get('cert_chain_b64') or [], ensure_ascii=False),
+        })
+        self.message_post(body=_('Đã kiểm tra kết nối VNPT SmartCA thành công. Serial chứng thư eSeal: %s.') % (
+            target_cert.get('serial_number') or _('Không rõ')
+        ))
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Kết nối thành công'),
+                'message': _('Đã lấy được chứng thư số eSeal (Serial: %s).') % (target_cert.get('serial_number') or ''),
+                'type': 'success',
+                'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            }
+        }
+
+    def action_open_totp_sync_wizard(self):
+        """Mở cửa sổ đồng bộ khóa bí mật TOTP 2 bước cho tài khoản eSeal."""
+        self.ensure_one()
+        return {
+            'name': _('Đồng bộ TOTP eSeal (2 bước)'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'th.collaborator.smartca.totp.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_th_config_id': self.id,
+            }
+        }

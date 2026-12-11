@@ -1,0 +1,368 @@
+# -*- coding: utf-8 -*-
+import json
+import logging
+from datetime import datetime
+
+import requests
+
+from .th_crypto_helper import decrypt_esca_totp_aes_cbc, mask_sensitive_payload
+
+_logger = logging.getLogger(__name__)
+
+VNPT_ERROR_MESSAGES = {
+    'SP_CREDENTIAL_INVALID': 'Thông tin xác thực đối tác (SP ID / SP Password) không hợp lệ.',
+    'CREDENTIAL_STATUS_INVALID': 'Trạng thái chứng thư số không hợp lệ hoặc đã bị thu hồi/tạm dừng.',
+    'CREDENTIAL_NO_RESULT': 'Không tìm thấy chứng thư số VNPT SmartCA phù hợp trên hệ thống.',
+    'USER_REJECTED': 'Người ký đã từ chối xác nhận ký trên ứng dụng VNPT SmartCA.',
+    '4002': 'Người ký đã từ chối xác nhận ký trên ứng dụng VNPT SmartCA.',
+    '4003': 'Phiên chờ xác nhận ký trên ứng dụng VNPT SmartCA đã hết hạn (299 giây).',
+    'EXPIRED': 'Phiên chờ xác nhận ký trên ứng dụng VNPT SmartCA đã hết hạn.',
+    '41001': 'Dữ liệu đầu vào gửi sang VNPT SmartCA không hợp lệ.',
+    '41002': 'Chứng thư số không tồn tại hoặc không thuộc quyền sở hữu của người dùng.',
+    '41003': 'Mã xác thực OTP hoặc mật khẩu ký số eSeal không chính xác.',
+    'OTP_INVALID': 'Mã OTP xác thực eSeal không chính xác hoặc đã hết cửa sổ 30 giây.',
+    'INVALID_OTP': 'Mã OTP xác thực eSeal không chính xác hoặc đã hết cửa sổ 30 giây.',
+}
+
+TRANSIENT_CODES = {'OTP_INVALID', 'INVALID_OTP', '429', '500', '502', '503', '504', 'TIMEOUT', 'CONNECTION_ERROR'}
+
+
+class SmartCAError(Exception):
+    """Ngoại lệ chung khi giao tiếp API VNPT SmartCA."""
+
+    def __init__(self, message, code='SMARTCA_ERROR', http_status=0, raw_response=None):
+        super().__init__(message)
+        self.code = str(code or 'SMARTCA_ERROR')
+        self.message = message
+        self.http_status = http_status
+        self.raw_response = raw_response
+
+
+class SmartCATransientError(SmartCAError):
+    """Lỗi tạm thời (lỗi mạng, timeout, HTTP 429/5xx, lệch cửa sổ TOTP) có thể thử lại tự động."""
+
+
+class SmartCAPermanentError(SmartCAError):
+    """Lỗi nghiệp vụ hoặc xác thực cố định (401/403/404, 41001..41003) không tự thử lại."""
+
+
+def translate_vnpt_error(code, default_message=''):
+    """Chuyển đổi mã lỗi từ cổng VNPT SmartCA sang thông báo tiếng Việt rõ nghĩa."""
+    code_str = str(code or '').strip()
+    if code_str in VNPT_ERROR_MESSAGES:
+        return VNPT_ERROR_MESSAGES[code_str]
+    for key, msg in VNPT_ERROR_MESSAGES.items():
+        if key in code_str.upper():
+            return msg
+    return default_message or f'Lỗi từ dịch vụ VNPT SmartCA (mã: {code_str or "không rõ"}).'
+
+
+def _parse_iso_datetime(value):
+    """Chuyển chuỗi thời gian ISO từ phản hồi chứng thư VNPT sang đối tượng datetime naive UTC."""
+    if not value:
+        return False
+    text = str(value).strip()
+    for fmt in (
+        '%Y-%m-%dT%H:%M:%S.%fZ',
+        '%Y-%m-%dT%H:%M:%SZ',
+        '%Y-%m-%dT%H:%M:%S',
+        '%Y-%m-%d %H:%M:%S',
+        '%d/%m/%Y %H:%M:%S',
+    ):
+        try:
+            return datetime.strptime(text[:26], fmt)
+        except ValueError:
+            continue
+    return False
+
+
+class ThSmartCAClient:
+    """Lớp gọi API VNPT SmartCA chuẩn 769 v3.0 cho cả luồng eSeal (Bên A) và App (Bên B)."""
+
+    def __init__(self, base_url, esca_base_url, sp_id, sp_password, timeout=30):
+        self.base_url = (base_url or '').rstrip('/')
+        self.esca_base_url = (esca_base_url or base_url or '').rstrip('/')
+        self.sp_id = sp_id
+        self.sp_password = sp_password
+        self.timeout = int(timeout or 30)
+        self.session = requests.Session()
+        self.last_request_masked = ''
+        self.last_response_masked = ''
+
+    def _post_json(self, url, payload, headers=None):
+        """Thực hiện HTTP POST JSON, lưu nhật ký đã che bí mật và phân loại lỗi tạm thời/vĩnh viễn."""
+        req_headers = {'Content-Type': 'application/json', 'Accept': 'application/json'}
+        if headers:
+            req_headers.update(headers)
+
+        self.last_request_masked = json.dumps(mask_sensitive_payload(payload), ensure_ascii=False)
+        try:
+            resp = self.session.post(url, json=payload, headers=req_headers, timeout=self.timeout)
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            self.last_response_masked = json.dumps({'error': str(exc)}, ensure_ascii=False)
+            raise SmartCATransientError(
+                'Không thể kết nối hoặc quá thời gian chờ phản hồi từ cổng VNPT SmartCA.',
+                code='CONNECTION_ERROR',
+                http_status=0,
+            )
+        except requests.RequestException as exc:
+            self.last_response_masked = json.dumps({'error': str(exc)}, ensure_ascii=False)
+            raise SmartCATransientError(
+                f'Lỗi truyền tải HTTP tới VNPT SmartCA: {str(exc)}',
+                code='HTTP_ERROR',
+                http_status=0,
+            )
+
+        try:
+            data = resp.json() if resp.content else {}
+        except ValueError:
+            data = {'raw_text': (resp.text or '')[:1000]}
+
+        self.last_response_masked = json.dumps(mask_sensitive_payload(data), ensure_ascii=False)
+
+        if resp.status_code in (429, 500, 502, 503, 504):
+            raise SmartCATransientError(
+                f'Cổng VNPT SmartCA tạm thời bận hoặc lỗi máy chủ (HTTP {resp.status_code}).',
+                code=str(resp.status_code),
+                http_status=resp.status_code,
+                raw_response=data,
+            )
+
+        if resp.status_code in (401, 403, 404):
+            err_code = str(data.get('code') or data.get('message_code') or resp.status_code)
+            err_msg = translate_vnpt_error(err_code, data.get('message') or f'Lỗi HTTP {resp.status_code}')
+            raise SmartCAPermanentError(err_msg, code=err_code, http_status=resp.status_code, raw_response=data)
+
+        if resp.status_code >= 400:
+            err_code = str(data.get('code') or data.get('message_code') or resp.status_code)
+            err_msg = translate_vnpt_error(err_code, data.get('message') or f'Lỗi HTTP {resp.status_code}')
+            if err_code in TRANSIENT_CODES:
+                raise SmartCATransientError(err_msg, code=err_code, http_status=resp.status_code, raw_response=data)
+            raise SmartCAPermanentError(err_msg, code=err_code, http_status=resp.status_code, raw_response=data)
+
+        status_val = data.get('status')
+        code_val = str(data.get('code') or '')
+        if status_val in ('error', 'failed', False) or (code_val and code_val not in ('0', '200', 'SUCCESS', 'sig_wait_for_user_confirm')):
+            err_code = code_val or str(data.get('message_code') or 'VNPT_ERROR')
+            err_msg = translate_vnpt_error(err_code, data.get('message') or '')
+            if err_code in TRANSIENT_CODES or 'OTP' in err_code.upper():
+                raise SmartCATransientError(err_msg, code=err_code, http_status=resp.status_code, raw_response=data)
+            raise SmartCAPermanentError(err_msg, code=err_code, http_status=resp.status_code, raw_response=data)
+
+        return data
+
+    def get_certificates(self, user_id):
+        """Lấy danh sách chứng thư số của tổ chức (eSeal) hoặc cá nhân (CCCD) qua v1/credentials/get_certificate."""
+        url = f'{self.base_url}/v1/credentials/get_certificate'
+        payload = {
+            'sp_id': self.sp_id,
+            'sp_password': self.sp_password,
+            'user_id': str(user_id or '').strip(),
+        }
+        data = self._post_json(url, payload)
+        raw_certs = data.get('data')
+        if isinstance(raw_certs, dict):
+            raw_certs = raw_certs.get('user_certificates') or raw_certs.get('certificates') or [raw_certs]
+        if not isinstance(raw_certs, list):
+            raw_certs = data.get('user_certificates') or data.get('certificates') or []
+
+        now = datetime.utcnow()
+        certs = []
+        for item in raw_certs:
+            if not isinstance(item, dict):
+                continue
+            chain_obj = item.get('cert_chain') or item.get('chain') or {}
+            cert_b64 = item.get('cert_b64') or item.get('certificate') or (
+                chain_obj.get('end_entity') if isinstance(chain_obj, dict) else ''
+            )
+            cert_chain = []
+            if isinstance(chain_obj, dict):
+                for key in ('ca', 'intermediate', 'root', 'sub_ca', 'root_ca'):
+                    if chain_obj.get(key):
+                        cert_chain.append(chain_obj[key])
+            elif isinstance(chain_obj, list):
+                cert_chain = [c for c in chain_obj if c]
+
+            valid_from = _parse_iso_datetime(item.get('valid_from') or item.get('not_before'))
+            valid_to = _parse_iso_datetime(item.get('valid_to') or item.get('not_after'))
+            status_str = str(item.get('cert_status') or item.get('status') or 'valid').lower()
+            is_active_status = status_str in ('valid', 'active', '0', 'good', 'issued')
+            is_not_expired = (not valid_to) or (valid_to >= now)
+            certs.append({
+                'serial_number': str(item.get('serial_number') or item.get('serial') or '').strip(),
+                'subject': str(item.get('subject') or item.get('subject_dn') or item.get('common_name') or ''),
+                'issuer': str(item.get('issuer') or item.get('issuer_dn') or 'VNPT Certification Authority'),
+                'valid_from': valid_from,
+                'valid_to': valid_to,
+                'status': status_str,
+                'is_valid': bool(is_active_status and is_not_expired),
+                'cert_b64': cert_b64 or '',
+                'cert_chain_b64': cert_chain,
+                'raw': item,
+            })
+        return certs
+
+    def sign_eseal_batch(self, user_id, password, cert_serial, sign_files, otp, transaction_id=None):
+        """Thực hiện quy trình 2 bước ký lô eSeal: gọi v2/signatures/sign lấy SAD rồi gọi v2/signatures/confirm với TOTP."""
+        sign_url = f'{self.base_url}/v2/signatures/sign'
+        sign_payload = {
+            'sp_id': self.sp_id,
+            'sp_password': self.sp_password,
+            'user_id': str(user_id or '').strip(),
+            'password': password,
+            'serial_number': cert_serial,
+            'sign_type': 'hash',
+            'sign_files': sign_files,
+        }
+        if transaction_id:
+            sign_payload['transaction_id'] = transaction_id
+
+        sign_resp = self._post_json(sign_url, sign_payload)
+        sign_data = sign_resp.get('data') if isinstance(sign_resp.get('data'), dict) else sign_resp
+        sad = sign_data.get('sad') or sign_resp.get('sad') or ''
+        vnpt_tx_id = sign_data.get('transaction_id') or sign_resp.get('transaction_id') or transaction_id or ''
+        tran_code = sign_data.get('tran_code') or sign_resp.get('tran_code') or ''
+
+        confirm_url = f'{self.base_url}/v2/signatures/confirm'
+        confirm_payload = {
+            'sp_id': self.sp_id,
+            'sp_password': self.sp_password,
+            'user_id': str(user_id or '').strip(),
+            'transaction_id': vnpt_tx_id,
+            'sad': sad,
+            'otp': str(otp).strip(),
+        }
+        confirm_resp = self._post_json(confirm_url, confirm_payload)
+        confirm_data = confirm_resp.get('data') if isinstance(confirm_resp.get('data'), dict) else confirm_resp
+        sig_list = (
+            confirm_data.get('signatures')
+            or confirm_resp.get('signatures')
+            or confirm_data.get('sign_files')
+            or []
+        )
+        signatures_by_doc = {}
+        for item in sig_list:
+            if not isinstance(item, dict):
+                continue
+            doc_id = str(item.get('doc_id') or '')
+            if doc_id:
+                signatures_by_doc[doc_id] = {
+                    'signature_value': item.get('signature_value') or item.get('signature') or '',
+                    'timestamp_signature': item.get('timestamp_signature') or item.get('timestamp') or '',
+                }
+        return {
+            'transaction_id': vnpt_tx_id,
+            'tran_code': tran_code,
+            'signatures': signatures_by_doc,
+            'raw': confirm_resp,
+        }
+
+    def sign_ctv_hash(self, user_id, cert_serial, doc_id, hash_hex, file_name, transaction_id, tran_desc=None):
+        """Gửi yêu cầu ký số hash cho Bên B qua v1/signatures/sign để đẩy thông báo xác nhận lên App SmartCA."""
+        url = f'{self.base_url}/v1/signatures/sign'
+        payload = {
+            'sp_id': self.sp_id,
+            'sp_password': self.sp_password,
+            'user_id': str(user_id or '').strip(),
+            'serial_number': cert_serial,
+            'transaction_id': transaction_id,
+            'sign_type': 'hash',
+            'tran_desc': tran_desc or f'Ký hợp đồng CTV {file_name}',
+            'sign_files': [
+                {
+                    'doc_id': doc_id,
+                    'data_to_be_signed': hash_hex,
+                    'file_name': file_name,
+                }
+            ],
+        }
+        resp = self._post_json(url, payload)
+        data = resp.get('data') if isinstance(resp.get('data'), dict) else resp
+        return {
+            'transaction_id': data.get('transaction_id') or resp.get('transaction_id') or transaction_id,
+            'tran_code': data.get('tran_code') or resp.get('tran_code') or '',
+            'status': data.get('status') or resp.get('status') or 'sig_wait_for_user_confirm',
+            'raw': resp,
+        }
+
+    def get_sign_status(self, transaction_id):
+        """Truy vấn trạng thái thực tế của giao dịch ký số Bên B qua v1/signatures/sign/{transaction_id}/status."""
+        url = f'{self.base_url}/v1/signatures/sign/{transaction_id}/status'
+        payload = {
+            'sp_id': self.sp_id,
+            'sp_password': self.sp_password,
+            'transaction_id': transaction_id,
+        }
+        resp = self._post_json(url, payload)
+        data = resp.get('data') if isinstance(resp.get('data'), dict) else resp
+        raw_status = str(data.get('tran_status') or data.get('status') or resp.get('status') or '').lower()
+
+        sig_list = data.get('signatures') or resp.get('signatures') or []
+        signatures_by_doc = {}
+        for item in sig_list:
+            if not isinstance(item, dict):
+                continue
+            doc_id = str(item.get('doc_id') or '')
+            if doc_id:
+                signatures_by_doc[doc_id] = {
+                    'signature_value': item.get('signature_value') or item.get('signature') or '',
+                    'timestamp_signature': item.get('timestamp_signature') or item.get('timestamp') or '',
+                }
+
+        if raw_status in ('success', 'signed', 'completed', '1', 'done') or signatures_by_doc:
+            norm_status = 'signed'
+        elif raw_status in ('rejected', 'user_rejected', 'cancel', '4002'):
+            norm_status = 'rejected'
+        elif raw_status in ('expired', 'timeout', '4003'):
+            norm_status = 'expired'
+        elif raw_status in ('waiting', 'sig_wait_for_user_confirm', 'pending', 'processing', '0'):
+            norm_status = 'waiting'
+        else:
+            norm_status = 'failed'
+
+        err_code = str(data.get('error_code') or data.get('code') or '')
+        err_msg = translate_vnpt_error(err_code, data.get('message') or '') if err_code else ''
+        return {
+            'status': norm_status,
+            'signatures': signatures_by_doc,
+            'error_code': err_code,
+            'error_message': err_msg,
+            'raw': resp,
+        }
+
+    def request_totp_link(self, user_id, password):
+        """Gửi yêu cầu liên kết đồng bộ TOTP bước 1 tới esca/v2/third_party/request_link."""
+        url = f'{self.esca_base_url}/esca/v2/third_party/request_link'
+        payload = {
+            'sp_id': self.sp_id,
+            'sp_password': self.sp_password,
+            'user_id': str(user_id or '').strip(),
+            'password': password,
+        }
+        return self._post_json(url, payload)
+
+    def sync_totp_linked(self, user_id, otp):
+        """Xác nhận OTP bước 2 qua esca/v2/third_party/sync_data_linked và giải mã bí mật TOTP."""
+        url = f'{self.esca_base_url}/esca/v2/third_party/sync_data_linked'
+        payload = {
+            'sp_id': self.sp_id,
+            'sp_password': self.sp_password,
+            'user_id': str(user_id or '').strip(),
+            'otp': str(otp or '').strip(),
+        }
+        resp = self._post_json(url, payload)
+        data = resp.get('data') if isinstance(resp.get('data'), dict) else resp
+        encrypted_totp = (
+            data.get('totp_secret_encrypted')
+            or data.get('secret_key')
+            or data.get('totp_secret')
+            or resp.get('totp_secret')
+            or ''
+        )
+        if not encrypted_totp:
+            raise SmartCAPermanentError(
+                'Phản hồi đồng bộ TOTP từ VNPT không chứa dữ liệu khóa bí mật.',
+                code='TOTP_EMPTY',
+                raw_response=resp,
+            )
+        return decrypt_esca_totp_aes_cbc(encrypted_totp, self.sp_password)

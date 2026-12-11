@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="th_collaborator_sign_transaction_tree_view" model="ir.ui.view">
+        <field name="name">th.collaborator.sign.transaction.tree</field>
+        <field name="model">th.collaborator.sign.transaction</field>
+        <field name="arch" type="xml">
+            <tree string="Lịch sử giao dịch ký số" create="false" edit="false">
+                <field name="th_requested_at"/>
+                <field name="th_doc_id"/>
+                <field name="th_contract_id"/>
+                <field name="th_collaborator_id"/>
+                <field name="th_sign_side" widget="badge"
+                       decoration-info="th_sign_side == 'company'"
+                       decoration-primary="th_sign_side == 'ctv'"/>
+                <field name="th_environment" optional="show"/>
+                <field name="th_batch_uid" optional="show"/>
+                <field name="th_cert_serial" optional="hide"/>
+                <field name="th_confirm_method" optional="show"/>
+                <field name="th_retry_count" optional="hide"/>
+                <field name="th_duration_ms" optional="show"/>
+                <field name="state" widget="badge"
+                       decoration-info="state in ('queued', 'processing', 'waiting_confirm')"
+                       decoration-warning="state in ('retry_waiting', 'expired')"
+                       decoration-success="state == 'signed'"
+                       decoration-danger="state in ('failed', 'rejected')"
+                       decoration-muted="state == 'cancelled'"/>
+                <field name="th_error_code" optional="show"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="th_collaborator_sign_transaction_form_view" model="ir.ui.view">
+        <field name="name">th.collaborator.sign.transaction.form</field>
+        <field name="model">th.collaborator.sign.transaction</field>
+        <field name="arch" type="xml">
+            <form string="Chi tiết giao dịch ký số" create="false" edit="false">
+                <header>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group string="Thông tin định danh">
+                            <field name="th_contract_id"/>
+                            <field name="th_collaborator_id"/>
+                            <field name="th_config_id"/>
+                            <field name="th_sign_side"/>
+                            <field name="th_environment"/>
+                            <field name="th_doc_id"/>
+                            <field name="th_transaction_id"/>
+                            <field name="th_vnpt_tran_code"/>
+                            <field name="th_batch_uid"/>
+                        </group>
+                        <group string="Chứng thư &amp; Tiến trình">
+                            <field name="th_signer_uid"/>
+                            <field name="th_cert_serial"/>
+                            <field name="th_cert_subject"/>
+                            <field name="th_confirm_method"/>
+                            <field name="th_retry_count"/>
+                            <field name="th_next_retry_at"/>
+                            <field name="th_requested_at"/>
+                            <field name="th_expired_at"/>
+                            <field name="th_completed_at"/>
+                            <field name="th_duration_ms"/>
+                            <field name="th_result_document_id"/>
+                        </group>
+                    </group>
+                    <group string="Lỗi xử lý" attrs="{'invisible': [('th_error_message', '=', False), ('th_error_code', '=', False)]}">
+                        <field name="th_error_code"/>
+                        <field name="th_error_message"/>
+                    </group>
+                    <notebook groups="th_collaborator.th_role_collaborator_admin">
+                        <page string="Nhật ký kỹ thuật (Admin)" name="tech_payloads">
+                            <group>
+                                <field name="th_hash_value"/>
+                                <field name="th_request_payload"/>
+                                <field name="th_response_payload"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="th_collaborator_sign_transaction_search_view" model="ir.ui.view">
+        <field name="name">th.collaborator.sign.transaction.search</field>
+        <field name="model">th.collaborator.sign.transaction</field>
+        <field name="arch" type="xml">
+            <search string="Tìm kiếm giao dịch ký số">
+                <field name="th_doc_id"/>
+                <field name="th_transaction_id"/>
+                <field name="th_batch_uid"/>
+                <field name="th_contract_id"/>
+                <field name="th_collaborator_id"/>
+                <field name="th_error_code"/>
+                <filter name="filter_company" string="Bên A (Công ty)" domain="[('th_sign_side', '=', 'company')]"/>
+                <filter name="filter_ctv" string="Bên B (CTV)" domain="[('th_sign_side', '=', 'ctv')]"/>
+                <separator/>
+                <filter name="filter_sandbox" string="Sandbox" domain="[('th_environment', '=', 'sandbox')]"/>
+                <filter name="filter_production" string="Production" domain="[('th_environment', '=', 'production')]"/>
+                <separator/>
+                <filter name="filter_signed" string="Đã ký thành công" domain="[('state', '=', 'signed')]"/>
+                <filter name="filter_waiting" string="Đang chờ / Đang xử lý" domain="[('state', 'in', ('queued', 'processing', 'retry_waiting', 'waiting_confirm'))]"/>
+                <filter name="filter_failed" string="Lỗi / Hết hạn / Từ chối" domain="[('state', 'in', ('failed', 'expired', 'rejected'))]"/>
+                <group expand="0" string="Gom nhóm">
+                    <filter name="group_side" string="Chiều ký" context="{'group_by': 'th_sign_side'}"/>
+                    <filter name="group_state" string="Trạng thái" context="{'group_by': 'state'}"/>
+                    <filter name="group_batch" string="Mã gom lô" context="{'group_by': 'th_batch_uid'}"/>
+                    <filter name="group_env" string="Môi trường" context="{'group_by': 'th_environment'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="th_collaborator_sign_transaction_action" model="ir.actions.act_window">
+        <field name="name">Lịch sử giao dịch ký số</field>
+        <field name="res_model">th.collaborator.sign.transaction</field>
+        <field name="view_mode">tree,form</field>
+        <field name="search_view_id" ref="th_collaborator_sign_transaction_search_view"/>
+    </record>
+</odoo>

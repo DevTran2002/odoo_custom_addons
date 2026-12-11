@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <record id="th_smartca_invite_mail_template" model="mail.template">
+            <field name="name">CTV: Mời ký số hợp đồng qua VNPT SmartCA</field>
+            <field name="model_id" ref="th_collaborator.model_th_collaborator_contract"/>
+            <field name="subject">[AUM]. MỜI KÝ SỐ HỢP ĐỒNG CTV - {{ object.th_collaborator_id.name }}</field>
+            <field name="email_from">{{ object.user_id.email_formatted }}</field>
+            <field name="reply_to">{{ object.user_id.email_formatted }}</field>
+            <field name="email_to">{{ object.th_email }}</field>
+            <field name="email_cc">{{ object.th_email_cc or '' }}</field>
+            <field name="auto_delete" eval="False"/>
+            <field name="body_html" type="html">
+                <div style="margin: 0px; padding: 0px; font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.6; color: #333333;">
+                    <p>Kính gửi Anh/Chị <strong t-out="object.th_collaborator_id.name or ''">Cộng tác viên</strong>,</p>
+                    <p>Công ty đã hoàn tất ký số điện tử Bên A cho hợp đồng <strong t-out="object.name or ''"/> (Mã: <strong t-out="object.th_code or ''"/>). Hợp đồng đã ký được đính kèm trong email này để Anh/Chị kiểm tra.</p>
+                    <p style="font-weight: bold; margin-top: 16px; color: #111111;">Thực hiện ký số trực tuyến qua VNPT SmartCA:</p>
+                    <p>Anh/Chị vui lòng bấm nút bên dưới, nhập số điện thoại và số CCCD để xác thực, sau đó xác nhận ký trên ứng dụng VNPT SmartCA trên điện thoại:</p>
+                    <div style="margin: 14px 0px;">
+                        <a t-att-href="object.th_smartca_sign_url"
+                           style="background-color: #2563eb; padding: 10px 22px; color: #FFFFFF; text-decoration: none; border-radius: 4px; font-weight: bold; display: inline-block;">
+                            Mở cổng ký số VNPT SmartCA
+                        </a>
+                    </div>
+                    <p style="font-size: 13px; color: #555555;">
+                        Trường hợp Anh/Chị chưa kích hoạt ứng dụng VNPT SmartCA, có thể tải lên bản ký điện tử/scan qua
+                        <a t-att-href="object.th_upload_url" style="color: #714B67; text-decoration: underline;">cổng nộp hợp đồng dự phòng</a>.
+                    </p>
+                    <p style="margin-top: 16px;">
+                        Thời hạn hoàn thiện hợp đồng:
+                        <t t-set="deadline_date" t-value="object.th_completion_deadline or object.date_end"/>
+                        <strong t-if="deadline_date" t-out="deadline_date.strftime('%d/%m/%Y')"/>.
+                    </p>
+                    <p style="margin-top: 20px;">
+                        Trân trọng,<br/>
+                        <strong t-out="object.user_id.name or object.env.company.name"/>
+                    </p>
+                </div>
+            </field>
+        </record>
+    </data>
+</odoo>

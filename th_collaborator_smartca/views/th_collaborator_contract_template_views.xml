@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="th_collaborator_contract_template_form_smartca_inherit" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.template.form.smartca.inherit</field>
+        <field name="model">th.collaborator.contract.template</field>
+        <field name="inherit_id" ref="th_collaborator.th_collaborator_contract_template_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[hasclass('mt-3')]" position="before">
+                <group string="Tọa độ chữ ký số dự phòng (Tầng 3)" groups="th_collaborator.th_role_collaborator_manager">
+                    <group>
+                        <field name="th_sign_a_page"/>
+                        <field name="th_sign_a_rect" placeholder="58,132,238,197"/>
+                    </group>
+                    <group>
+                        <field name="th_sign_b_page"/>
+                        <field name="th_sign_b_rect" placeholder="336,132,516,197"/>
+                    </group>
+                </group>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="th_smartca_menus_config" model="ir.ui.menu">
+        <field name="name">Kết nối VNPT SmartCA</field>
+        <field name="parent_id" ref="th_collaborator.th_collaborator_config_menu"/>
+        <field name="action" ref="th_collaborator_smartca_config_action"/>
+        <field name="sequence" eval="25"/>
+        <field name="groups_id" eval="[(4, ref('th_collaborator.th_role_collaborator_admin'))]"/>
+    </record>
+
+    <record id="th_smartca_menus_transactions" model="ir.ui.menu">
+        <field name="name">Lịch sử ký số</field>
+        <field name="parent_id" ref="th_collaborator.th_collaborator_root_menu"/>
+        <field name="action" ref="th_collaborator_sign_transaction_action"/>
+        <field name="sequence" eval="22"/>
+        <field name="groups_id" eval="[(4, ref('th_collaborator.th_access_collaborator_user'))]"/>
+    </record>
+</odoo>

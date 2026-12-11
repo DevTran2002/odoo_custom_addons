@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="th_collaborator_smartca_config_tree_view" model="ir.ui.view">
+        <field name="name">th.collaborator.smartca.config.tree</field>
+        <field name="model">th.collaborator.smartca.config</field>
+        <field name="arch" type="xml">
+            <tree string="Cấu hình kết nối VNPT SmartCA" decoration-success="th_is_active == True">
+                <field name="name"/>
+                <field name="th_environment" widget="badge"
+                       decoration-info="th_environment == 'sandbox'"
+                       decoration-success="th_environment == 'production'"/>
+                <field name="th_is_active" widget="boolean_toggle" readonly="1"/>
+                <field name="th_eseal_user_id"/>
+                <field name="th_eseal_serial_number"/>
+                <field name="th_eseal_cert_valid_to"/>
+                <field name="th_batch_size"/>
+                <button name="action_activate_config" type="object" string="Kích hoạt cấu hình này"
+                        class="btn-primary" attrs="{'invisible': [('th_is_active', '=', True)]}"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="th_collaborator_smartca_config_form_view" model="ir.ui.view">
+        <field name="name">th.collaborator.smartca.config.form</field>
+        <field name="model">th.collaborator.smartca.config</field>
+        <field name="arch" type="xml">
+            <form string="Cấu hình kết nối VNPT SmartCA">
+                <header>
+                    <button name="action_activate_config" type="object"
+                            string="Kích hoạt cấu hình này" class="oe_highlight"
+                            attrs="{'invisible': [('th_is_active', '=', True)]}"/>
+                    <button name="action_test_connection_and_fetch_cert" type="object"
+                            string="Kiểm tra kết nối &amp; Lấy CTS eSeal" class="btn-secondary"/>
+                    <button name="action_open_totp_sync_wizard" type="object"
+                            string="Đồng bộ TOTP 2 bước" class="btn-secondary"/>
+                </header>
+                <sheet>
+                    <widget name="web_ribbon" title="Đang chạy" bg_color="bg-success"
+                            attrs="{'invisible': [('th_is_active', '=', False)]}"/>
+                    <field name="th_is_active" invisible="1"/>
+                    <div class="oe_title">
+                        <label for="name" class="oe_edit_only"/>
+                        <h1>
+                            <field name="name" placeholder="Ví dụ: VNPT SmartCA Production"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Môi trường &amp; Địa chỉ API">
+                            <field name="th_environment"/>
+                            <field name="th_base_url"/>
+                            <field name="th_esca_base_url"/>
+                            <field name="th_webhook_url" widget="CopyClipboardChar" readonly="1"/>
+                        </group>
+                        <group string="Xác thực đối tác &amp; Tài khoản eSeal">
+                            <field name="th_sp_id"/>
+                            <field name="th_sp_password" password="True"/>
+                            <field name="th_eseal_user_id"/>
+                            <field name="th_eseal_password" password="True"/>
+                            <field name="th_eseal_totp_secret" password="True"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Chứng thư số &amp; Con dấu" name="cert_stamp">
+                            <group>
+                                <group string="Thông tin chứng thư eSeal">
+                                    <field name="th_eseal_serial_number"/>
+                                    <field name="th_eseal_cert_subject"/>
+                                    <field name="th_eseal_cert_valid_to"/>
+                                </group>
+                                <group string="Hình ảnh con dấu &amp; TSA">
+                                    <field name="th_company_stamp_image" widget="image" class="oe_avatar"/>
+                                    <field name="th_tsa_url"/>
+                                    <field name="th_tsa_username"/>
+                                    <field name="th_tsa_password" password="True"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Chia lô, Thử lại &amp; Tự động hóa" name="batch_automation">
+                            <group>
+                                <group string="Tham số chia lô &amp; Thử lại">
+                                    <field name="th_batch_size"/>
+                                    <field name="th_http_timeout_sec"/>
+                                    <field name="th_max_retries"/>
+                                    <field name="th_retry_backoff_sec"/>
+                                    <field name="th_ctv_confirm_timeout_sec"/>
+                                </group>
+                                <group string="Tự động hóa luồng ký">
+                                    <field name="th_auto_sign_on_approve"/>
+                                    <field name="th_auto_send_mail_after_company_sign"/>
+                                    <field name="th_auto_close_after_ctv_sign"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Tọa độ dự phòng (Tầng 3)" name="fallback_coords">
+                            <group>
+                                <group string="Vị trí mặc định Bên A">
+                                    <field name="th_default_sign_a_page"/>
+                                    <field name="th_default_sign_a_rect"/>
+                                </group>
+                                <group string="Vị trí mặc định Bên B">
+                                    <field name="th_default_sign_b_page"/>
+                                    <field name="th_default_sign_b_rect"/>
+                                </group>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids"/>
+                    <field name="activity_ids"/>
+                    <field name="message_ids"/>
+                </div>
+            </form>
+        </field>
+    </record>
+
+    <record id="th_collaborator_smartca_config_action" model="ir.actions.act_window">
+        <field name="name">Kết nối VNPT SmartCA</field>
+        <field name="res_model">th.collaborator.smartca.config</field>
+        <field name="view_mode">tree,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Tạo cấu hình kết nối VNPT SmartCA
+            </p>
+            <p>
+                Quản lý hồ sơ kết nối Sandbox hoặc Production. Tại một thời điểm chỉ một cấu hình được kích hoạt chạy chính thức.
+            </p>
+        </field>
+    </record>
+</odoo>

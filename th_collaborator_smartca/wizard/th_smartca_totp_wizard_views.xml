@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="th_smartca_totp_wizard_form_view" model="ir.ui.view">
+        <field name="name">th.collaborator.smartca.totp.wizard.form</field>
+        <field name="model">th.collaborator.smartca.totp.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Đồng bộ khóa TOTP eSeal">
+                <field name="th_step" invisible="1"/>
+                <group>
+                    <field name="th_config_id"/>
+                    <field name="th_info_message" attrs="{'invisible': [('th_info_message', '=', False)]}"/>
+                    <field name="th_otp_code" placeholder="Nhập mã OTP gồm 6 chữ số..."
+                           attrs="{'invisible': [('th_step', '!=', 'verify')], 'required': [('th_step', '=', 'verify')]}"/>
+                </group>
+                <footer>
+                    <button name="action_request_totp_link" type="object"
+                            string="Gửi yêu cầu liên kết TOTP" class="btn-primary"
+                            attrs="{'invisible': [('th_step', '!=', 'request')]}"/>
+                    <button name="action_confirm_totp_sync" type="object"
+                            string="Xác nhận đồng bộ TOTP" class="btn-primary"
+                            attrs="{'invisible': [('th_step', '!=', 'verify')]}"/>
+                    <button string="Đóng" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>
