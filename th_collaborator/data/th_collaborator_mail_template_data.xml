@@ -34,8 +34,9 @@
                     </ol>
                     <p style="margin-top: 16px;">
                         Anh/Chị vui lòng hoàn thiện và gửi lại hồ sơ
-                        <t t-if="object.date_end">
-                            trước ngày <strong t-out="object.date_end.strftime('%d/%m/%Y')"></strong>
+                        <t t-set="deadline_date" t-value="object.th_completion_deadline or object.date_end"/>
+                        <t t-if="deadline_date">
+                            trước ngày <strong t-out="deadline_date.strftime('%d/%m/%Y')"></strong>
                         </t>
                         để Công ty tổng hợp và hoàn tất thủ tục hợp đồng.
                     </p>
@@ -84,9 +85,10 @@
                     <p>Công ty xin gửi thông báo nhắc nhở về việc ký và gửi lại bản hợp đồng 
                         <strong t-out="object.name or ''"/> (Mã: <t t-out="object.th_code or ''"/>).
                     </p>
-                    <t t-if="object.date_end">
+                    <t t-set="deadline_date" t-value="object.th_completion_deadline or object.date_end"/>
+                    <t t-if="deadline_date">
                         <p style="color: #b02a37; font-weight: bold;">
-                            Hạn chót hoàn thiện hợp đồng: <span t-out="object.date_end.strftime('%d/%m/%Y')"/>.
+                            Hạn chót hoàn thiện hợp đồng: <span t-out="deadline_date.strftime('%d/%m/%Y')"/>.
                         </p>
                     </t>
                     <p>Anh/Chị vui lòng kiểm tra, ký xác nhận điện tử và gửi lại file PDF đã ký qua đường link cổng thông tin bên dưới:</p>

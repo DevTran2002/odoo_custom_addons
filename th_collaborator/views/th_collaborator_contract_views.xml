@@ -265,6 +265,8 @@
                                    attrs="{'readonly': [('th_is_info_readonly', '=', True)]}"/>
                             <field name="date_end" required="1"
                                    attrs="{'readonly': [('th_is_info_readonly', '=', True)]}"/>
+                            <field name="th_completion_deadline"
+                                   attrs="{'readonly': [('th_is_readonly', '=', True)], 'required': [('state', '=', 'approved')]}"/>
                             <field name="th_expiration_status"/>
                             <field name="th_is_signed" readonly="1"/>
                             <field name="th_mail_sent_date" readonly="1"/>

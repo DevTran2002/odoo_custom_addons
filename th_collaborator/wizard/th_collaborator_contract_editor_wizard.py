@@ -45,7 +45,7 @@ class ThCollaboratorContractEditorWizard(models.TransientModel):
             if draft.exists():
                 res['th_draft_id'] = draft.id
                 res['th_contract_template_id'] = draft.th_contract_template_id.id if draft.th_contract_template_id else False
-                res['th_contract_html'] = draft.th_contract_html or (draft.th_contract_template_id.body_html if draft.th_contract_template_id else '')
+                res['th_contract_html'] = draft.th_contract_html or ''
                 res['th_is_locked'] = draft.state in ['approved', 'cancel']
                 return res
 
@@ -55,7 +55,7 @@ class ThCollaboratorContractEditorWizard(models.TransientModel):
             if contract.exists():
                 res['th_contract_id'] = contract.id
                 res['th_contract_template_id'] = contract.th_contract_template_id.id if contract.th_contract_template_id else False
-                res['th_contract_html'] = contract.th_contract_html or (contract.th_contract_template_id.body_html if contract.th_contract_template_id else '')
+                res['th_contract_html'] = contract.th_contract_html or ''
                 res['th_is_locked'] = getattr(contract, 'th_is_locked', False)
         return res
 
@@ -66,11 +66,8 @@ class ThCollaboratorContractEditorWizard(models.TransientModel):
             raise UserError(_('Nội dung hợp đồng đang bị khóa. Vui lòng bấm "Mở khóa sửa đổi" trước khi áp dụng mẫu mới.'))
         if not self.th_contract_template_id:
             raise UserError(_('Vui lòng chọn Mẫu hợp đồng trước khi thực hiện trộn dữ liệu.'))
-        if self.th_contract_template_id.th_template_mode == 'docx':
-            if not (self.th_contract_template_id.th_docx_mapped_file or self.th_contract_template_id.th_docx_file):
-                raise UserError(_('Mẫu hợp đồng "%s" chưa có tệp Word (.docx).') % self.th_contract_template_id.name)
-        elif not self.th_contract_template_id.body_html:
-            raise UserError(_('Mẫu hợp đồng "%s" chưa có nội dung văn bản mẫu.') % self.th_contract_template_id.name)
+        if not (self.th_contract_template_id.th_docx_mapped_file or self.th_contract_template_id.th_docx_file):
+            raise UserError(_('Mẫu hợp đồng "%s" chưa có tệp Word (.docx).') % self.th_contract_template_id.name)
 
         if self.th_draft_id:
             self.th_draft_id.th_contract_template_id = self.th_contract_template_id

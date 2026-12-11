@@ -57,6 +57,8 @@ class ThCollaboratorContract(models.Model):
         string='Ngày bắt đầu', required=True, default=fields.Date.context_today, tracking=True)
     date_end = fields.Date(
         string='Ngày kết thúc', required=True, tracking=True)
+    th_completion_deadline = fields.Date(
+        string='Hạn hoàn thiện hợp đồng', copy=False, tracking=True)
     th_is_expired = fields.Boolean(
         string='Đã hết hạn', compute='_compute_expiration_status', store=True, index=True, tracking=True)
     th_expiration_status = fields.Selection([
@@ -1034,6 +1036,8 @@ class ThCollaboratorContract(models.Model):
     def th_action_send_contract_mail(self):
         """Phát hành email mời ký hợp đồng đến địa chỉ email của CTV."""
         self.ensure_one()
+        if not self.th_completion_deadline:
+            raise UserError(_('Vui lòng nhập "Hạn hoàn thiện hợp đồng" trước khi gửi email cho CTV.'))
         error_msg = False
         if self.state not in ('approved', 'sent', 'mail_error'):
             error_msg = _('Hợp đồng chưa được Bộ phận Pháp chế phê duyệt (Cần ở trạng thái "Đã duyệt" trước khi gửi email).')
@@ -1182,7 +1186,9 @@ class ThCollaboratorContract(models.Model):
         for rec in processable_records:
             company_attachments = rec._get_company_mail_attachments()
             error_msg = False
-            if not rec.th_email:
+            if not rec.th_completion_deadline:
+                error_msg = _('Hợp đồng chưa có Hạn hoàn thiện hợp đồng.')
+            elif not rec.th_email:
                 error_msg = _('CTV chưa có địa chỉ email.')
             elif not company_attachments:
                 error_msg = _('Hợp đồng chưa có tài liệu có trạng thái bản công ty ký số hoặc bản công ty chưa ký số.')

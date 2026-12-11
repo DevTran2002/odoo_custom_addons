@@ -4,7 +4,7 @@
         <div class="th_docx_mapper_root">
             <t t-if="!structure">
                 <div class="alert alert-secondary mb-0">
-                    Chưa có dữ liệu xem trước tệp Word. Vui lòng tải tệp <b>.docx</b> lên ở phía trên rồi lưu hoặc bấm <b>Nạp lại tệp Word</b>.
+                    Tải lên tệp Word (.docx) và lưu để gắn trường dữ liệu.
                 </div>
             </t>
             <t t-else="">
@@ -139,18 +139,15 @@
                     <div class="th_docx_palette_col" t-if="!props.readonly">
                         <div class="th_docx_palette_sticky">
                             <div class="th_docx_palette_title">
-                                Kéo hộp trường thả vào văn bản
+                                Trường dữ liệu
                             </div>
                             <div class="th_docx_cursor_hint" t-if="state.activeCursor">
-                                <div>Đang chọn vị trí sau: <b><t t-esc="state.activeCursor.preview"/></b>. Bấm vào trường bên dưới để chèn ngay.</div>
+                                <div>Vị trí: <b><t t-esc="state.activeCursor.preview"/></b></div>
                                 <button type="button" class="btn btn-sm btn-outline-primary mt-2 w-100"
                                         t-if="props.record.resId"
                                         t-on-click="startEditSelectedPara">
-                                    Sửa chữ / Xóa khoảng trắng dòng này
+                                    Sửa chữ dòng này
                                 </button>
-                            </div>
-                            <div class="th_docx_cursor_hint text-muted" t-else="">
-                                Kéo thả trực tiếp vào dòng cần điền, hoặc bấm chuột vào chỗ trống trên văn bản rồi bấm chọn trường.
                             </div>
 
                             <t t-foreach="fieldGroups" t-as="grp" t-key="grp.group">

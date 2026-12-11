@@ -35,8 +35,6 @@ class ThCollaboratorContractDraft(models.Model):
     th_contract_template_id = fields.Many2one(
         'th.collaborator.contract.template', string='Mẫu hợp đồng áp dụng',
         required=True, domain="[('state', '=', 'approved')]", tracking=True)
-    th_template_mode = fields.Selection(
-        related='th_contract_template_id.th_template_mode', readonly=True)
     th_docx_rendered_file = fields.Binary(
         string='Tệp Word đã trộn (.docx)', attachment=True, copy=False)
     th_docx_rendered_filename = fields.Char(
@@ -259,59 +257,28 @@ class ThCollaboratorContractDraft(models.Model):
         }
 
     def action_render_from_template(self):
-        """Trộn dữ liệu từ hồ sơ CTV vào mẫu Word (.docx) hoặc mẫu văn bản HTML."""
+        """Trộn dữ liệu từ hồ sơ CTV vào mẫu Word (.docx)."""
         self.ensure_one()
         template = self.th_contract_template_id
         if not template:
             raise UserError(_('Vui lòng chọn mẫu hợp đồng trước khi thực hiện trộn dữ liệu.'))
 
         merge_ctx = self._get_merge_context()
-        if template.th_template_mode == 'docx':
-            raw_b64 = template.th_docx_mapped_file or template.th_docx_file
-            if not raw_b64:
-                raise UserError(_('Mẫu hợp đồng "%s" chưa có tệp Word (.docx) để trộn dữ liệu.') % template.name)
+        raw_b64 = template.th_docx_mapped_file or template.th_docx_file
+        if not raw_b64:
+            raise UserError(_('Mẫu hợp đồng "%s" chưa có tệp Word (.docx) để trộn dữ liệu.') % template.name)
 
-            rendered_bytes = th_docx_helper.render_docx_template(base64.b64decode(raw_b64), merge_ctx)
-            preview_html = th_docx_helper.extract_docx_preview_html(rendered_bytes)
-            collab = self.th_collaborator_id
-            clean_name = re.sub(r'[^\w\s-]', '', collab.name or '').strip().replace(' ', '_')
-            docx_filename = f"{collab.th_phone or 'CTV'}_{clean_name}_{self.th_code}.docx"
+        rendered_bytes = th_docx_helper.render_docx_template(base64.b64decode(raw_b64), merge_ctx)
+        preview_html = th_docx_helper.extract_docx_preview_html(rendered_bytes)
+        collab = self.th_collaborator_id
+        clean_name = re.sub(r'[^\w\s-]', '', collab.name or '').strip().replace(' ', '_')
+        docx_filename = f"{collab.th_phone or 'CTV'}_{clean_name}_{self.th_code}.docx"
 
-            self.with_context(th_rendered_from_template=True).write({
-                'th_docx_rendered_file': base64.b64encode(rendered_bytes),
-                'th_docx_rendered_filename': docx_filename,
-                'th_contract_html': preview_html,
-            })
-            return
-
-        body_html = template.body_html or ''
-        signature_company_html = (
-            '<div style="text-align: center; font-weight: bold; margin-top: 15px; page-break-inside: avoid;">'
-            '<p>ĐẠI DIỆN BÊN A</p>'
-            '<p style="font-style: italic; font-weight: normal; font-size: 11pt;">(Ký, ghi rõ họ tên và đóng dấu)</p>'
-            '<div style="height: 80px; line-height: 80px; text-align: center;" data-sign-anchor="company">'
-            '<span style="font-size: 4pt; color: #ffffff; white-space: nowrap;">[[TH_SIGN_A]]</span>'
-            '</div></div>'
-        )
-        signature_collaborator_html = (
-            '<div style="text-align: center; font-weight: bold; margin-top: 15px; page-break-inside: avoid;">'
-            '<p>ĐẠI DIỆN BÊN B</p>'
-            '<p style="font-style: italic; font-weight: normal; font-size: 11pt;">(Ký và ghi rõ họ tên)</p>'
-            '<div style="height: 80px; line-height: 80px; text-align: center;" data-sign-anchor="collaborator">'
-            '<span style="font-size: 4pt; color: #ffffff; white-space: nowrap;">[[TH_SIGN_B]]</span>'
-            '</div></div>'
-        )
-
-        replacements = {f'{{{{ {k} }}}}': v for k, v in merge_ctx.items()}
-        replacements['{{ signature_company }}'] = signature_company_html
-        replacements['{{ signature_collaborator }}'] = signature_collaborator_html
-
-        rendered = body_html
-        for placeholder, value in replacements.items():
-            pattern = re.compile(r'\{\{\s*' + re.escape(placeholder[2:-2].strip()) + r'\s*\}\}')
-            rendered = pattern.sub(lambda _m, v=str(value): v, rendered)
-
-        self.with_context(th_rendered_from_template=True).write({'th_contract_html': rendered})
+        self.with_context(th_rendered_from_template=True).write({
+            'th_docx_rendered_file': base64.b64encode(rendered_bytes),
+            'th_docx_rendered_filename': docx_filename,
+            'th_contract_html': preview_html,
+        })
 
     def _get_approval_activity_type(self):
         """Lấy bản ghi kiểu hoạt động Approval Request cho quy trình phê duyệt."""
@@ -547,18 +514,14 @@ class ThCollaboratorContractDraft(models.Model):
         self.ensure_one()
         collab = self.th_collaborator_id
 
-        # 1. Render PDF từ file Word (.docx) qua LibreOffice hoặc từ HTML qua QWeb
-        if self.th_template_mode == 'docx':
-            if not self.th_docx_rendered_file:
-                self.action_render_from_template()
-            active_docx_b64 = self.th_docx_rendered_file
-            if not active_docx_b64:
-                raise UserError(_('Phiếu soạn "%s" chưa có tệp Word để kết xuất PDF.') % (self.name or self.th_code))
-            custom_lo = self.env['ir.config_parameter'].sudo().get_param('th_collaborator.libreoffice_path')
-            pdf_content = th_docx_helper.convert_docx_to_pdf(base64.b64decode(active_docx_b64), custom_lo)
-        else:
-            report_ref = 'th_collaborator.action_report_th_collaborator_contract_draft'
-            pdf_content, _report_type = self.env['ir.actions.report']._render_qweb_pdf(report_ref, res_ids=self.ids)
+        # 1. Render PDF từ file Word (.docx) qua LibreOffice
+        if not self.th_docx_rendered_file:
+            self.action_render_from_template()
+        active_docx_b64 = self.th_docx_rendered_file
+        if not active_docx_b64:
+            raise UserError(_('Phiếu soạn "%s" chưa có tệp Word để kết xuất PDF.') % (self.name or self.th_code))
+        custom_lo = self.env['ir.config_parameter'].sudo().get_param('th_collaborator.libreoffice_path')
+        pdf_content = th_docx_helper.convert_docx_to_pdf(base64.b64decode(active_docx_b64), custom_lo)
         pdf_base64 = base64.b64encode(pdf_content)
 
         clean_collab_name = re.sub(r'[^\w\s-]', '', collab.name or '').strip().replace(' ', '_')
@@ -684,31 +647,26 @@ class ThCollaboratorContractDraft(models.Model):
     def action_preview_contract_pdf(self):
         """Mở cửa sổ xem trước hợp đồng trực quan dạng modal A4 hoặc PDF xuất từ Word."""
         self.ensure_one()
-        if self.th_template_mode == 'docx':
-            if not self.th_docx_rendered_file:
-                self.action_render_from_template()
-            active_docx_b64 = self.th_docx_rendered_file
-            custom_lo = self.env['ir.config_parameter'].sudo().get_param('th_collaborator.libreoffice_path')
-            if active_docx_b64 and th_docx_helper.find_libreoffice_binary(custom_lo):
-                pdf_bytes = th_docx_helper.convert_docx_to_pdf(base64.b64decode(active_docx_b64), custom_lo)
-                att = self.env['ir.attachment'].create({
-                    'name': f'Xem_truoc_{self.th_code or self.id}.pdf',
-                    'type': 'binary',
-                    'datas': base64.b64encode(pdf_bytes),
-                    'mimetype': 'application/pdf',
-                    'res_model': self._name,
-                    'res_id': self.id,
-                })
-                return {
-                    'type': 'ir.actions.act_url',
-                    'url': f'/web/content/{att.id}?download=false',
-                    'target': 'new',
-                }
-            html_content = th_docx_helper.extract_docx_preview_html(base64.b64decode(active_docx_b64)) if active_docx_b64 else ''
-        else:
-            if not self.th_contract_html:
-                self.action_render_from_template()
-            html_content = self.th_contract_html
+        if not self.th_docx_rendered_file:
+            self.action_render_from_template()
+        active_docx_b64 = self.th_docx_rendered_file
+        custom_lo = self.env['ir.config_parameter'].sudo().get_param('th_collaborator.libreoffice_path')
+        if active_docx_b64 and th_docx_helper.find_libreoffice_binary(custom_lo):
+            pdf_bytes = th_docx_helper.convert_docx_to_pdf(base64.b64decode(active_docx_b64), custom_lo)
+            att = self.env['ir.attachment'].create({
+                'name': f'Xem_truoc_{self.th_code or self.id}.pdf',
+                'type': 'binary',
+                'datas': base64.b64encode(pdf_bytes),
+                'mimetype': 'application/pdf',
+                'res_model': self._name,
+                'res_id': self.id,
+            })
+            return {
+                'type': 'ir.actions.act_url',
+                'url': f'/web/content/{att.id}?download=false',
+                'target': 'new',
+            }
+        html_content = th_docx_helper.extract_docx_preview_html(base64.b64decode(active_docx_b64)) if active_docx_b64 else ''
 
         if not html_content:
             raise UserError(_('Phiếu soạn "%s" chưa có nội dung văn bản để xem trước.') % (self.name or self.th_code))

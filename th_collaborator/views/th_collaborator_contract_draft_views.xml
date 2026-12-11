@@ -123,22 +123,25 @@
                             attrs="{'invisible': [('state', 'not in', ('draft', 'refused'))]}"/>
 
                     <!-- Phê duyệt tuần tự (chuẩn th_custom_approvals) -->
-                    <button name="action_approve" type="object" string="Duyệt" class="btn-success" icon="fa-check"
+                    <button name="action_approve" type="object" string="Duyệt" class="oe_highlight" icon="fa-check"
                             attrs="{'invisible': ['|', ('th_user_status', '!=', 'pending'), ('state', '!=', 'pending')]}"/>
-                    <button name="action_open_reject_wizard" type="object" string="Từ chối" class="btn-danger" icon="fa-times"
+                    <button name="action_open_reject_wizard" type="object" string="Từ chối" class="btn-secondary" icon="fa-times"
                             attrs="{'invisible': ['|', ('th_user_status', '!=', 'pending'), ('state', '!=', 'pending')]}"/>
 
                     <!-- Sửa lại khi bị từ chối -->
                     <button name="action_reset_to_draft" type="object" string="Sửa lại phiếu soạn" class="oe_highlight" icon="fa-pencil"
                             attrs="{'invisible': [('state', '!=', 'refused')]}"/>
 
-                    <!-- Xem hợp đồng chính thức sau khi hoàn tất -->
-                    <button name="action_view_official_contract" type="object" string="Xem HĐ chính thức" class="btn-primary" icon="fa-file-text-o"
-                            attrs="{'invisible': [('th_contract_id', '=', False)]}"/>
-
                     <field name="state" widget="statusbar" statusbar_visible="draft,pending,approved"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button class="oe_stat_button" type="object"
+                                name="action_view_official_contract"
+                                string="HĐ chính thức"
+                                icon="fa-file-text-o"
+                                attrs="{'invisible': [('th_contract_id', '=', False)]}"/>
+                    </div>
                     <div class="alert alert-danger mb-3" role="alert" attrs="{'invisible': [('state', '!=', 'refused')]}">
                         <strong>Phiếu soạn thảo đã bị từ chối phê duyệt!</strong>
                         <div class="mt-1">
@@ -153,7 +156,6 @@
                     <field name="th_collaborator_id" invisible="1"/>
                     <field name="th_department_id" invisible="1"/>
                     <field name="th_contract_template_id" invisible="1"/>
-                    <field name="th_template_mode" invisible="1"/>
                     <field name="th_docx_rendered_file" invisible="1"/>
                     <field name="th_contract_type_ids" invisible="1"/>
                     <field name="date_start" invisible="1"/>
@@ -173,9 +175,8 @@
                     </div>
 
                     <div class="o_contract_editor_full_wrapper mt-3" style="min-height: 650px;">
-                        <field name="th_contract_html" widget="html" nolabel="1"
-                               options="{'collaborative': false, 'style-inline': true}"
-                               attrs="{'readonly': ['|', ('state', 'not in', ('draft', 'refused')), ('th_template_mode', '=', 'docx')]}"/>
+                        <field name="th_contract_html" widget="html" nolabel="1" readonly="1"
+                               options="{'collaborative': false, 'style-inline': true}"/>
                     </div>
                 </sheet>
                 <div class="oe_chatter">
