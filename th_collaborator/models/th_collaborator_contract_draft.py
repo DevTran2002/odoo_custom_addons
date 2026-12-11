@@ -37,16 +37,10 @@ class ThCollaboratorContractDraft(models.Model):
         required=True, domain="[('state', '=', 'approved')]", tracking=True)
     th_template_mode = fields.Selection(
         related='th_contract_template_id.th_template_mode', readonly=True)
-    th_custom_terms = fields.Text(
-        string='Điều khoản bổ sung / Thỏa thuận riêng', tracking=True)
     th_docx_rendered_file = fields.Binary(
         string='Tệp Word đã trộn (.docx)', attachment=True, copy=False)
     th_docx_rendered_filename = fields.Char(
         string='Tên tệp Word đã trộn', copy=False)
-    th_docx_override_file = fields.Binary(
-        string='Tệp Word sửa riêng (nếu có)', attachment=True, copy=False)
-    th_docx_override_filename = fields.Char(
-        string='Tên tệp Word sửa riêng', copy=False)
     th_contract_type_ids = fields.Many2many(
         'th.collaborator.contract.type', 'th_collaborator_contract_draft_type_rel',
         'th_draft_id', 'th_contract_type_id', string='Loại hợp đồng')
@@ -262,7 +256,6 @@ class ThCollaboratorContractDraft(models.Model):
             'current_day': f"{today.day:02d}",
             'current_month': f"{today.month:02d}",
             'current_year': f"{today.year}",
-            'th_custom_terms': self.th_custom_terms or '',
         }
 
     def action_render_from_template(self):
@@ -419,7 +412,7 @@ class ThCollaboratorContractDraft(models.Model):
     def action_submit_for_approval(self):
         """Gửi phiếu soạn hợp đồng sang quy trình phê duyệt nội bộ theo cấp (Lựa chọn A)."""
         self.ensure_one()
-        if not self.th_contract_html and not self.th_docx_rendered_file and not self.th_docx_override_file:
+        if not self.th_contract_html and not self.th_docx_rendered_file:
             self.action_render_from_template()
 
         if not self.th_approver_ids:
@@ -555,10 +548,10 @@ class ThCollaboratorContractDraft(models.Model):
         collab = self.th_collaborator_id
 
         # 1. Render PDF từ file Word (.docx) qua LibreOffice hoặc từ HTML qua QWeb
-        if self.th_docx_override_file or self.th_template_mode == 'docx':
-            if not self.th_docx_override_file and not self.th_docx_rendered_file:
+        if self.th_template_mode == 'docx':
+            if not self.th_docx_rendered_file:
                 self.action_render_from_template()
-            active_docx_b64 = self.th_docx_override_file or self.th_docx_rendered_file
+            active_docx_b64 = self.th_docx_rendered_file
             if not active_docx_b64:
                 raise UserError(_('Phiếu soạn "%s" chưa có tệp Word để kết xuất PDF.') % (self.name or self.th_code))
             custom_lo = self.env['ir.config_parameter'].sudo().get_param('th_collaborator.libreoffice_path')
@@ -691,10 +684,10 @@ class ThCollaboratorContractDraft(models.Model):
     def action_preview_contract_pdf(self):
         """Mở cửa sổ xem trước hợp đồng trực quan dạng modal A4 hoặc PDF xuất từ Word."""
         self.ensure_one()
-        if self.th_docx_override_file or self.th_template_mode == 'docx':
-            if not self.th_docx_override_file and not self.th_docx_rendered_file:
+        if self.th_template_mode == 'docx':
+            if not self.th_docx_rendered_file:
                 self.action_render_from_template()
-            active_docx_b64 = self.th_docx_override_file or self.th_docx_rendered_file
+            active_docx_b64 = self.th_docx_rendered_file
             custom_lo = self.env['ir.config_parameter'].sudo().get_param('th_collaborator.libreoffice_path')
             if active_docx_b64 and th_docx_helper.find_libreoffice_binary(custom_lo):
                 pdf_bytes = th_docx_helper.convert_docx_to_pdf(base64.b64decode(active_docx_b64), custom_lo)

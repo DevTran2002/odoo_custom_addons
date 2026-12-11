@@ -46,7 +46,6 @@ PLACEHOLDER_LABELS = [
     ('current_day', 'Ngày hiện tại (dd)'),
     ('current_month', 'Tháng hiện tại (mm)'),
     ('current_year', 'Năm hiện tại (yyyy)'),
-    ('th_custom_terms', 'Điều khoản bổ sung / Thỏa thuận riêng'),
     ('th_space_4', 'Khoảng trắng'),
     ('signature_company', 'Chữ ký Bên A (Neo ký số eSeal)'),
     ('signature_collaborator', 'Chữ ký Bên B (Neo ký số SmartCA)'),
@@ -73,7 +72,6 @@ AUTO_GUESS_RULES = [
     (r'(chương\s*trình|dự\s*án)', 'program'),
     (r'(từ\s*ngày|ngày\s*bắt\s*đầu|hiệu\s*lực\s*từ)', 'date_start'),
     (r'(đến\s*ngày|ngày\s*kết\s*thúc)', 'date_end'),
-    (r'(điều\s*khoản\s*bổ\s*sung|thỏa\s*thuận\s*khác)', 'th_custom_terms'),
 ]
 
 SLOT_PATTERN = re.compile(
@@ -532,7 +530,7 @@ def extract_docx_preview_html(docx_bytes):
     doc = Document(io.BytesIO(docx_bytes))
     parts = [
         '<div style="font-family: \'Times New Roman\', serif; font-size: 13pt; line-height: 1.45; '
-        'color: #000; background: #fff; padding: 24px 32px; border: 1px solid #e2e8f0; border-radius: 6px;">'
+        'color: #000; background: #fff; padding: 24px 32px;">'
     ]
 
     p_by_el = {p._p: p for p in doc.paragraphs}

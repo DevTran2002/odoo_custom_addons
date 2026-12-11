@@ -293,7 +293,6 @@ class ThCollaboratorContractTemplate(models.Model):
             'current_day': f'{today.day:02d}',
             'current_month': f'{today.month:02d}',
             'current_year': f'{today.year}',
-            'th_custom_terms': 'Các thỏa thuận bổ sung (nếu có) sẽ hiển thị tại đây.',
         }
 
     def action_preview_docx_template(self):

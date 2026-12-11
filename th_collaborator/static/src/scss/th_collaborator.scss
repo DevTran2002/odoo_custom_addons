@@ -158,6 +158,12 @@
         line-height: 1.45;
         box-sizing: border-box;
 
+        > div {
+            border: none !important;
+            border-radius: 0 !important;
+            padding: 0 !important;
+        }
+
         table {
             width: 100%;
             border-collapse: collapse;
