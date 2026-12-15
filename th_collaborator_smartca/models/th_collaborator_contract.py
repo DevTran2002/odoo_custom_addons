@@ -28,7 +28,6 @@ class ThCollaboratorContract(models.Model):
         ('error', 'Lỗi kỹ thuật'),
     ], string='Trạng thái ký số Bên B', default='none', readonly=True, copy=False, tracking=True, index=True)
 
-    th_last_sign_error = fields.Text(string='Lỗi ký số gần nhất', readonly=True, copy=False)
     th_sign_positions_json = fields.Text(string='Tọa độ chữ ký PDF (JSON)', readonly=True, copy=False)
 
     th_sign_transaction_ids = fields.One2many(
@@ -103,7 +102,7 @@ class ThCollaboratorContract(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         """Chặn ghi trực tiếp các trường trạng thái ký số SmartCA qua RPC khi tạo mới hợp đồng."""
-        smartca_protected = {'th_company_sign_state', 'th_ctv_sign_state', 'th_last_sign_error', 'th_sign_positions_json'}
+        smartca_protected = {'th_company_sign_state', 'th_ctv_sign_state', 'th_sign_positions_json'}
         if not self.env.su:
             for vals in vals_list:
                 if smartca_protected.intersection(vals.keys()):
@@ -126,12 +125,11 @@ class ThCollaboratorContract(models.Model):
         self.sudo().write({
             'th_company_sign_state': 'none',
             'th_ctv_sign_state': 'none',
-            'th_last_sign_error': False,
         })
 
     def write(self, vals):
         """Chặn ghi trực tiếp trường SmartCA, tự động đẩy lô ký eSeal khi duyệt và hủy giao dịch khi hủy/trả Dự thảo."""
-        smartca_protected = {'th_company_sign_state', 'th_ctv_sign_state', 'th_last_sign_error', 'th_sign_positions_json'}
+        smartca_protected = {'th_company_sign_state', 'th_ctv_sign_state', 'th_sign_positions_json'}
         if not self.env.su and smartca_protected.intersection(vals.keys()):
             raise AccessError(_('Không được phép chỉnh sửa trực tiếp trạng thái hoặc dữ liệu kỹ thuật ký số SmartCA.'))
 
@@ -235,7 +233,6 @@ class ThCollaboratorContract(models.Model):
                 created_txs |= tx
                 contract.sudo().write({
                     'th_company_sign_state': 'queued',
-                    'th_last_sign_error': False,
                 })
                 total_queued += 1
 

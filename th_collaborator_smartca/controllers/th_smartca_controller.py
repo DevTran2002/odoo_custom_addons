@@ -432,7 +432,6 @@ class ThSmartCAController(http.Controller):
         })
         contract.write({
             'th_ctv_sign_state': 'waiting_confirm',
-            'th_last_sign_error': False,
         })
 
         TxModel.with_delay(

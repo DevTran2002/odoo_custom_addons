@@ -163,6 +163,12 @@ class ThCollaboratorSignTransaction(models.Model):
             'rejected': 'rejected',
             'expired': 'expired',
         }
+        state_label_map = {
+            'rejected': _('CTV từ chối trên App'),
+            'expired': _('Hết hạn 299s'),
+            'cancelled': _('Đã hủy'),
+            'failed': _('Lỗi ký số'),
+        }
         for tx in self:
             tx._th_cleanup_prepared_attachment()
             vals = {
@@ -179,12 +185,20 @@ class ThCollaboratorSignTransaction(models.Model):
                 vals['th_response_payload'] = response_payload
             tx.write(vals)
 
-            contract_vals = {'th_last_sign_error': error_message}
+            contract_vals = {}
             if tx.th_sign_side == 'company':
                 contract_vals['th_company_sign_state'] = 'error'
             else:
                 contract_vals['th_ctv_sign_state'] = contract_state_map.get(state, 'error')
-            tx.th_contract_id.sudo().write(contract_vals)
+            contract = tx.th_contract_id.sudo()
+            contract.write(contract_vals)
+            side_label = _('Bên A') if tx.th_sign_side == 'company' else _('Bên B')
+            status_label = state_label_map.get(state, state)
+            code_suffix = f' [{error_code}]' if error_code else ''
+            detail = error_message or _('Không có chi tiết bổ sung.')
+            contract.message_post(
+                body=_('Ký số %s (%s)%s: %s') % (side_label, status_label, code_suffix, detail)
+            )
             if notify and error_message:
                 tx._th_notify_sign_error(error_message)
         self._th_cancel_finished_batch_watchdogs()
@@ -489,7 +503,6 @@ class ThCollaboratorSignTransaction(models.Model):
         self._th_cleanup_prepared_attachment()
         contract.write({
             'th_company_sign_state': 'signed',
-            'th_last_sign_error': False,
         })
         contract.message_post(
             body=_('Hệ thống đã hoàn tất ký số Bên A (eSeal VNPT SmartCA) và lưu tệp "%s".') % file_name
@@ -832,7 +845,6 @@ class ThCollaboratorSignTransaction(models.Model):
             'th_ctv_sign_state': 'signed',
             'th_final_attachment_id': result_doc.th_attachment_id.id if result_doc.th_attachment_id else False,
             'th_last_upload_date': now,
-            'th_last_sign_error': False,
         })
         contract.message_post(
             body=_('CTV đã ký số VNPT SmartCA thành công (%s). Đã kiểm tra đủ 2 chữ ký hợp lệ trên tệp "%s".') % (

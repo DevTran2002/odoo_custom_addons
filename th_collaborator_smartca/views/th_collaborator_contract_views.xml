@@ -50,7 +50,6 @@
             <xpath expr="//field[@name='th_last_upload_date']" position="after">
                 <field name="th_company_sign_state" readonly="1"/>
                 <field name="th_ctv_sign_state" readonly="1"/>
-                <field name="th_last_sign_error" readonly="1" attrs="{'invisible': [('th_last_sign_error', '=', False)]}"/>
             </xpath>
             <xpath expr="//page[@name='th_upload_portal']//group" position="inside">
                 <label for="th_smartca_sign_url"/>
