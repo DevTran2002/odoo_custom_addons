@@ -35,6 +35,10 @@
         <field name="arch" type="xml">
             <form string="Chi tiết giao dịch ký số" create="false" edit="false" delete="false">
                 <header>
+                    <button name="action_manual_retry_company_sign" type="object"
+                            string="Thử ký lại Bên A" class="btn-warning"
+                            groups="th_collaborator.th_role_collaborator_legal"
+                            attrs="{'invisible': ['|', ('th_sign_side', '!=', 'company'), ('state', 'not in', ('failed', 'cancelled', 'retry_waiting'))]}"/>
                     <field name="state" widget="statusbar" statusbar_visible="queued,processing,waiting_confirm,signed,failed"/>
                 </header>
                 <sheet>

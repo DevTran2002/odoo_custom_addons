@@ -174,6 +174,7 @@ class ThCollaboratorContract(models.Model):
 
         TxModel = self.env['th.collaborator.sign.transaction'].sudo()
         TxModel._th_reclaim_stale_processing(contract_ids=self.ids, max_age_minutes=10)
+        TxModel._th_reclaim_dead_queue_transactions(contract_ids=self.ids)
 
         eligible_contracts = self.env['th.collaborator.contract']
         skipped = []

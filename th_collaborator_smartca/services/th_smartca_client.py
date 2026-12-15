@@ -332,17 +332,32 @@ class ThSmartCAClient:
             })
         return certs
 
+    @staticmethod
+    def _normalize_sign_files(sign_files):
+        """Chuẩn hóa danh sách tài liệu ký theo đúng cấu trúc sign_files của VNPT SmartCA."""
+        normalized = []
+        for item in (sign_files or []):
+            if not isinstance(item, dict):
+                continue
+            normalized.append({
+                'data_to_be_signed': item.get('data_to_be_signed') or '',
+                'doc_id': item.get('doc_id') or '',
+                'file_type': item.get('file_type') or 'pdf',
+                'sign_type': item.get('sign_type') or 'hash',
+            })
+        return normalized
+
     def sign_eseal_batch(self, user_id, password, cert_serial, sign_files, otp, transaction_id=None):
-        """Thực hiện quy trình 2 bước ký lô eSeal: gọi v2/signatures/sign lấy SAD rồi gọi v2/signatures/confirm với TOTP."""
+        """Thực hiện quy trình 2 bước ký lô eSeal: gọi v2/signatures/sign (kèm TOTP) lấy SAD rồi gọi v2/signatures/confirm."""
         sign_url = f'{self.base_url}/v2/signatures/sign'
         sign_payload = {
             'sp_id': self.sp_id,
             'sp_password': self.sp_password,
             'user_id': str(user_id or '').strip(),
             'password': password,
+            'otp': str(otp or '').strip(),
             'serial_number': cert_serial,
-            'sign_type': 'hash',
-            'sign_files': sign_files,
+            'sign_files': self._normalize_sign_files(sign_files),
         }
         if transaction_id:
             sign_payload['transaction_id'] = transaction_id
@@ -364,9 +379,9 @@ class ThSmartCAClient:
             'sp_id': self.sp_id,
             'sp_password': self.sp_password,
             'user_id': str(user_id or '').strip(),
+            'password': password,
             'transaction_id': vnpt_tx_id,
             'sad': sad,
-            'otp': str(otp).strip(),
         }
         confirm_resp = self._post_json(confirm_url, confirm_payload)
         confirm_data = confirm_resp.get('data') if isinstance(confirm_resp.get('data'), dict) else confirm_resp
@@ -391,15 +406,15 @@ class ThSmartCAClient:
             'user_id': str(user_id or '').strip(),
             'serial_number': cert_serial,
             'transaction_id': transaction_id,
-            'sign_type': 'hash',
-            'tran_desc': tran_desc or f'Ký hợp đồng CTV {file_name}',
-            'sign_files': [
+            'transaction_desc': tran_desc or f'Ký hợp đồng CTV {file_name}',
+            'sign_files': self._normalize_sign_files([
                 {
                     'doc_id': doc_id,
                     'data_to_be_signed': hash_hex,
-                    'file_name': file_name,
+                    'file_type': 'pdf',
+                    'sign_type': 'hash',
                 }
-            ],
+            ]),
         }
         resp = self._post_json(url, payload)
         data = resp.get('data') if isinstance(resp.get('data'), dict) else resp

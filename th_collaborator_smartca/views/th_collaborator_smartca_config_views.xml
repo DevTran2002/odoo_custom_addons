@@ -74,11 +74,11 @@
                                                 confirm="Tạo mã mới sẽ làm đường dẫn Webhook cũ hết hiệu lực. Bạn có chắc muốn tiếp tục?"/>
                                     </div>
                                 </group>
-                                <group string="Giới hạn xử lý &amp; Thử lại">
+                                <group string="Giới hạn xử lý &amp; Thời hạn">
                                     <field name="th_batch_size"/>
                                     <field name="th_http_timeout_sec"/>
-                                    <field name="th_max_retries"/>
-                                    <field name="th_retry_backoff_sec"/>
+                                    <field name="th_max_retries" invisible="1"/>
+                                    <field name="th_retry_backoff_sec" invisible="1"/>
                                     <field name="th_ctv_confirm_timeout_sec"/>
                                 </group>
                             </group>
