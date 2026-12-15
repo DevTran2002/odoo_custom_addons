@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-from odoo import api, fields, models, _
-from odoo.exceptions import UserError
+from odoo import api, fields, models
 
 
 class ThCollaboratorContractDocument(models.Model):
@@ -41,11 +40,13 @@ class ThCollaboratorContractDocument(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        """Tạo bản ghi tài liệu hợp đồng và tự động sinh bản ghi ir.attachment tương ứng."""
+        """Tạo bản ghi tài liệu hợp đồng và đồng bộ ir.attachment tương ứng (dùng sudo cho tạo attachment)."""
         for vals in vals_list:
             if not vals.get('name') and vals.get('th_file_name'):
                 vals['name'] = vals['th_file_name']
         records = super().create(vals_list)
+        records.mapped('th_contract_id').check_access_rights('write')
+        records.mapped('th_contract_id').check_access_rule('write')
         for rec in records:
             if not rec.th_attachment_id and rec.th_file:
                 att = self.env['ir.attachment'].sudo().create({
@@ -58,7 +59,10 @@ class ThCollaboratorContractDocument(models.Model):
         return records
 
     def write(self, vals):
-        """Cập nhật thông tin tài liệu và đồng bộ tên, dữ liệu sang ir.attachment."""
+        """Cập nhật thông tin tài liệu và đồng bộ tên, dữ liệu sang ir.attachment (kiểm tra quyền ghi hợp đồng)."""
+        if not self.env.su:
+            self.mapped('th_contract_id').check_access_rights('write')
+            self.mapped('th_contract_id').check_access_rule('write')
         res = super().write(vals)
         if any(f in vals for f in ('name', 'th_file', 'th_file_name')):
             for rec in self:
@@ -72,19 +76,10 @@ class ThCollaboratorContractDocument(models.Model):
                         rec.th_attachment_id.sudo().write(att_vals)
         return res
 
-    def action_download_file(self):
-        """Tải trực tiếp tệp tài liệu này về máy người dùng."""
-        self.ensure_one()
-        if self.th_attachment_id:
-            return {
-                'type': 'ir.actions.act_url',
-                'url': f'/web/content/{self.th_attachment_id.id}?download=true',
-                'target': 'self',
-            }
-        elif self.th_file:
-            return {
-                'type': 'ir.actions.act_url',
-                'url': f'/web/content?model=th.collaborator.contract.document&id={self.id}&field=th_file&filename={self.name or "document"}&download=true',
-                'target': 'self',
-            }
-        raise UserError(_('Không tìm thấy tệp đính kèm để tải về.'))
+    def unlink(self):
+        """Dọn dẹp ir.attachment liên kết khi xóa bản ghi tài liệu hợp đồng."""
+        atts = self.mapped('th_attachment_id')
+        res = super().unlink()
+        if atts:
+            atts.sudo().unlink()
+        return res

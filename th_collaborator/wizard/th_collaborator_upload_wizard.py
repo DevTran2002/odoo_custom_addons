@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 import logging
-import os
 
-from odoo import _, api, fields, models
+from odoo import _, fields, models
 from odoo.exceptions import UserError
 from odoo.fields import Command
 
 _logger = logging.getLogger(__name__)
+
+MAX_UPLOAD_WIZARD_FILES = 50
+MAX_UPLOAD_WIZARD_FILE_BYTES = 20 * 1024 * 1024
 
 
 class ThCollaboratorUploadWizard(models.TransientModel):
@@ -39,38 +41,45 @@ class ThCollaboratorUploadWizard(models.TransientModel):
         'ir.attachment', 'th_collaborator_upload_wizard_attachment_rel',
         'th_wizard_id', 'th_attachment_id', string='Các file hợp đồng')
 
-    th_target_contract_ids = fields.Many2many(
-        'th.collaborator.contract', 'th_collaborator_upload_wizard_target_contract_rel',
-        'th_wizard_id', 'th_contract_id', string='Hợp đồng cần thay thế')
-
     th_result_note = fields.Text(string='Kết quả xử lý')
     th_is_done = fields.Boolean(string='Đã xử lý', default=False)
 
-    @api.model
-    def default_get(self, fields_list):
-        """Khởi tạo giá trị mặc định và tự động điền danh sách hợp đồng mục tiêu nếu mở từ danh sách."""
-        res = super().default_get(fields_list)
-        active_model = self.env.context.get('active_model')
-        active_ids = self.env.context.get('active_ids')
-        if active_model == 'th.collaborator.contract' and active_ids:
-            res['th_mode'] = 'replace'
-            res['th_target_contract_ids'] = [Command.set(active_ids)]
-        return res
+    def _validate_target_contract_editable(self, contract, file_name, code, mode_label):
+        """Kiểm tra trạng thái hợp đồng có hợp lệ để bổ sung hoặc thay thế tệp hay không."""
+        if contract.state in ('close', 'cancel') or contract.th_is_readonly:
+            return _('%s: Hợp đồng "%s" (Mã: %s) đã ở trạng thái Hoàn tất hoặc Đã hủy, không thể %s tệp.') % (
+                file_name, contract.name, code, mode_label
+            )
+        if contract.state not in ('draft', 'legal_review'):
+            state_label = dict(contract._fields['state'].selection).get(contract.state, contract.state)
+            return _('%s: Hợp đồng "%s" (Mã: %s) đang ở trạng thái "%s". Chỉ được %s tệp khi ở trạng thái Dự thảo hoặc Chờ pháp chế duyệt.') % (
+                file_name, contract.name, code, state_label, mode_label
+            )
+        return False
 
     def th_action_import_contracts(self):
         """Thực hiện xử lý nạp hàng loạt tệp hợp đồng theo chế độ bổ sung mới hoặc thay thế."""
         self.ensure_one()
         if not self.th_attachment_ids:
             raise UserError(_('Vui lòng chọn ít nhất 1 file hợp đồng cần tải lên.'))
+        if len(self.th_attachment_ids) > MAX_UPLOAD_WIZARD_FILES:
+            raise UserError(_('Chỉ được nạp tối đa %s tệp mỗi lần.') % MAX_UPLOAD_WIZARD_FILES)
 
         Profile = self.env['th.collaborator.profile']
         Contract = self.env['th.collaborator.contract']
 
-        invalid_files = self.th_attachment_ids.filtered(
-            lambda att: not Profile._is_allowed_contract_file(att.name, mimetype=att.mimetype))
+        invalid_files = []
+        oversized_files = []
+        for att in self.th_attachment_ids:
+            raw_content = att.raw or b''
+            if len(raw_content) > MAX_UPLOAD_WIZARD_FILE_BYTES:
+                oversized_files.append(att.name)
+            elif not Profile._is_allowed_contract_file(att.name, content=raw_content):
+                invalid_files.append(att.name)
+        if oversized_files:
+            raise UserError(_('Các tệp sau vượt quá dung lượng tối đa 20 MB:\n%s') % '\n'.join(oversized_files))
         if invalid_files:
-            raise UserError(_('Chỉ chấp nhận file PDF hoặc hình ảnh (.jpg, .jpeg, .png). Các file sau không hợp lệ:\n%s')
-                            % '\n'.join(invalid_files.mapped('name')))
+            raise UserError(_('Chỉ chấp nhận tệp PDF, JPG hoặc PNG hợp lệ. Các tệp sau không hợp lệ:\n%s') % '\n'.join(invalid_files))
 
         if self.th_mode == 'add':
             if not self.th_contract_type_ids:
@@ -85,11 +94,9 @@ class ThCollaboratorUploadWizard(models.TransientModel):
         created_contracts = self.env['th.collaborator.contract']
         updated_contracts = self.env['th.collaborator.contract']
         unmatched_errors = []
-
         target_doc_type = 'company_signed' if self.th_company_sign_type == 'signed' else 'company_raw'
 
         for att in self.th_attachment_ids:
-            # Sử dụng phương thức base đối soát tệp tin dùng chung từ th.collaborator.contract
             existing_contract, phone, code, collaborator_name, err_msg = Contract.th_match_contract_for_file(att.name)
             if err_msg:
                 unmatched_errors.append(err_msg)
@@ -97,12 +104,9 @@ class ThCollaboratorUploadWizard(models.TransientModel):
 
             profile = Profile.search([('th_phone_normalized', '=', phone)], limit=1)
             if not profile:
-                unmatched_errors.append(
-                    _('%s: Không tìm thấy CTV có số điện thoại %s.') % (att.name, phone)
-                )
+                unmatched_errors.append(_('%s: Không tìm thấy CTV có số điện thoại %s.') % (att.name, phone))
                 continue
 
-            # Bắt buộc: Mã HĐ và SĐT phải thuộc về cùng một CTV để tránh nạp nhầm hợp đồng
             if existing_contract and existing_contract.th_collaborator_id.id != profile.id:
                 unmatched_errors.append(
                     _('%s: Mã HĐ "%s" thuộc về CTV khác (%s), không khớp với CTV có SĐT %s (%s).') % (
@@ -113,33 +117,16 @@ class ThCollaboratorUploadWizard(models.TransientModel):
 
             if self.th_mode == 'add':
                 if existing_contract:
-                    # Kiểm tra trạng thái: Tuyệt đối không cho phép nạp thêm tệp khi hợp đồng đã Hoàn tất hoặc Đã hủy
-                    if existing_contract.state in ('close', 'cancel') or existing_contract.th_is_readonly:
-                        unmatched_errors.append(
-                            _('%s: Hợp đồng "%s" (Mã: %s) đã ở trạng thái Hoàn tất hoặc Đã hủy, không thể nạp thêm tệp.') % (
-                                att.name, existing_contract.name, code
-                            )
-                        )
+                    state_err = self._validate_target_contract_editable(existing_contract, att.name, code, _('nạp thêm'))
+                    if state_err:
+                        unmatched_errors.append(state_err)
                         continue
-
-                    # Chỉ cho phép nạp bổ sung tệp vào hợp đồng đã có khi hợp đồng đang ở trạng thái Dự thảo hoặc Chờ pháp chế duyệt
-                    if existing_contract.state not in ('draft', 'legal_review'):
-                        state_label = dict(existing_contract._fields['state'].selection).get(existing_contract.state, existing_contract.state)
-                        unmatched_errors.append(
-                            _('%s: Hợp đồng "%s" (Mã: %s) đang ở trạng thái "%s". Chỉ được upload bổ sung khi ở trạng thái Dự thảo hoặc Chờ pháp chế duyệt.') % (
-                                att.name, existing_contract.name, code, state_label
-                            )
-                        )
-                        continue
-
-                    # Nạp bổ sung tệp bằng phương thức base dùng chung
                     existing_contract.th_attach_document_file(
                         att, document_type=target_doc_type, notes=_('Bổ sung tệp qua wizard nạp hợp đồng')
                     )
                     updated_contracts |= existing_contract
                     continue
 
-                # Tạo mới hợp đồng
                 contract_name = f"Hợp đồng {code} - {collaborator_name or profile.name}"
                 new_contract = Contract.create({
                     'name': contract_name,
@@ -152,47 +139,26 @@ class ThCollaboratorUploadWizard(models.TransientModel):
                     'date_end': self.date_end,
                     'state': 'draft',
                 })
-                # Gắn tệp bằng phương thức base dùng chung
                 new_contract.th_attach_document_file(
                     att, document_type=target_doc_type, notes=_('Nạp từ wizard tải hàng loạt')
                 )
                 created_contracts |= new_contract
-
             else:
-                # Chế độ Thay thế: Bắt buộc phải tìm thấy đúng hợp đồng có mã `code` của đúng CTV `profile`
-                target_contract = existing_contract
-                if not target_contract:
+                if not existing_contract:
                     unmatched_errors.append(
                         _('%s: Không tìm thấy hợp đồng có mã "%s" của CTV %s (SĐT: %s) để thay thế.') % (
                             att.name, code, profile.name, phone
                         )
                     )
                     continue
-
-                # Kiểm tra trạng thái: Tuyệt đối không cho phép thay thế tệp khi hợp đồng đã Hoàn tất hoặc Đã hủy
-                if target_contract.state in ('close', 'cancel') or target_contract.th_is_readonly:
-                    unmatched_errors.append(
-                        _('%s: Hợp đồng "%s" (Mã: %s) đã ở trạng thái Hoàn tất hoặc Đã hủy, không thể thay thế tệp.') % (
-                            att.name, target_contract.name, code
-                        )
-                    )
+                state_err = self._validate_target_contract_editable(existing_contract, att.name, code, _('thay thế'))
+                if state_err:
+                    unmatched_errors.append(state_err)
                     continue
-
-                # Chỉ cho phép thay thế tệp công ty khi hợp đồng đang ở trạng thái Dự thảo hoặc Chờ pháp chế duyệt
-                if target_contract.state not in ('draft', 'legal_review'):
-                    state_label = dict(target_contract._fields['state'].selection).get(target_contract.state, target_contract.state)
-                    unmatched_errors.append(
-                        _('%s: Hợp đồng "%s" (Mã: %s) đang ở trạng thái "%s". Chỉ được thay thế tệp khi ở trạng thái Dự thảo hoặc Chờ pháp chế duyệt.') % (
-                            att.name, target_contract.name, code, state_label
-                        )
-                    )
-                    continue
-
-                # Thay thế tệp bằng phương thức base dùng chung
-                target_contract.th_replace_document_file(
+                existing_contract.th_replace_document_file(
                     att, document_type=target_doc_type, notes=_('Thay thế file qua nạp hàng loạt')
                 )
-                updated_contracts |= target_contract
+                updated_contracts |= existing_contract
 
         self.th_attachment_ids.filtered(lambda a: a.res_model == self._name).unlink()
 

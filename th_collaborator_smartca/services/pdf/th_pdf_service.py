@@ -2,16 +2,20 @@
 import base64
 import hashlib
 import io
+import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from odoo import _
 from odoo.exceptions import UserError
 
 from . import th_pdf_locator
 
+_logger = logging.getLogger(__name__)
+VN_TZ = timezone(timedelta(hours=7))
+
 try:
-    from asn1crypto import algos, cms, core, x509
+    from asn1crypto import algos, cms, x509
     from cryptography.hazmat.primitives import hashes as crypto_hashes
     from cryptography.hazmat.primitives.asymmetric import padding as asym_padding
     from pyhanko.pdf_utils.font.opentype import GlyphAccumulatorFactory
@@ -105,9 +109,11 @@ def _build_signed_attrs(first_hash_bytes, cert_obj, signing_dt_utc):
 def _build_stamp_style(signer_meta, visual_opts=None):
     """Khởi tạo kiểu hiển thị khung chữ ký tiếng Việt UTF-8 trên PDF."""
     visual_opts = visual_opts or {}
-    signer_name = signer_meta.get('signer_name') or 'Người ký'
-    issuer_name = signer_meta.get('issuer_name') or 'VNPT SmartCA'
-    sign_time_str = signer_meta.get('signing_time_display') or datetime.now().strftime('%d/%m/%Y %H:%M:%S')
+    signer_name = str(signer_meta.get('signer_name') or 'Người ký').replace('%', '%%')
+    issuer_name = str(signer_meta.get('issuer_name') or 'VNPT SmartCA').replace('%', '%%')
+    sign_time_str = str(
+        signer_meta.get('signing_time_display') or datetime.now(VN_TZ).strftime('%d/%m/%Y %H:%M:%S')
+    ).replace('%', '%%')
 
     stamp_text = (
         f"Ký bởi: {signer_name}\n"
@@ -132,7 +138,8 @@ def _build_stamp_style(signer_meta, visual_opts=None):
             img_bytes = base64.b64decode(stamp_img_b64)
             pil_img = Image.open(io.BytesIO(img_bytes))
             background = PdfImage(pil_img)
-        except Exception:
+        except Exception as exc:
+            _logger.warning('Không thể nạp ảnh con dấu công ty cho khung chữ ký PDF: %s', str(exc))
             background = None
 
     return TextStampStyle(
@@ -149,7 +156,7 @@ def locate_signature_boxes(pdf_bytes, fallback_config=None, sides=('company', 'c
     return th_pdf_locator.locate_signature_boxes(pdf_bytes, fallback_config=fallback_config, sides=sides)
 
 
-def prepare_signature_field(pdf_bytes, sign_box, cert_b64, cert_chain_b64=None, signer_meta=None, visual_opts=None):
+def prepare_signature_field(pdf_bytes, sign_box, cert_b64, signer_meta=None, visual_opts=None):
     """Chèn ô chữ ký, dự trữ /Contents 16.384 bytes theo Incremental Update và tính mã băm tầng 2 (secondHash)."""
     _require_pyhanko()
     signer_meta = signer_meta or {}
@@ -162,7 +169,7 @@ def prepare_signature_field(pdf_bytes, sign_box, cert_b64, cert_chain_b64=None, 
     page_idx_0 = max(0, int(sign_box.get('page', 1)) - 1)
     rect = tuple(float(v) for v in sign_box['rect'])
 
-    writer = IncrementalPdfFileWriter(io.BytesIO(pdf_bytes))
+    writer = IncrementalPdfFileWriter(io.BytesIO(pdf_bytes), strict=False)
     field_spec = sig_fields.SigFieldSpec(
         sig_field_name=field_name,
         on_page=page_idx_0,
@@ -202,13 +209,10 @@ def prepare_signature_field(pdf_bytes, sign_box, cert_b64, cert_chain_b64=None, 
     second_hash_hex = hashlib.sha256(signed_attrs_der).hexdigest()
 
     sign_context = {
-        'field_name': field_name,
         'reserved_region_start': prepared_digest.reserved_region_start,
         'reserved_region_end': prepared_digest.reserved_region_end,
         'document_digest_b64': base64.b64encode(first_hash_bytes).decode('ascii'),
         'signed_attrs_der_b64': base64.b64encode(signed_attrs_der).decode('ascii'),
-        'cert_subject': cert_obj.subject.human_friendly,
-        'cert_serial': format(cert_obj.serial_number, 'x'),
     }
     return prepared_pdf_bytes, second_hash_hex, sign_context
 
@@ -220,7 +224,6 @@ def embed_signature(
     cert_b64,
     cert_chain_b64=None,
     timestamp_b64=None,
-    tsa_config=None,
 ):
     """Xác minh chữ ký RSA thô trên SignedAttrs đã lưu và đóng gói khối CMS SignedData vào đúng vùng /Contents."""
     _require_pyhanko()
@@ -255,14 +258,17 @@ def embed_signature(
 
     unsigned_attrs = None
     if timestamp_b64:
-        tst_bytes = base64.b64decode(str(timestamp_b64).strip())
-        tst_info = cms.ContentInfo.load(tst_bytes)
-        unsigned_attrs = cms.CMSAttributes([
-            cms.CMSAttribute({
-                'type': 'signature_time_stamp_token',
-                'values': [tst_info],
-            })
-        ])
+        try:
+            tst_bytes = base64.b64decode(str(timestamp_b64).strip())
+            tst_info = cms.ContentInfo.load(tst_bytes)
+            unsigned_attrs = cms.CMSAttributes([
+                cms.CMSAttribute({
+                    'type': 'signature_time_stamp_token',
+                    'values': [tst_info],
+                })
+            ])
+        except Exception as exc:
+            _logger.warning('Bỏ qua dấu thời gian TSA do dữ liệu không hợp lệ: %s', str(exc))
 
     signer_info = cms.SignerInfo({
         'version': 'v1',
@@ -282,7 +288,8 @@ def embed_signature(
             if c_der not in seen_der:
                 seen_der.add(c_der)
                 certs_list.append(cms.CertificateChoices({'certificate': c_obj}))
-        except Exception:
+        except Exception as exc:
+            _logger.warning('Bỏ qua chứng thư chuỗi CA không hợp lệ: %s', str(exc))
             continue
 
     signed_data = cms.SignedData({
@@ -310,7 +317,7 @@ def embed_signature(
 def verify_pdf_signatures(pdf_bytes):
     """Đọc tệp PDF, kiểm tra tính toàn vẹn /ByteRange, chữ ký mật mã và bảo toàn nội dung từng Revision."""
     _require_pyhanko()
-    reader = PdfFileReader(io.BytesIO(pdf_bytes))
+    reader = PdfFileReader(io.BytesIO(pdf_bytes), strict=False)
     results = []
     for emb_sig in reader.embedded_signatures:
         signer_cert = emb_sig.signer_cert

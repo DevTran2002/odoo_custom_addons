@@ -39,7 +39,7 @@
                 </div>
 
                 <!-- Biểu mẫu tải lên -->
-                <form t-if="not success" t-attf-action="/th_collaborator/upload/#{token}/submit"
+                <form t-if="not success and not error" t-attf-action="/th_collaborator/upload/#{token}/submit"
                       method="post" enctype="multipart/form-data" class="card shadow-sm border-0 rounded-3 p-4 bg-white" id="th_upload_form">
                     <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
 
@@ -117,7 +117,7 @@
                         <label for="th_notes" class="form-label text-secondary mb-1" style="font-size: 0.875rem; font-weight: 500;">
                             Ghi chú thêm <span class="text-muted fw-normal" style="font-size: 0.8rem;">(tùy chọn)</span>
                         </label>
-                        <textarea class="form-control rounded-3" id="th_notes" name="th_notes" rows="2"
+                        <textarea class="form-control rounded-3" id="th_notes" name="th_notes" rows="2" maxlength="1000"
                                   placeholder="Nhập ghi chú hoặc lời nhắn cho cán bộ phụ trách (nếu có)..."
                                   style="font-size: 0.875rem; border-color: #cbd5e1;"></textarea>
                     </div>
@@ -130,9 +130,6 @@
                 </form>
 
                 <style>
-                    body {
-                        background-color: #f1f5f9;
-                    }
                     .th-option-label {
                         border: 1px solid #e2e8f0 !important;
                         background-color: #ffffff;
@@ -151,88 +148,7 @@
                         background-color: #eff6ff !important;
                         border-color: #3b82f6 !important;
                     }
-                    .form-control:focus {
-                        border-color: #3b82f6;
-                        box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15);
-                    }
                 </style>
-
-                <script type="text/javascript">
-                    document.addEventListener('DOMContentLoaded', function () {
-                        var fileInput = document.getElementById('th_contract_files');
-                        var dropzone = document.getElementById('th_dropzone');
-                        var promptEl = document.getElementById('th_dropzone_prompt');
-                        var listEl = document.getElementById('th_file_list');
-                        var formEl = document.getElementById('th_upload_form');
-                        var submitBtn = document.getElementById('th_submit_btn');
-
-                        if (!dropzone || !fileInput) return;
-
-                        dropzone.addEventListener('click', function (e) {
-                            if (e.target.tagName !== 'BUTTON' &amp;&amp; !e.target.classList.contains('th-remove-file')) {
-                                fileInput.click();
-                            }
-                        });
-
-                        dropzone.addEventListener('dragover', function (e) {
-                            e.preventDefault();
-                            dropzone.classList.add('dragover');
-                        });
-
-                        dropzone.addEventListener('dragleave', function () {
-                            dropzone.classList.remove('dragover');
-                        });
-
-                        dropzone.addEventListener('drop', function (e) {
-                            e.preventDefault();
-                            dropzone.classList.remove('dragover');
-                            if (e.dataTransfer.files &amp;&amp; e.dataTransfer.files.length > 0) {
-                                fileInput.files = e.dataTransfer.files;
-                                updateFileList();
-                            }
-                        });
-
-                        fileInput.addEventListener('change', updateFileList);
-
-                        function updateFileList() {
-                            if (!fileInput.files || fileInput.files.length === 0) {
-                                promptEl.classList.remove('d-none');
-                                listEl.classList.add('d-none');
-                                listEl.innerHTML = '';
-                                return;
-                            }
-                            promptEl.classList.add('d-none');
-                            listEl.classList.remove('d-none');
-                            var html = '<div class="small text-dark mb-2" style="font-weight: 500;">Đã chọn ' + fileInput.files.length + ' tệp:</div><ul class="list-group list-group-flush small">';
-                            for (var i = 0; i &lt; fileInput.files.length; i++) {
-                                var f = fileInput.files[i];
-                                var sizeMb = (f.size / (1024 * 1024)).toFixed(2);
-                                html += '<li class="list-group-item bg-transparent px-0 py-1 d-flex justify-content-between text-truncate">' +
-                                        '<span class="text-truncate me-2">' + f.name + '</span>' +
-                                        '<span class="text-muted flex-shrink-0">' + sizeMb + ' MB</span>' +
-                                        '</li>';
-                            }
-                            html += '</ul><div class="mt-2 text-center"><button type="button" class="btn btn-sm btn-link text-danger p-0" id="th_clear_files" style="font-size: 0.8rem;">Chọn lại tệp khác</button></div>';
-                            listEl.innerHTML = html;
-
-                            var clearBtn = document.getElementById('th_clear_files');
-                            if (clearBtn) {
-                                clearBtn.addEventListener('click', function (ev) {
-                                    ev.stopPropagation();
-                                    fileInput.value = '';
-                                    updateFileList();
-                                });
-                            }
-                        }
-
-                        if (formEl &amp;&amp; submitBtn) {
-                            formEl.addEventListener('submit', function () {
-                                submitBtn.disabled = true;
-                                submitBtn.innerText = 'Đang gửi hợp đồng...';
-                            });
-                        }
-                    });
-                </script>
             </div>
         </t>
     </template>

@@ -66,7 +66,7 @@ class ThCollaboratorApprovalConfig(models.Model):
         string='Ghi chú'
     )
 
-    @api.depends('th_department_id', 'th_template_id')
+    @api.depends('th_department_id', 'th_department_id.name', 'th_template_id', 'th_template_id.name')
     def _compute_name(self):
         """Tự động sinh tên cấu hình theo phòng ban và mẫu hợp đồng."""
         for record in self:
@@ -74,19 +74,23 @@ class ThCollaboratorApprovalConfig(models.Model):
             template_name = record.th_template_id.name or 'Tất cả mẫu hợp đồng'
             record.name = f"Ma trận duyệt - {dept_name} - {template_name}"
 
-    @api.constrains('th_department_id', 'th_template_id')
+    @api.constrains('th_department_id', 'th_template_id', 'active')
     def _check_unique_config(self):
-        """Kiểm tra không trùng lặp cấu hình phòng ban và mẫu hợp đồng."""
+        """Kiểm tra không trùng lặp cấu hình phòng ban và mẫu hợp đồng đang hiệu lực."""
         for record in self:
+            if not record.active:
+                continue
             domain = [
                 ('id', '!=', record.id),
                 ('th_department_id', '=', record.th_department_id.id),
                 ('th_template_id', '=', record.th_template_id.id),
+                ('active', '=', True),
             ]
             if self.search_count(domain):
-                template_name = record.th_template_id.name or 'Tất cả mẫu'
+                template_name = record.th_template_id.name or _('Tất cả mẫu')
                 raise ValidationError(
-                    _(f"Đã tồn tại cấu hình phê duyệt cho phòng ban '{record.th_department_id.name}' và mẫu '{template_name}'. Vui lòng kiểm tra lại.")
+                    _("Đã tồn tại cấu hình phê duyệt cho phòng ban '%s' và mẫu '%s'. Vui lòng kiểm tra lại.")
+                    % (record.th_department_id.name, template_name)
                 )
 
     @api.model

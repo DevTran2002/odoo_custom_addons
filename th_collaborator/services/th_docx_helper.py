@@ -7,7 +7,10 @@ import re
 import shutil
 import subprocess
 import tempfile
+import zipfile
+from pathlib import Path
 
+from jinja2.sandbox import SandboxedEnvironment
 from odoo import _
 from odoo.exceptions import UserError
 
@@ -23,62 +26,35 @@ try:
 except ImportError:
     HAS_DOCX_LIBS = False
 
+MAX_DOCX_FILE_BYTES = 20 * 1024 * 1024
+MAX_DOCX_UNCOMPRESSED_BYTES = 80 * 1024 * 1024
 
-PLACEHOLDER_LABELS = [
-    ('ctv_name', 'Họ và tên CTV'),
-    ('ctv_birthday', 'Ngày sinh (dd/mm/yyyy)'),
-    ('ctv_cccd', 'Số CCCD'),
-    ('ctv_cccd_date', 'Ngày cấp CCCD'),
-    ('ctv_cccd_place', 'Nơi cấp CCCD'),
-    ('ctv_permanent_address', 'Địa chỉ thường trú'),
-    ('ctv_phone', 'Số điện thoại'),
-    ('ctv_email', 'Địa chỉ email'),
-    ('ctv_tax_code', 'Mã số thuế cá nhân'),
-    ('ctv_bank_account', 'Số tài khoản ngân hàng'),
-    ('ctv_bank_name', 'Tại ngân hàng'),
-    ('ctv_bank_branch', 'Chi nhánh ngân hàng'),
-    ('contract_code', 'Mã hợp đồng'),
-    ('contract_name', 'Tên hợp đồng'),
-    ('contract_type', 'Tên loại hợp đồng'),
-    ('date_start', 'Ngày bắt đầu (dd/mm/yyyy)'),
-    ('date_end', 'Ngày kết thúc (dd/mm/yyyy)'),
-    ('program', 'Tên chương trình / dự án'),
-    ('current_day', 'Ngày hiện tại (dd)'),
-    ('current_month', 'Tháng hiện tại (mm)'),
-    ('current_year', 'Năm hiện tại (yyyy)'),
-    ('th_space_4', 'Khoảng trắng'),
-    ('signature_company', 'Chữ ký Bên A (Neo ký số eSeal)'),
-    ('signature_collaborator', 'Chữ ký Bên B (Neo ký số SmartCA)'),
-]
-
-# Các từ khóa gợi ý tự động ánh xạ dựa trên ngữ cảnh đứng trước/xung quanh chỗ trống
-AUTO_GUESS_RULES = [
-    (r'(đại\s*diện\s*bên\s*a|bên\s*a\s*\(công\s*ty\)|cty\s*ký)', 'signature_company'),
-    (r'(đại\s*diện\s*bên\s*b|bên\s*b\s*\(cộng\s*tác\s*viên\)|người\s*lao\s*động|cộng\s*tác\s*viên\s*ký)', 'signature_collaborator'),
-    (r'(họ\s*(và\s*)?tên|ông\s*/\s*bà)', 'ctv_name'),
-    (r'(ngày\s*sinh|sinh\s*ngày)', 'ctv_birthday'),
-    (r'(số\s*cccd|căn\s*cước|cmnd)', 'ctv_cccd'),
-    (r'(ngày\s*cấp)', 'ctv_cccd_date'),
-    (r'(nơi\s*cấp|cơ\s*quan\s*cấp)', 'ctv_cccd_place'),
-    (r'(thường\s*trú|địa\s*chỉ|hộ\s*khẩu)', 'ctv_permanent_address'),
-    (r'(điện\s*thoại|sđt|di\s*động)', 'ctv_phone'),
-    (r'(email|thư\s*điện\s*tử)', 'ctv_email'),
-    (r'(mã\s*số\s*thuế|mst)', 'ctv_tax_code'),
-    (r'(số\s*tài\s*khoản|stk|tài\s*khoản\s*ngân\s*hàng)', 'ctv_bank_account'),
-    (r'(chi\s*nhánh)', 'ctv_bank_branch'),
-    (r'(tại\s*ngân\s*hàng|ngân\s*hàng)', 'ctv_bank_name'),
-    (r'(mã\s*hợp\s*đồng|hợp\s*đồng\s*số|số\s*hđ)', 'contract_code'),
-    (r'(loại\s*hợp\s*đồng)', 'contract_type'),
-    (r'(chương\s*trình|dự\s*án)', 'program'),
-    (r'(từ\s*ngày|ngày\s*bắt\s*đầu|hiệu\s*lực\s*từ)', 'date_start'),
-    (r'(đến\s*ngày|ngày\s*kết\s*thúc)', 'date_end'),
-]
-
-SLOT_PATTERN = re.compile(
-    r'(\{\{\s*[a-zA-Z0-9_]+\s*\}\}'
-    r'|\[[^\]]{1,40}\]'
-    r'|\.{3,}|_{3,}|…{2,})'
-)
+ALLOWED_PLACEHOLDER_CODES = {
+    'ctv_name',
+    'ctv_birthday',
+    'ctv_cccd',
+    'ctv_cccd_date',
+    'ctv_cccd_place',
+    'ctv_permanent_address',
+    'ctv_phone',
+    'ctv_email',
+    'ctv_tax_code',
+    'ctv_bank_account',
+    'ctv_bank_name',
+    'ctv_bank_branch',
+    'contract_code',
+    'contract_name',
+    'contract_type',
+    'date_start',
+    'date_end',
+    'program',
+    'current_day',
+    'current_month',
+    'current_year',
+    'th_space_4',
+    'signature_company',
+    'signature_collaborator',
+}
 
 
 def _require_docx_libs():
@@ -88,6 +64,24 @@ def _require_docx_libs():
             'Máy chủ chưa cài đặt thư viện python-docx và docxtpl. '
             'Vui lòng cài đặt bằng lệnh: pip install python-docx docxtpl'
         ))
+
+
+def _validate_docx_bytes(docx_bytes):
+    """Kiểm tra tệp Word hợp lệ về magic bytes ZIP, giới hạn dung lượng và chống giải nén quá cỡ (ZIP bomb)."""
+    if not docx_bytes or len(docx_bytes) < 4 or not docx_bytes[:4] == b'PK\x03\x04':
+        raise UserError(_('Tệp tải lên không đúng định dạng Word (.docx) hợp lệ.'))
+    if len(docx_bytes) > MAX_DOCX_FILE_BYTES:
+        raise UserError(_('Tệp Word (.docx) vượt quá dung lượng tối đa cho phép (20 MB).'))
+    try:
+        with zipfile.ZipFile(io.BytesIO(docx_bytes), 'r') as zf:
+            names = zf.namelist()
+            if 'word/document.xml' not in names:
+                raise UserError(_('Tệp .docx thiếu cấu trúc word/document.xml hợp lệ.'))
+            total_uncompressed = sum(info.file_size for info in zf.infolist())
+            if total_uncompressed > MAX_DOCX_UNCOMPRESSED_BYTES:
+                raise UserError(_('Dung lượng nội dung giải nén của tệp Word vượt ngưỡng an toàn cho phép.'))
+    except zipfile.BadZipFile:
+        raise UserError(_('Tệp Word (.docx) bị hỏng hoặc không phải tệp nén hợp lệ.'))
 
 
 def _iter_all_paragraphs(doc):
@@ -128,7 +122,6 @@ def _merge_adjacent_runs(paragraph):
     for cur_run in runs[1:]:
         prev_el = prev_run._r
         cur_el = cur_run._r
-        # Chỉ gộp khi hai thẻ w:r nằm liền kề trực tiếp trong XML của đoạn
         if prev_el.getnext() is not cur_el:
             prev_run = cur_run
             continue
@@ -138,7 +131,6 @@ def _merge_adjacent_runs(paragraph):
         prev_xml = prev_rpr.xml if prev_rpr is not None else ''
         cur_xml = cur_rpr.xml if cur_rpr is not None else ''
 
-        # Không gộp nếu run chứa ảnh, tab hoặc ngắt trang
         has_special = any(
             el.find(qn(tag)) is not None
             for el in (prev_el, cur_el)
@@ -149,126 +141,6 @@ def _merge_adjacent_runs(paragraph):
             cur_el.getparent().remove(cur_el)
         else:
             prev_run = cur_run
-
-
-def _guess_field_code(context_text, raw_token):
-    """Gợi ý mã trường dữ liệu phù hợp dựa trên ngữ cảnh tiếng Việt xung quanh chỗ trống."""
-    existing_match = re.match(r'^\{\{\s*([a-zA-Z0-9_]+)\s*\}\}$', raw_token.strip())
-    if existing_match:
-        code = existing_match.group(1)
-        valid_codes = {item[0] for item in PLACEHOLDER_LABELS}
-        return code if code in valid_codes else False
-
-    lowered = (context_text or '').lower()
-    for pattern, code in AUTO_GUESS_RULES:
-        if re.search(pattern, lowered):
-            return code
-
-    # Gợi ý ngày / tháng / năm theo từ đứng ngay trước chỗ trống
-    if re.search(r'ngày\s*$', lowered):
-        return 'current_day'
-    if re.search(r'tháng\s*$', lowered):
-        return 'current_month'
-    if re.search(r'năm\s*$', lowered):
-        return 'current_year'
-    return False
-
-
-def scan_docx_slots(docx_bytes):
-    """Quét file .docx để tìm danh sách các chỗ trống (dấu chấm, ngoặc vuông hoặc thẻ có sẵn) cần ánh xạ."""
-    _require_docx_libs()
-    doc = Document(io.BytesIO(docx_bytes))
-    slots = []
-
-    for base_key, label, paragraph in _iter_all_paragraphs(doc):
-        _merge_adjacent_runs(paragraph)
-        text = paragraph.text or ''
-        if not text.strip():
-            continue
-
-        # Bỏ qua các ký hiệu neo nội bộ nếu đã được chèn
-        matches = list(SLOT_PATTERN.finditer(text))
-        for m_idx, m in enumerate(matches):
-            token = m.group(0)
-            if token in ('[[TH_SIGN_A]]', '[[TH_SIGN_B]]'):
-                continue
-
-            start = max(0, m.start() - 45)
-            end = min(len(text), m.end() + 25)
-            snippet = text[start:end].replace('\n', ' ').strip()
-            prefix_ctx = text[max(0, m.start() - 50):m.start()]
-            guessed = _guess_field_code(prefix_ctx + ' ' + snippet, token)
-
-            slots.append({
-                'slot_key': f'{base_key}_m_{m_idx}',
-                'location_label': label,
-                'context_text': snippet,
-                'raw_token': token,
-                'guessed_code': guessed,
-                'is_existing_tag': bool(re.match(r'^\{\{\s*[a-zA-Z0-9_]+\s*\}\}$', token.strip())),
-            })
-
-        # Nếu là ô bảng chữ ký (ví dụ "ĐẠI DIỆN BÊN A" hoặc "ĐẠI DIỆN BÊN B") mà chưa có chỗ trống bên dưới
-        if not matches and '_c_' in base_key:
-            lowered = text.lower()
-            if 'đại diện bên a' in lowered:
-                slots.append({
-                    'slot_key': f'{base_key}_sig_a',
-                    'location_label': label,
-                    'context_text': f'[Chèn vùng ký Bên A dưới dòng]: {text.strip()[:70]}',
-                    'raw_token': '__APPEND_SIGN_A__',
-                    'guessed_code': 'signature_company',
-                    'is_existing_tag': False,
-                })
-            elif 'đại diện bên b' in lowered:
-                slots.append({
-                    'slot_key': f'{base_key}_sig_b',
-                    'location_label': label,
-                    'context_text': f'[Chèn vùng ký Bên B dưới dòng]: {text.strip()[:70]}',
-                    'raw_token': '__APPEND_SIGN_B__',
-                    'guessed_code': 'signature_collaborator',
-                    'is_existing_tag': False,
-                })
-
-    return slots
-
-
-def _replace_match_in_paragraph(paragraph, match_index, replacement_text):
-    """Thay thế đúng vị trí khớp thứ match_index trong đoạn văn bản mà vẫn giữ nguyên w:rPr của vị trí đó."""
-    _merge_adjacent_runs(paragraph)
-    full_text = paragraph.text or ''
-    matches = [
-        m for m in SLOT_PATTERN.finditer(full_text)
-        if m.group(0) not in ('[[TH_SIGN_A]]', '[[TH_SIGN_B]]')
-    ]
-    if match_index >= len(matches):
-        return False
-
-    target = matches[match_index]
-    t_start, t_end = target.start(), target.end()
-
-    # Ánh xạ từng run theo khoảng vị trí ký tự [r_start, r_end)
-    pos = 0
-    replaced = False
-    for run in list(paragraph.runs):
-        r_text = run.text or ''
-        r_start = pos
-        r_end = pos + len(r_text)
-        pos = r_end
-
-        if r_end <= t_start or r_start >= t_end:
-            continue
-
-        # Run giao với vùng cần thay thế
-        keep_left = r_text[:max(0, t_start - r_start)]
-        keep_right = r_text[max(0, t_end - r_start):]
-        if not replaced:
-            run.text = keep_left + replacement_text + keep_right
-            replaced = True
-        else:
-            run.text = keep_left + keep_right
-
-    return replaced
 
 
 def _append_signature_anchor_paragraph(paragraph, placeholder_tag):
@@ -298,52 +170,8 @@ def _append_signature_anchor_paragraph(paragraph, placeholder_tag):
     parent.insert(idx + 1, new_p)
 
 
-def apply_mapping_to_docx(docx_bytes, mapping_items):
-    """Ghi các thẻ trộn dữ liệu đã chọn vào đúng vị trí trong file .docx gốc."""
-    _require_docx_libs()
-    doc = Document(io.BytesIO(docx_bytes))
-    para_map = {base_key: p for base_key, _lbl, p in _iter_all_paragraphs(doc)}
-
-    # Gom ánh xạ theo đoạn văn bản và thay từ cuối lên đầu để không làm lệch chỉ số ký tự
-    per_para_edits = {}
-    append_edits = []
-    for item in mapping_items:
-        code = item.get('field_code')
-        slot_key = item.get('slot_key', '')
-        raw_token = item.get('raw_token', '')
-        if not code or not slot_key:
-            continue
-
-        if raw_token in ('__APPEND_SIGN_A__', '__APPEND_SIGN_B__'):
-            base_key = slot_key.rsplit('_sig_', 1)[0]
-            append_edits.append((base_key, f'{{{{ {code} }}}}'))
-        elif '_m_' in slot_key:
-            base_key, idx_str = slot_key.rsplit('_m_', 1)
-            per_para_edits.setdefault(base_key, []).append((int(idx_str), f'{{{{ {code} }}}}'))
-
-    for base_key, edits in per_para_edits.items():
-        paragraph = para_map.get(base_key)
-        if not paragraph:
-            continue
-        for match_idx, repl in sorted(edits, key=lambda x: x[0], reverse=True):
-            _replace_match_in_paragraph(paragraph, match_idx, repl)
-
-    for base_key, tag in append_edits:
-        paragraph = para_map.get(base_key)
-        if paragraph:
-            # Bật keep_with_next cho dòng tiêu đề để tránh tách trang với khung chữ ký
-            paragraph.paragraph_format.keep_with_next = True
-            _append_signature_anchor_paragraph(paragraph, tag)
-
-    out = io.BytesIO()
-    doc.save(out)
-    return out.getvalue()
-
-
-def check_docx_signature_tags(docx_bytes):
-    """Kiểm tra file .docx đã có đủ thẻ chữ ký Bên A và Bên B hay chưa."""
-    _require_docx_libs()
-    doc = Document(io.BytesIO(docx_bytes))
+def _check_doc_signature_tags(doc):
+    """Kiểm tra đối tượng Document đã mở có đủ thẻ chữ ký Bên A và Bên B hay chưa."""
     all_text = []
     for _k, _lbl, p in _iter_all_paragraphs(doc):
         _merge_adjacent_runs(p)
@@ -354,6 +182,25 @@ def check_docx_signature_tags(docx_bytes):
     return has_a, has_b
 
 
+def check_docx_signature_tags(docx_bytes):
+    """Kiểm tra file .docx đã có đủ thẻ chữ ký Bên A và Bên B hay chưa."""
+    _require_docx_libs()
+    _validate_docx_bytes(docx_bytes)
+    doc = Document(io.BytesIO(docx_bytes))
+    return _check_doc_signature_tags(doc)
+
+
+def _copy_run_rpr(src_run, dst_run):
+    """Sao chép định dạng chữ w:rPr từ run gốc sang run mới tách."""
+    rpr = src_run._r.find(qn('w:rPr'))
+    if rpr is not None:
+        from copy import deepcopy
+        dst_rpr = dst_run._r.find(qn('w:rPr'))
+        if dst_rpr is not None:
+            dst_run._r.remove(dst_rpr)
+        dst_run._r.insert(0, deepcopy(rpr))
+
+
 def _style_signature_anchor_runs(doc):
     """Đặt cỡ chữ 4pt và màu trắng #FFFFFF cho riêng ký hiệu neo [[TH_SIGN_A]] và [[TH_SIGN_B]] sau khi trộn."""
     markers = ('[[TH_SIGN_A]]', '[[TH_SIGN_B]]')
@@ -362,38 +209,41 @@ def _style_signature_anchor_runs(doc):
         if not any(m in (paragraph.text or '') for m in markers):
             continue
         paragraph.paragraph_format.keep_together = True
-        for run in list(paragraph.runs):
-            r_text = run.text or ''
-            for marker in markers:
-                if marker in r_text:
-                    # Nếu run chỉ chứa đúng marker thì đổi style trực tiếp; nếu lẫn chữ khác thì tách phần marker
-                    if r_text == marker:
-                        run.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
-                        run.font.size = Pt(4)
-                    else:
-                        before, _sep, after = r_text.partition(marker)
-                        run.text = before
-                        p_el = paragraph._p
-                        r_idx = list(p_el).index(run._r)
-                        m_run = paragraph.add_run(marker)
-                        m_run.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
-                        m_run.font.size = Pt(4)
-                        p_el.remove(m_run._r)
-                        p_el.insert(r_idx + 1, m_run._r)
-                        if after:
-                            a_run = paragraph.add_run(after)
-                            p_el.remove(a_run._r)
-                            p_el.insert(r_idx + 2, a_run._r)
+        for marker in markers:
+            for run in list(paragraph.runs):
+                r_text = run.text or ''
+                if marker not in r_text:
+                    continue
+                if r_text == marker:
+                    run.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+                    run.font.size = Pt(4)
+                else:
+                    before, _sep, after = r_text.partition(marker)
+                    run.text = before
+                    p_el = paragraph._p
+                    r_idx = list(p_el).index(run._r)
+                    m_run = paragraph.add_run(marker)
+                    m_run.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+                    m_run.font.size = Pt(4)
+                    p_el.remove(m_run._r)
+                    p_el.insert(r_idx + 1, m_run._r)
+                    if after:
+                        a_run = paragraph.add_run(after)
+                        _copy_run_rpr(run, a_run)
+                        p_el.remove(a_run._r)
+                        p_el.insert(r_idx + 2, a_run._r)
 
 
 def render_docx_template(docx_bytes, context_vals):
-    """Trộn dữ liệu vào file .docx bằng docxtpl và định dạng ký hiệu neo chữ ký màu trắng 4pt."""
+    """Trộn dữ liệu vào file .docx bằng docxtpl với SandboxedEnvironment và định dạng thẻ neo chữ ký."""
     _require_docx_libs()
+    _validate_docx_bytes(docx_bytes)
     tpl = DocxTemplate(io.BytesIO(docx_bytes))
     ctx = dict(context_vals or {})
     ctx['signature_company'] = '[[TH_SIGN_A]]'
     ctx['signature_collaborator'] = '[[TH_SIGN_B]]'
-    tpl.render(ctx)
+    sandbox_env = SandboxedEnvironment()
+    tpl.render(ctx, jinja_env=sandbox_env)
 
     mid_buf = io.BytesIO()
     tpl.save(mid_buf)
@@ -407,10 +257,12 @@ def render_docx_template(docx_bytes, context_vals):
 
 
 def find_libreoffice_binary(custom_path=None):
-    """Tìm đường dẫn tệp thực thi soffice của LibreOffice trên Windows hoặc Linux."""
+    """Tìm đường dẫn tệp thực thi soffice của LibreOffice trên Windows hoặc Linux (kiểm tra tên tệp hợp lệ)."""
     candidates = []
     if custom_path:
-        candidates.append(custom_path)
+        base_name = os.path.basename(str(custom_path).strip()).lower()
+        if base_name in ('soffice', 'soffice.exe', 'libreoffice', 'libreoffice.exe'):
+            candidates.append(custom_path)
     for cmd in ('soffice', 'libreoffice'):
         found = shutil.which(cmd)
         if found:
@@ -429,6 +281,7 @@ def find_libreoffice_binary(custom_path=None):
 
 def convert_docx_to_pdf(docx_bytes, custom_soffice_path=None):
     """Chuyển đổi tệp .docx sang PDF thông qua LibreOffice Headless với profile cô lập cho đa tiến trình."""
+    _validate_docx_bytes(docx_bytes)
     soffice_bin = find_libreoffice_binary(custom_soffice_path)
     if not soffice_bin:
         raise UserError(_(
@@ -443,7 +296,7 @@ def convert_docx_to_pdf(docx_bytes, custom_soffice_path=None):
         with open(in_path, 'wb') as f:
             f.write(docx_bytes)
 
-        profile_uri = 'file:///' + profile_dir.replace('\\', '/').lstrip('/')
+        profile_uri = Path(profile_dir).resolve().as_uri()
         cmd = [
             soffice_bin,
             f'-env:UserInstallation={profile_uri}',
@@ -515,7 +368,6 @@ def _table_has_visible_borders(tbl):
             if val and val not in ('none', 'nil'):
                 return True
         return False
-    # Nếu bảng dùng tblStyle kiểu TableGrid thì mặc định có viền
     tbl_style = tbl_pr.find(qn('w:tblStyle'))
     if tbl_style is not None:
         style_val = (tbl_style.get(qn('w:val')) or '').lower()
@@ -527,6 +379,7 @@ def _table_has_visible_borders(tbl):
 def extract_docx_preview_html(docx_bytes):
     """Trích xuất bản xem trước HTML giữ căn lề, định dạng chữ và trạng thái viền bảng từ tệp .docx."""
     _require_docx_libs()
+    _validate_docx_bytes(docx_bytes)
     doc = Document(io.BytesIO(docx_bytes))
     parts = [
         '<div style="font-family: \'Times New Roman\', serif; font-size: 13pt; line-height: 1.45; '
@@ -632,7 +485,6 @@ def _find_signature_anchor_targets(doc):
     sig_a_key = False
     sig_b_key = False
 
-    # Ưu tiên cụm "đại diện bên a/b" trong bảng hoặc đoạn văn, lấy lần xuất hiện cuối cùng
     for key, _lbl, p in all_paras:
         txt = (p.text or '').strip().lower()
         if not txt:
@@ -642,17 +494,21 @@ def _find_signature_anchor_targets(doc):
         if re.search(r'(đại\s*diện\s*bên\s*b|bên\s*b\s*ký|cộng\s*tác\s*viên\s*ký)', txt):
             sig_b_key = key
 
-    # Dự phòng nếu mẫu chỉ ghi ngắn gọn "BÊN A" và "BÊN B" trong cùng một bảng ở cuối văn bản
     if (not sig_a_key or not sig_b_key) and doc.tables:
         last_tbl = doc.tables[-1]
+        tbl_idx = len(doc.tables) - 1
+        seen_tcs = set()
         for r_idx, row in enumerate(last_tbl.rows):
             for c_idx, cell in enumerate(row.cells):
+                if cell._tc in seen_tcs:
+                    continue
+                seen_tcs.add(cell._tc)
                 for p_idx, p in enumerate(cell.paragraphs):
                     txt = (p.text or '').strip().lower()
                     if not sig_a_key and txt in ('bên a', 'đại diện bên a'):
-                        sig_a_key = f't_{len(doc.tables) - 1}_r_{r_idx}_c_{c_idx}_p_{p_idx}'
+                        sig_a_key = f't_{tbl_idx}_r_{r_idx}_c_{c_idx}_p_{p_idx}'
                     if not sig_b_key and txt in ('bên b', 'đại diện bên b'):
-                        sig_b_key = f't_{len(doc.tables) - 1}_r_{r_idx}_c_{c_idx}_p_{p_idx}'
+                        sig_b_key = f't_{tbl_idx}_r_{r_idx}_c_{c_idx}_p_{p_idx}'
 
     return sig_a_key, sig_b_key
 
@@ -660,6 +516,7 @@ def _find_signature_anchor_targets(doc):
 def extract_docx_structure(docx_bytes):
     """Trích xuất toàn bộ cấu trúc đoạn văn bản, bảng và vị trí chữ ký tự động của file .docx."""
     _require_docx_libs()
+    _validate_docx_bytes(docx_bytes)
     doc = Document(io.BytesIO(docx_bytes))
     all_items = list(_iter_all_paragraphs(doc))
     para_key_by_el = {p._p: key for key, _lbl, p in all_items}
@@ -700,7 +557,7 @@ def extract_docx_structure(docx_bytes):
             })
 
     sig_a_key, sig_b_key = _find_signature_anchor_targets(doc)
-    has_a, has_b = check_docx_signature_tags(docx_bytes)
+    has_a, has_b = _check_doc_signature_tags(doc)
     return {
         'blocks': blocks,
         'auto_sign_a_key': sig_a_key,
@@ -719,7 +576,6 @@ def _insert_tag_at_offset(paragraph, offset, length, tag_text, auto_space=True):
     length = max(0, min(length, len(full_text) - offset))
 
     if auto_space:
-        # Thêm khoảng trắng nhẹ nếu chèn ngay sát dấu hai chấm hoặc chữ đứng trước/sau
         left_char = full_text[offset - 1] if offset > 0 else ''
         right_char = full_text[offset + length] if (offset + length) < len(full_text) else ''
         prefix_space = ' ' if left_char and not left_char.isspace() else ''
@@ -769,6 +625,7 @@ def _insert_tag_at_offset(paragraph, offset, length, tag_text, auto_space=True):
 def update_docx_paragraph_text(docx_bytes, para_key, new_text):
     """Cập nhật lại nội dung chữ của một đoạn trong file .docx, giữ nguyên định dạng cơ bản của đoạn."""
     _require_docx_libs()
+    _validate_docx_bytes(docx_bytes)
     doc = Document(io.BytesIO(docx_bytes))
     para_map = {base_key: p for base_key, _lbl, p in _iter_all_paragraphs(doc)}
     paragraph = para_map.get(para_key)
@@ -790,17 +647,17 @@ def update_docx_paragraph_text(docx_bytes, para_key, new_text):
 
 
 def apply_placements_to_docx(docx_bytes, placements, auto_sign_anchors=True):
-    """Ghi các hộp trường người dùng đã đặt lên giao diện và tự động gắn hai vùng chữ ký vào file .docx."""
+    """Ghi các hộp trường hợp lệ đã đặt trên giao diện và tự động gắn hai vùng chữ ký vào file .docx."""
     _require_docx_libs()
+    _validate_docx_bytes(docx_bytes)
     doc = Document(io.BytesIO(docx_bytes))
     para_map = {base_key: p for base_key, _lbl, p in _iter_all_paragraphs(doc)}
 
-    # 1. Chèn các thẻ người dùng tự chọn/kéo thả (sắp xếp offset giảm dần trên cùng 1 đoạn)
     per_para = {}
     for item in (placements or []):
         p_key = item.get('para_key')
         code = item.get('code')
-        if not p_key or not code or p_key not in para_map:
+        if not p_key or not code or p_key not in para_map or code not in ALLOWED_PLACEHOLDER_CODES:
             continue
         offset = int(item.get('offset') or 0)
         length = int(item.get('length') or 0)
@@ -814,9 +671,8 @@ def apply_placements_to_docx(docx_bytes, placements, auto_sign_anchors=True):
         for offset, length, tag_text, auto_space in sorted(edits, key=lambda x: x[0], reverse=True):
             _insert_tag_at_offset(paragraph, offset, length, tag_text, auto_space=auto_space)
 
-    # 2. Tự động gắn vùng chữ ký Bên A và Bên B nếu chưa có trong văn bản
     if auto_sign_anchors:
-        has_a, has_b = check_docx_signature_tags(docx_bytes)
+        has_a, has_b = _check_doc_signature_tags(doc)
         placed_codes = {item.get('code') for item in (placements or [])}
         sig_a_key, sig_b_key = _find_signature_anchor_targets(doc)
 

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-import logging
+import os
 import re
 
 from odoo import _, api, fields, models
@@ -7,17 +7,22 @@ from odoo.exceptions import UserError, ValidationError
 from odoo.tools import email_normalize
 from odoo.tools.mimetypes import guess_mimetype
 
-_logger = logging.getLogger(__name__)
-
 TH_CONTRACT_ALLOWED_EXTENSIONS = ('.pdf', '.jpg', '.jpeg', '.png')
+TH_CONTRACT_ALLOWED_MIME_BY_EXT = {
+    '.pdf': {'application/pdf'},
+    '.jpg': {'image/jpeg'},
+    '.jpeg': {'image/jpeg'},
+    '.png': {'image/png'},
+}
 
 
 class ThCollaboratorProfile(models.Model):
     """Quản lý hồ sơ định danh và liên hệ của Cộng tác viên (CTV)."""
     _name = 'th.collaborator.profile'
     _description = 'Cộng tác viên'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'th.collaborator.mail.stat.mixin']
     _order = 'th_sequence, id desc'
+    _mail_stat_field = 'th_collaborator_id'
 
     th_sequence = fields.Integer(
         string='Số thứ tự CTV', default=0, tracking=True, copy=False)
@@ -41,12 +46,6 @@ class ThCollaboratorProfile(models.Model):
         ('L3', 'L3'),
         ('L4', 'L4'),
     ], string='Cấp độ hồ sơ', default='L0', tracking=True, index=True)
-    th_is_qualified_for_contract = fields.Boolean(
-        string='Đủ điều kiện ký HĐ',
-        compute='_compute_qualified_for_contract',
-        store=True,
-        index=True
-    )
 
     th_identification_id = fields.Char(string='Số CCCD', index=True, tracking=True)
     th_id_issue_date = fields.Date(string='Ngày cấp CCCD', tracking=True)
@@ -75,12 +74,6 @@ class ThCollaboratorProfile(models.Model):
     th_contract_count = fields.Integer(
         string='Số lượng hợp đồng', compute='_compute_contract_counts')
 
-    th_mail_sent_count = fields.Integer(string='Đã gửi', compute='_compute_mail_statistics')
-    th_mail_delivered_count = fields.Integer(string='Đã nhận (SL)', compute='_compute_mail_statistics')
-    th_mail_failed_count = fields.Integer(string='Lỗi (SL)', compute='_compute_mail_statistics')
-    th_mail_delivered_ratio = fields.Integer(string='Đã nhận', compute='_compute_mail_statistics')
-    th_mail_failed_ratio = fields.Integer(string='Lỗi', compute='_compute_mail_statistics')
-
     _sql_constraints = [
         ('th_phone_normalized_uniq', 'unique(th_phone_normalized)',
          'Số điện thoại đã tồn tại ở một CTV khác.'),
@@ -88,15 +81,20 @@ class ThCollaboratorProfile(models.Model):
 
     @api.depends('th_contract_ids')
     def _compute_contract_counts(self):
-        """Đếm tổng số lượng hợp đồng của CTV."""
+        """Đếm tổng số lượng hợp đồng của CTV bằng truy vấn read_group."""
         for rec in self:
-            rec.th_contract_count = len(rec.th_contract_ids)
-
-    @api.depends('th_profile_level')
-    def _compute_qualified_for_contract(self):
-        """Đánh dấu CTV đã đạt cấp độ L4 sẵn sàng ký kết hợp đồng."""
+            rec.th_contract_count = 0
+        ids = [r.id for r in self if r.id]
+        if not ids:
+            return
+        groups = self.env['th.collaborator.contract'].read_group(
+            [('th_collaborator_id', 'in', ids)],
+            ['th_collaborator_id'],
+            ['th_collaborator_id'],
+        )
+        count_map = {g['th_collaborator_id'][0]: g['th_collaborator_id_count'] for g in groups if g.get('th_collaborator_id')}
         for rec in self:
-            rec.th_is_qualified_for_contract = (rec.th_profile_level == 'L4')
+            rec.th_contract_count = count_map.get(rec.id, 0)
 
     def action_create_contract_from_template(self):
         """Mở wizard tạo và soạn hợp đồng từ mẫu cho CTV đạt cấp độ L4."""
@@ -124,12 +122,16 @@ class ThCollaboratorProfile(models.Model):
 
     @api.model
     def _is_allowed_contract_file(self, file_name, content=None, mimetype=None):
-        """Kiểm tra định dạng file hợp đồng chỉ chấp nhận PDF hoặc ảnh."""
-        if not (file_name or '').lower().endswith(TH_CONTRACT_ALLOWED_EXTENSIONS):
+        """Kiểm tra định dạng file hợp đồng khớp chặt chẽ giữa phần mở rộng và magic bytes PDF/JPG/PNG."""
+        ext = os.path.splitext((file_name or '').strip().lower())[1]
+        allowed_mimes = TH_CONTRACT_ALLOWED_MIME_BY_EXT.get(ext)
+        if not allowed_mimes:
             return False
         if content is not None:
+            if ext == '.pdf' and not content[:5].startswith(b'%PDF-'):
+                return False
             mimetype = guess_mimetype(content)
-        return bool(mimetype) and (mimetype == 'application/pdf' or mimetype.startswith('image/'))
+        return bool(mimetype) and mimetype in allowed_mimes
 
     @api.depends('th_phone')
     def th_compute_phone_normalized(self):
@@ -154,14 +156,12 @@ class ThCollaboratorProfile(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         """Khởi tạo hồ sơ CTV, đảm bảo chỉ Quản lý mới được chỉ định người phụ trách khác."""
-        is_manager = self.env.user.has_group('th_collaborator.th_role_collaborator_manager') or self.env.is_superuser() or self.env.su
+        is_manager = self.env.user.has_group('th_collaborator.th_role_collaborator_manager') or self.env.is_superuser()
         if not is_manager:
             current_user_id = self.env.user.id
             for vals in vals_list:
-                # Nếu không phải Quản lý và chỉ định người phụ trách khác tài khoản hiện tại
                 if 'user_id' in vals and vals.get('user_id') and vals.get('user_id') != current_user_id:
                     raise UserError(_('Chỉ người dùng có quyền Quản lý mới được phép phân công Người phụ trách CTV cho nhân sự khác.'))
-                # Đảm bảo mặc định người phụ trách là tài khoản hiện tại nếu chưa được gán
                 if not vals.get('user_id'):
                     vals['user_id'] = current_user_id
         return super().create(vals_list)
@@ -169,35 +169,25 @@ class ThCollaboratorProfile(models.Model):
     def write(self, vals):
         """Cập nhật hồ sơ CTV, chỉ cho phép Quản lý thay đổi Người phụ trách và đồng bộ thông tin sang hợp đồng chưa duyệt."""
         if 'user_id' in vals:
-            is_manager = self.env.user.has_group('th_collaborator.th_role_collaborator_manager') or self.env.is_superuser() or self.env.su
+            is_manager = self.env.user.has_group('th_collaborator.th_role_collaborator_manager') or self.env.is_superuser()
             if not is_manager:
                 for rec in self:
-                    new_user_id = vals.get('user_id')
-                    if new_user_id != rec.user_id.id:
+                    if vals.get('user_id') != rec.user_id.id:
                         raise UserError(_('Chỉ người dùng có quyền Quản lý mới được phép thay đổi Người phụ trách CTV.'))
         res = super().write(vals)
 
-        # Đồng bộ thông tin liên hệ (SĐT, Email, Email CC) sang các hợp đồng chưa được duyệt pháp chế
         contact_fields = {'th_phone', 'th_email', 'th_email_cc'}
         changed_contacts = contact_fields.intersection(vals.keys())
-        if changed_contacts:
-            for profile in self:
-                # Chỉ cập nhật các hợp đồng đang ở trạng thái Dự thảo hoặc Chờ duyệt
-                # Tuyệt đối không thay đổi trên các hợp đồng đã được Pháp chế phê duyệt (approved, sent, submitted, pending_sign, close, cancel...)
-                unapproved_contracts = self.env['th.collaborator.contract'].search([
-                    ('th_collaborator_id', '=', profile.id),
-                    ('state', 'in', ('draft', 'legal_review')),
-                ])
-                if unapproved_contracts:
-                    contract_vals = {}
-                    if 'th_phone' in changed_contacts:
-                        contract_vals['th_phone'] = profile.th_phone
-                    if 'th_email' in changed_contacts:
-                        contract_vals['th_email'] = profile.th_email
-                    if 'th_email_cc' in changed_contacts:
-                        contract_vals['th_email_cc'] = profile.th_email_cc
-                    if contract_vals:
-                        unapproved_contracts.write(contract_vals)
+        if changed_contacts and self.ids:
+            unapproved_contracts = self.env['th.collaborator.contract'].search([
+                ('th_collaborator_id', 'in', self.ids),
+                ('state', 'in', ('draft', 'legal_review')),
+            ])
+            for contract in unapproved_contracts:
+                profile = contract.th_collaborator_id
+                contract_vals = {fname: profile[fname] for fname in changed_contacts}
+                if contract_vals:
+                    contract.write(contract_vals)
         return res
 
     def action_open_collaborator_contracts(self):
@@ -213,60 +203,4 @@ class ThCollaboratorProfile(models.Model):
                 'default_th_collaborator_id': self.id,
                 'default_user_id': self.user_id.id if self.user_id else False,
             },
-        }
-
-    def _compute_mail_statistics(self):
-        """Tính toán thống kê số lượng và tỷ lệ email đã gửi cho CTV này."""
-        MailSent = self.env['th.collaborator.mail.sent']
-        for profile in self:
-            mails = MailSent.search([('th_collaborator_id', '=', profile.id)])
-            sent_count = len(mails.filtered(lambda m: m.state in ('sent', 'outgoing', 'exception')))
-            delivered_count = len(mails.filtered(lambda m: m.state == 'sent'))
-            failed_count = len(mails.filtered(lambda m: m.state == 'exception'))
-
-            profile.th_mail_sent_count = sent_count
-            profile.th_mail_delivered_count = delivered_count
-            profile.th_mail_failed_count = failed_count
-
-            if sent_count > 0:
-                profile.th_mail_delivered_ratio = int(100 * delivered_count / sent_count)
-                profile.th_mail_failed_ratio = int(100 * failed_count / sent_count)
-            else:
-                profile.th_mail_delivered_ratio = 0
-                profile.th_mail_failed_ratio = 0
-
-    def th_action_view_sent_mails(self):
-        """Mở danh sách toàn bộ email đã gửi cho CTV này."""
-        self.ensure_one()
-        return {
-            'name': _('Email đã gửi - CTV %s') % self.name,
-            'type': 'ir.actions.act_window',
-            'res_model': 'th.collaborator.mail.sent',
-            'view_mode': 'tree,form',
-            'domain': [('th_collaborator_id', '=', self.id)],
-            'context': {'create': False, 'edit': False, 'delete': False},
-        }
-
-    def th_action_view_delivered_mails(self):
-        """Mở danh sách email đã gửi thành công (sent) cho CTV này."""
-        self.ensure_one()
-        return {
-            'name': _('Email đã nhận - CTV %s') % self.name,
-            'type': 'ir.actions.act_window',
-            'res_model': 'th.collaborator.mail.sent',
-            'view_mode': 'tree,form',
-            'domain': [('th_collaborator_id', '=', self.id), ('state', '=', 'sent')],
-            'context': {'create': False, 'edit': False, 'delete': False},
-        }
-
-    def th_action_view_failed_mails(self):
-        """Mở danh sách email bị lỗi khi gửi cho CTV này."""
-        self.ensure_one()
-        return {
-            'name': _('Email lỗi - CTV %s') % self.name,
-            'type': 'ir.actions.act_window',
-            'res_model': 'th.collaborator.mail.sent',
-            'view_mode': 'tree,form',
-            'domain': [('th_collaborator_id', '=', self.id), ('state', '=', 'exception')],
-            'context': {'create': False, 'edit': False, 'delete': False},
         }

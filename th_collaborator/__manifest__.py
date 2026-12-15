@@ -38,9 +38,11 @@
     'assets': {
         'web.assets_backend': [
             'th_collaborator/static/src/scss/th_collaborator.scss',
-            'th_collaborator/static/src/js/th_collaborator_statusbar.js',
             'th_collaborator/static/src/js/th_docx_mapper_field.js',
             'th_collaborator/static/src/xml/th_docx_mapper_field.xml',
+        ],
+        'web.assets_frontend': [
+            'th_collaborator/static/src/js/th_collaborator_upload.js',
         ],
     },
     'installable': True,

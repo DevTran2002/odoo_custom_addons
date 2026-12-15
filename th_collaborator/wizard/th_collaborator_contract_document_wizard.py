@@ -1,7 +1,10 @@
 # -*- coding: utf-8 -*-
+import base64
+
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
-from odoo.fields import Command
+
+MAX_DOCUMENT_FILE_BYTES = 20 * 1024 * 1024
 
 
 class ThCollaboratorContractDocumentWizard(models.TransientModel):
@@ -30,18 +33,23 @@ class ThCollaboratorContractDocumentWizard(models.TransientModel):
         string='Tên hiển thị tài liệu', compute='_compute_name', store=True, readonly=True)
     th_notes = fields.Text(string='Ghi chú')
 
+    def _validate_filename_against_contract(self):
+        """Đối chiếu mã hợp đồng và SĐT trích xuất từ tên tệp với hợp đồng mục tiêu."""
+        self.ensure_one()
+        phone, code, _custom = self.env['th.collaborator.contract'].th_extract_file_info(self.th_file_name)
+        contract = self.th_contract_id
+        contract_code = (contract.th_code or '').strip()
+        Profile = self.env['th.collaborator.profile']
+        contract_phone = Profile._normalize_phone(contract.th_phone or contract.th_collaborator_id.th_phone or '')
+        return phone, code, contract_code, contract_phone
+
     @api.onchange('th_file_name')
     def _onchange_th_file_name(self):
         """Tự động kiểm tra tính hợp lệ của tên tệp tải lên so với hợp đồng mục tiêu."""
         if self.th_file_name:
             self.name = self.th_file_name
-            phone, code, _custom = self.env['th.collaborator.contract'].th_extract_file_info(self.th_file_name)
-            contract = self.th_contract_id
-            if contract:
-                contract_code = (contract.th_code or '').strip()
-                Profile = self.env['th.collaborator.profile']
-                contract_phone = Profile._normalize_phone(contract.th_phone or contract.th_collaborator_id.th_phone or '')
-
+            if self.th_contract_id:
+                phone, code, contract_code, contract_phone = self._validate_filename_against_contract()
                 if not phone or not code:
                     return {
                         'warning': {
@@ -56,7 +64,7 @@ class ThCollaboratorContractDocumentWizard(models.TransientModel):
                         'warning': {
                             'title': _('Cảnh báo không khớp thông tin hợp đồng!'),
                             'message': _('Tệp vừa chọn có Mã HĐ "%s" và SĐT "%s", KHÔNG KHỚP với Hợp đồng đang mở (Mã HĐ: "%s" - SĐT: "%s" - CTV: %s). Vui lòng kiểm tra lại để tránh nạp nhầm!') % (
-                                code, phone, contract_code, contract_phone, contract.th_collaborator_id.name
+                                code, phone, contract_code, contract_phone, self.th_contract_id.th_collaborator_id.name
                             )
                         }
                     }
@@ -68,7 +76,7 @@ class ThCollaboratorContractDocumentWizard(models.TransientModel):
             rec.name = rec.th_file_name or False
 
     def action_confirm_upload(self):
-        """Xử lý khởi tạo tài liệu hợp đồng và liên kết vào hợp đồng mục tiêu thông qua hàm base dùng chung."""
+        """Kiểm tra định dạng, dung lượng, đối chiếu tên tệp và nạp vào hợp đồng mục tiêu."""
         self.ensure_one()
         if not self.th_document_type:
             raise UserError(_('Vui lòng chọn Phân loại bản ký.'))
@@ -77,23 +85,23 @@ class ThCollaboratorContractDocumentWizard(models.TransientModel):
         if not self.th_file_name:
             raise UserError(_('Không xác định được tên tệp hợp đồng tải lên.'))
 
+        raw_bytes = base64.b64decode(self.th_file)
+        if len(raw_bytes) > MAX_DOCUMENT_FILE_BYTES:
+            raise UserError(_('Tệp tải lên vượt quá dung lượng tối đa cho phép (20 MB).'))
+        if not self.env['th.collaborator.profile']._is_allowed_contract_file(self.th_file_name, content=raw_bytes):
+            raise UserError(_('Định dạng tệp "%s" không hợp lệ. Chỉ chấp nhận PDF, JPG hoặc PNG.') % self.th_file_name)
+
         contract = self.th_contract_id
         if contract.th_is_readonly or contract.state in ('close', 'cancel'):
             raise UserError(_('Hợp đồng "%s" đã ở trạng thái Hoàn tất hoặc Đã hủy, không thể tải lên thêm tệp.') % contract.name)
 
-        # Chỉ cho phép nạp tệp hợp đồng công ty khi hợp đồng đang ở trạng thái Dự thảo hoặc Chờ pháp chế duyệt
         if self.th_document_type in ('company_raw', 'company_signed') and contract.state not in ('draft', 'legal_review'):
             state_label = dict(contract._fields['state'].selection).get(contract.state, contract.state)
             raise UserError(_('Hợp đồng "%s" đang ở trạng thái "%s". Chỉ được upload tệp hợp đồng khi hợp đồng ở trạng thái Dự thảo hoặc Chờ pháp chế duyệt!') % (
                 contract.name, state_label
             ))
 
-        # Bắt buộc tên tệp phải chứa đầy đủ cả Mã HĐ và SĐT CTV theo quy chuẩn [Mã HĐ]-[SĐT]-[Tên CTV]
-        phone, code, _custom = self.env['th.collaborator.contract'].th_extract_file_info(self.th_file_name)
-        contract_code = (contract.th_code or '').strip()
-        Profile = self.env['th.collaborator.profile']
-        contract_phone = Profile._normalize_phone(contract.th_phone or contract.th_collaborator_id.th_phone or '')
-
+        phone, code, contract_code, contract_phone = self._validate_filename_against_contract()
         if not phone or not code:
             raise UserError(_('Tên tệp tải lên bắt buộc phải chứa đầy đủ cả Mã HĐ và Số điện thoại CTV theo quy chuẩn [Mã HĐ]-[SĐT]-[Tên CTV] (Ví dụ: %s-%s-Nguyen Van A.pdf). Tên tệp hiện tại: "%s"') % (
                 contract_code or _('MãHĐ'), contract_phone or _('SĐT'), self.th_file_name
@@ -110,12 +118,9 @@ class ThCollaboratorContractDocumentWizard(models.TransientModel):
             ))
 
         display_name = self.name or self.th_file_name or _('Tài liệu hợp đồng')
-
-        # Sử dụng hàm base dùng chung trên contract để tạo document, gắn attachment và log Chatter
         contract.th_attach_document_file(
             (display_name, self.th_file),
             document_type=self.th_document_type,
             notes=self.th_notes
         )
-
         return {'type': 'ir.actions.act_window_close'}

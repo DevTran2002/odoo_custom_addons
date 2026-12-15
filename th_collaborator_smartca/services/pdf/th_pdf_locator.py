@@ -91,7 +91,7 @@ def _find_by_anchor_tag(doc, side):
 
 
 def _find_by_label_fallback(doc, side):
-    """Tầng 2: Quét 2 trang cuối tìm cụm nhãn 'ĐẠI DIỆN BÊN A/B' và đặt khung ký ngay bên dưới từ 22 pt đến 87 pt."""
+    """Tầng 2: Quét 2 trang cuối theo từng dòng văn bản tìm 'ĐẠI DIỆN BÊN A/B' để tránh gộp nhầm 2 cột bảng."""
     pattern = LABEL_PATTERNS[side]
     total_pages = len(doc)
     start_idx = max(0, total_pages - 2)
@@ -99,19 +99,23 @@ def _find_by_label_fallback(doc, side):
     for page_idx in range(start_idx, total_pages):
         page = doc[page_idx]
         page_rect = page.rect
-        blocks = page.get_text('blocks')
-        for b in blocks:
-            text_norm = re.sub(r'\s+', ' ', (b[4] or '')).strip()
-            if pattern.search(text_norm):
-                cx = (b[0] + b[2]) / 2.0
-                label_bottom_top_left = b[3]
-                cy_top_left = label_bottom_top_left + 22.0 + (BOX_HEIGHT / 2.0)
-                pdf_rect = _top_left_center_to_pdf_rect(cx, cy_top_left, page_rect.width, page_rect.height)
-                found = {
-                    'page': page_idx + 1,
-                    'rect': pdf_rect,
-                    'source': 'label_fallback',
-                }
+        page_dict = page.get_text('dict') or {}
+        for block in page_dict.get('blocks', []):
+            for line in block.get('lines', []):
+                line_text = ' '.join(
+                    (span.get('text') or '') for span in line.get('spans', [])
+                )
+                text_norm = re.sub(r'\s+', ' ', line_text).strip()
+                if pattern.search(text_norm):
+                    bbox = line.get('bbox') or block.get('bbox')
+                    cx = (bbox[0] + bbox[2]) / 2.0
+                    cy_top_left = bbox[3] + 22.0 + (BOX_HEIGHT / 2.0)
+                    pdf_rect = _top_left_center_to_pdf_rect(cx, cy_top_left, page_rect.width, page_rect.height)
+                    found = {
+                        'page': page_idx + 1,
+                        'rect': pdf_rect,
+                        'source': 'label_fallback',
+                    }
     return found
 
 
@@ -130,15 +134,28 @@ def _find_by_config_fallback(doc, side, fallback_config):
     parsed_rect = _parse_rect_string(raw_rect) if isinstance(raw_rect, str) else raw_rect
     if not parsed_rect or len(parsed_rect) != 4:
         return None
+    try:
+        vals = [round(float(x), 2) for x in parsed_rect]
+    except (ValueError, TypeError):
+        return None
 
-    page_num = int(raw_page or -1)
+    try:
+        page_num = int(raw_page or -1)
+    except (ValueError, TypeError):
+        page_num = -1
     if page_num <= 0:
         page_num = total_pages
     page_num = max(1, min(page_num, total_pages))
 
+    page_rect = doc[page_num - 1].rect
+    llx = _clamp(vals[0], 0.0, page_rect.width)
+    lly = _clamp(vals[1], 0.0, page_rect.height)
+    urx = _clamp(vals[2], llx + 1.0, page_rect.width)
+    ury = _clamp(vals[3], lly + 1.0, page_rect.height)
+
     return {
         'page': page_num,
-        'rect': [round(float(x), 2) for x in parsed_rect],
+        'rect': [round(llx, 2), round(lly, 2), round(urx, 2), round(ury, 2)],
         'source': 'config_fallback',
     }
 
@@ -149,7 +166,10 @@ def locate_signature_boxes(pdf_bytes, fallback_config=None, sides=('company', 'c
     if not pdf_bytes:
         raise UserError(_('Không có dữ liệu tệp PDF để quét tọa độ chữ ký.'))
 
-    doc = fitz.open(stream=pdf_bytes, filetype='pdf')
+    try:
+        doc = fitz.open(stream=pdf_bytes, filetype='pdf')
+    except Exception:
+        raise UserError(_('Tệp PDF hợp đồng không hợp lệ hoặc bị hỏng cấu trúc.'))
     try:
         if len(doc) == 0:
             raise UserError(_('Tệp PDF hợp đồng không có trang nào hợp lệ.'))

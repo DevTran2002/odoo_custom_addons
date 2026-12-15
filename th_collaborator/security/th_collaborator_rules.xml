@@ -120,6 +120,83 @@
             <field name="perm_create" eval="1"/>
             <field name="perm_unlink" eval="1"/>
         </record>
+        <!-- Quyền cơ sở: Chỉ thao tác trên dữ liệu thuộc phạm vi phụ trách hoặc được phân công -->
+        <record id="th_collaborator_profile_base_user_rule" model="ir.rule">
+            <field name="name">Cộng tác viên: Quyền cơ sở chỉ xem hồ sơ phụ trách</field>
+            <field name="model_id" ref="model_th_collaborator_profile"/>
+            <field name="groups" eval="[(4, ref('th_access_collaborator_user'))]"/>
+            <field name="domain_force">[('user_id', '=', user.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="1"/>
+            <field name="perm_create" eval="1"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_contract_base_user_rule" model="ir.rule">
+            <field name="name">Hợp đồng: Quyền cơ sở chỉ xem hợp đồng phụ trách</field>
+            <field name="model_id" ref="model_th_collaborator_contract"/>
+            <field name="groups" eval="[(4, ref('th_access_collaborator_user'))]"/>
+            <field name="domain_force">[('th_collaborator_id.user_id', '=', user.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="1"/>
+            <field name="perm_create" eval="1"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_contract_document_base_user_rule" model="ir.rule">
+            <field name="name">Tệp hợp đồng: Quyền cơ sở chỉ xem tệp phụ trách</field>
+            <field name="model_id" ref="model_th_collaborator_contract_document"/>
+            <field name="groups" eval="[(4, ref('th_access_collaborator_user'))]"/>
+            <field name="domain_force">[('th_contract_id.th_collaborator_id.user_id', '=', user.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="1"/>
+            <field name="perm_create" eval="1"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_mail_sent_base_user_rule" model="ir.rule">
+            <field name="name">Mail đã gửi: Quyền cơ sở chỉ xem mail phụ trách</field>
+            <field name="model_id" ref="model_th_collaborator_mail_sent"/>
+            <field name="groups" eval="[(4, ref('th_access_collaborator_user'))]"/>
+            <field name="domain_force">[('th_contract_id.th_collaborator_id.user_id', '=', user.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_contract_draft_base_user_rule" model="ir.rule">
+            <field name="name">Phiếu soạn HĐ: Quyền cơ sở chỉ xem phiếu soạn phụ trách hoặc được phân công duyệt</field>
+            <field name="model_id" ref="model_th_collaborator_contract_draft"/>
+            <field name="groups" eval="[(4, ref('th_access_collaborator_user'))]"/>
+            <field name="domain_force">['|', ('user_id', '=', user.id), ('th_approver_ids.th_user_id', '=', user.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="1"/>
+            <field name="perm_create" eval="1"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_contract_draft_approver_base_user_rule" model="ir.rule">
+            <field name="name">Người duyệt phiếu soạn: Quyền cơ sở chỉ thao tác dòng duyệt của mình hoặc phiếu phụ trách</field>
+            <field name="model_id" ref="model_th_collaborator_contract_draft_approver"/>
+            <field name="groups" eval="[(4, ref('th_access_collaborator_user'))]"/>
+            <field name="domain_force">['|', ('th_user_id', '=', user.id), ('th_draft_id.user_id', '=', user.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="1"/>
+            <field name="perm_create" eval="1"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_contract_draft_approver_manager_rule" model="ir.rule">
+            <field name="name">Người duyệt phiếu soạn: Cấp trên xem và quản lý toàn bộ</field>
+            <field name="model_id" ref="model_th_collaborator_contract_draft_approver"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_legal'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="1"/>
+            <field name="perm_create" eval="1"/>
+            <field name="perm_unlink" eval="1"/>
+        </record>
     </data>
 </odoo>
 

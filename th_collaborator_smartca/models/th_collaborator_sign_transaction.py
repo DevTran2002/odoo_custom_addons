@@ -2,8 +2,6 @@
 import base64
 import json
 import logging
-import os
-import time
 import uuid
 from datetime import timedelta
 
@@ -134,6 +132,62 @@ class ThCollaboratorSignTransaction(models.Model):
                 rec.th_prepared_attachment_id = False
                 att.sudo().unlink()
 
+    def _th_mark_tx_terminal_state(self, state, error_code, error_message, confirm_method=None, response_payload=None, request_payload=None, notify=False):
+        """Dọn tệp tạm và cập nhật đồng bộ trạng thái kết thúc cho giao dịch và hợp đồng liên quan."""
+        now = fields.Datetime.now()
+        contract_state_map = {
+            'rejected': 'rejected',
+            'expired': 'expired',
+        }
+        for tx in self:
+            tx._th_cleanup_prepared_attachment()
+            vals = {
+                'state': state,
+                'th_error_code': error_code,
+                'th_error_message': error_message,
+                'th_completed_at': now,
+            }
+            if confirm_method:
+                vals['th_confirm_method'] = confirm_method
+            if request_payload is not None:
+                vals['th_request_payload'] = request_payload
+            if response_payload is not None:
+                vals['th_response_payload'] = response_payload
+            tx.write(vals)
+
+            contract_vals = {'th_last_sign_error': error_message}
+            if tx.th_sign_side == 'company':
+                contract_vals['th_company_sign_state'] = 'error'
+            else:
+                contract_vals['th_ctv_sign_state'] = contract_state_map.get(state, 'error')
+            tx.th_contract_id.sudo().write(contract_vals)
+            if notify and error_message:
+                tx._th_notify_sign_error(error_message)
+
+    def _th_upsert_signed_document(self, contract, doc_type, file_name, pdf_bytes, uploaded_by, notes):
+        """Tạo mới hoặc ghi đè tệp PDF kết quả ký số trong danh sách tài liệu của hợp đồng."""
+        raw_b64 = base64.b64encode(pdf_bytes)
+        DocModel = self.env['th.collaborator.contract.document'].sudo()
+        existing_doc = contract.th_document_ids.filtered(lambda d: d.th_document_type == doc_type)[:1]
+        if existing_doc:
+            existing_doc.write({
+                'name': file_name,
+                'th_file': raw_b64,
+                'th_file_name': file_name,
+                'th_upload_date': fields.Datetime.now(),
+                'th_notes': notes,
+            })
+            return existing_doc
+        return DocModel.create({
+            'name': file_name,
+            'th_contract_id': contract.id,
+            'th_document_type': doc_type,
+            'th_file': raw_b64,
+            'th_file_name': file_name,
+            'th_uploaded_by': uploaded_by,
+            'th_notes': notes,
+        })
+
     @api.model
     def _th_reclaim_stale_processing(self, contract_ids=None, max_age_minutes=10):
         """Thu hồi các giao dịch bị kẹt ở trạng thái processing quá thời hạn do worker ngắt đột ngột."""
@@ -145,25 +199,9 @@ class ThCollaboratorSignTransaction(models.Model):
         if contract_ids:
             domain.append(('th_contract_id', 'in', list(contract_ids)))
         stale_txs = self.sudo().search(domain)
-        for tx in stale_txs:
-            tx._th_cleanup_prepared_attachment()
+        if stale_txs:
             msg = _('Giao dịch ký số bị gián đoạn quá %s phút và đã được hệ thống thu hồi để cho phép ký lại.') % max_age_minutes
-            tx.write({
-                'state': 'failed',
-                'th_error_code': 'STALE_PROCESSING',
-                'th_error_message': msg,
-                'th_completed_at': fields.Datetime.now(),
-            })
-            if tx.th_sign_side == 'company':
-                tx.th_contract_id.sudo().write({
-                    'th_company_sign_state': 'error',
-                    'th_last_sign_error': msg,
-                })
-            else:
-                tx.th_contract_id.sudo().write({
-                    'th_ctv_sign_state': 'error',
-                    'th_last_sign_error': msg,
-                })
+            stale_txs._th_mark_tx_terminal_state('failed', 'STALE_PROCESSING', msg)
         return len(stale_txs)
 
     def _th_notify_sign_error(self, error_message):
@@ -220,11 +258,11 @@ class ThCollaboratorSignTransaction(models.Model):
             pdf_bytes,
             boxes['company'],
             config.th_eseal_cert_b64,
-            cert_chain_b64=cert_chain,
             signer_meta=signer_meta,
             visual_opts=visual_opts,
         )
 
+        self._th_cleanup_prepared_attachment()
         att = self.env['ir.attachment'].sudo().create({
             'name': f'prepared_company_{self.th_doc_id}.pdf',
             'raw': prepared_bytes,
@@ -238,11 +276,11 @@ class ThCollaboratorSignTransaction(models.Model):
             'th_hash_value': second_hash_hex,
             'th_cert_serial': config.th_eseal_serial_number,
             'th_cert_subject': config.th_eseal_cert_subject,
+            'th_cert_issuer': 'VNPT Certification Authority',
             'th_cert_b64': config.th_eseal_cert_b64,
             'th_cert_chain_json': config.th_eseal_cert_chain_json,
             'th_signer_uid': config.th_eseal_user_id,
         })
-        return second_hash_hex
 
     def _th_finalize_company_signed_pdf(self):
         """Nhúng chữ ký RSA eSeal đã lưu vào tệp tạm prepared_pdf thành bản company_signed và dọn tệp tạm."""
@@ -263,28 +301,14 @@ class ThCollaboratorSignTransaction(models.Model):
         )
 
         file_name = f'{contract.th_code or contract.id}_company_signed.pdf'
-        raw_b64 = base64.b64encode(signed_bytes)
-        DocModel = self.env['th.collaborator.contract.document'].sudo()
-        existing_doc = contract.th_document_ids.filtered(lambda d: d.th_document_type == 'company_signed')[:1]
-        if existing_doc:
-            existing_doc.write({
-                'name': file_name,
-                'th_file': raw_b64,
-                'th_file_name': file_name,
-                'th_upload_date': fields.Datetime.now(),
-                'th_notes': _('Ký số eSeal Bên A tự động qua VNPT SmartCA (doc_id: %s).') % self.th_doc_id,
-            })
-            result_doc = existing_doc
-        else:
-            result_doc = DocModel.create({
-                'name': file_name,
-                'th_contract_id': contract.id,
-                'th_document_type': 'company_signed',
-                'th_file': raw_b64,
-                'th_file_name': file_name,
-                'th_uploaded_by': 'company',
-                'th_notes': _('Ký số eSeal Bên A tự động qua VNPT SmartCA (doc_id: %s).') % self.th_doc_id,
-            })
+        result_doc = self._th_upsert_signed_document(
+            contract,
+            'company_signed',
+            file_name,
+            signed_bytes,
+            'company',
+            _('Ký số eSeal Bên A tự động qua VNPT SmartCA (doc_id: %s).') % self.th_doc_id,
+        )
 
         if result_doc.th_attachment_id and result_doc.th_attachment_id not in contract.th_company_attachment_ids:
             contract.write({'th_company_attachment_ids': [Command.link(result_doc.th_attachment_id.id)]})
@@ -318,17 +342,7 @@ class ThCollaboratorSignTransaction(models.Model):
 
         config = txs[0].th_config_id or self.env['th.collaborator.smartca.config']._get_active_config()
         if not config:
-            for tx in txs:
-                tx.write({
-                    'state': 'failed',
-                    'th_error_code': 'NO_CONFIG',
-                    'th_error_message': _('Không tìm thấy cấu hình VNPT SmartCA đang kích hoạt.'),
-                    'th_completed_at': fields.Datetime.now(),
-                })
-                tx.th_contract_id.sudo().write({
-                    'th_company_sign_state': 'error',
-                    'th_last_sign_error': _('Chưa kích hoạt cấu hình VNPT SmartCA.'),
-                })
+            txs._th_mark_tx_terminal_state('failed', 'NO_CONFIG', _('Không tìm thấy cấu hình VNPT SmartCA đang kích hoạt.'))
             return
 
         job_uuid = self.env.context.get('job_uuid') or ''
@@ -336,6 +350,15 @@ class ThCollaboratorSignTransaction(models.Model):
         already_signed_txs = self.env['th.collaborator.sign.transaction'].sudo()
 
         for tx in txs:
+            if tx.th_contract_id.state in ('close', 'cancel'):
+                tx._th_cleanup_prepared_attachment()
+                tx.write({
+                    'state': 'cancelled',
+                    'th_completed_at': fields.Datetime.now(),
+                    'th_error_message': _('Hợp đồng đã đóng hoặc bị hủy trước khi ký số.'),
+                })
+                continue
+
             tx.write({
                 'state': 'processing',
                 'th_queue_job_uuid': job_uuid or tx.th_queue_job_uuid,
@@ -345,6 +368,10 @@ class ThCollaboratorSignTransaction(models.Model):
                 already_signed_txs |= tx
                 continue
 
+            if tx.th_prepared_attachment_id and tx.th_prepared_attachment_id.raw and tx.th_hash_value:
+                pending_txs |= tx
+                continue
+
             try:
                 with self.env.cr.savepoint():
                     tx._th_prepare_company_pdf_hash(config)
@@ -352,29 +379,17 @@ class ThCollaboratorSignTransaction(models.Model):
             except Exception as exc:
                 err_msg = str(exc)
                 _logger.warning('Lỗi chuẩn bị PDF Bên A cho HĐ %s: %s', tx.th_contract_id.id, err_msg)
-                tx._th_cleanup_prepared_attachment()
-                tx.write({
-                    'state': 'failed',
-                    'th_error_code': 'PDF_PREPARE_ERROR',
-                    'th_error_message': err_msg,
-                    'th_completed_at': fields.Datetime.now(),
-                })
-                tx.th_contract_id.sudo().write({
-                    'th_company_sign_state': 'error',
-                    'th_last_sign_error': err_msg,
-                })
-                tx._th_notify_sign_error(err_msg)
+                tx._th_mark_tx_terminal_state('failed', 'PDF_PREPARE_ERROR', err_msg, notify=True)
+
+        self.env.cr.commit()
 
         for tx in already_signed_txs:
             try:
                 tx._th_finalize_company_signed_pdf()
                 self.env.cr.commit()
             except Exception as exc:
-                tx.write({
-                    'state': 'failed',
-                    'th_error_code': 'PDF_EMBED_ERROR',
-                    'th_error_message': str(exc),
-                })
+                tx._th_mark_tx_terminal_state('failed', 'PDF_EMBED_ERROR', str(exc), notify=True)
+                self.env.cr.commit()
 
         if not pending_txs:
             return
@@ -388,20 +403,31 @@ class ThCollaboratorSignTransaction(models.Model):
             for tx in pending_txs
         ]
 
-        secrets_map = config._get_decrypted_secrets()
-        client = config._build_client()
+        try:
+            secrets_map = config._get_decrypted_secrets()
+            otp_code = th_crypto_helper.generate_totp(secrets_map['eseal_totp_secret'])
+        except Exception as exc:
+            pending_txs._th_mark_tx_terminal_state('failed', 'TOTP_PREPARE_ERROR', str(exc), notify=True)
+            return
+
         batch_tx_uuid = pending_txs[0].th_transaction_id or str(uuid.uuid4())
-        otp_code = th_crypto_helper.generate_totp(secrets_map['eseal_totp_secret'])
+        req_masked = ''
+        resp_masked = ''
 
         try:
-            res = client.sign_eseal_batch(
-                user_id=config.th_eseal_user_id,
-                password=secrets_map['eseal_password'],
-                cert_serial=config.th_eseal_serial_number,
-                sign_files=sign_files,
-                otp=otp_code,
-                transaction_id=batch_tx_uuid,
-            )
+            with config._build_client() as client:
+                try:
+                    res = client.sign_eseal_batch(
+                        user_id=config.th_eseal_user_id,
+                        password=secrets_map['eseal_password'],
+                        cert_serial=config.th_eseal_serial_number,
+                        sign_files=sign_files,
+                        otp=otp_code,
+                        transaction_id=batch_tx_uuid,
+                    )
+                finally:
+                    req_masked = client.last_request_masked
+                    resp_masked = client.last_response_masked
         except SmartCATransientError as exc:
             max_retries = config.th_max_retries
             current_retry = max(pending_txs.mapped('th_retry_count') or [0])
@@ -415,44 +441,22 @@ class ThCollaboratorSignTransaction(models.Model):
                     'th_next_retry_at': next_at,
                     'th_error_code': exc.code,
                     'th_error_message': exc.message,
-                    'th_request_payload': client.last_request_masked,
-                    'th_response_payload': client.last_response_masked,
+                    'th_request_payload': req_masked,
+                    'th_response_payload': resp_masked,
                 })
                 self.env.cr.commit()
                 raise RetryableJobError(exc.message, seconds=delay, ignore_retry=True)
 
-            pending_txs._th_cleanup_prepared_attachment()
-            pending_txs.write({
-                'state': 'failed',
-                'th_error_code': exc.code,
-                'th_error_message': exc.message,
-                'th_completed_at': fields.Datetime.now(),
-                'th_request_payload': client.last_request_masked,
-                'th_response_payload': client.last_response_masked,
-            })
-            for tx in pending_txs:
-                tx.th_contract_id.sudo().write({
-                    'th_company_sign_state': 'error',
-                    'th_last_sign_error': exc.message,
-                })
-                tx._th_notify_sign_error(exc.message)
+            pending_txs._th_mark_tx_terminal_state(
+                'failed', exc.code, exc.message,
+                request_payload=req_masked, response_payload=resp_masked, notify=True,
+            )
             return
         except SmartCAPermanentError as exc:
-            pending_txs._th_cleanup_prepared_attachment()
-            pending_txs.write({
-                'state': 'failed',
-                'th_error_code': exc.code,
-                'th_error_message': exc.message,
-                'th_completed_at': fields.Datetime.now(),
-                'th_request_payload': client.last_request_masked,
-                'th_response_payload': client.last_response_masked,
-            })
-            for tx in pending_txs:
-                tx.th_contract_id.sudo().write({
-                    'th_company_sign_state': 'error',
-                    'th_last_sign_error': exc.message,
-                })
-                tx._th_notify_sign_error(exc.message)
+            pending_txs._th_mark_tx_terminal_state(
+                'failed', exc.code, exc.message,
+                request_payload=req_masked, response_payload=resp_masked, notify=True,
+            )
             return
 
         signatures_map = res.get('signatures') or {}
@@ -460,73 +464,47 @@ class ThCollaboratorSignTransaction(models.Model):
             sig_info = signatures_map.get(tx.th_doc_id)
             if not sig_info or not sig_info.get('signature_value'):
                 err_msg = _('Phản hồi lô eSeal từ VNPT không có chữ ký cho tài liệu %s.') % tx.th_doc_id
-                tx._th_cleanup_prepared_attachment()
-                tx.write({
-                    'state': 'failed',
-                    'th_error_code': 'MISSING_SIGNATURE',
-                    'th_error_message': err_msg,
-                    'th_completed_at': fields.Datetime.now(),
-                    'th_request_payload': client.last_request_masked,
-                    'th_response_payload': client.last_response_masked,
-                })
-                tx.th_contract_id.sudo().write({
-                    'th_company_sign_state': 'error',
-                    'th_last_sign_error': err_msg,
-                })
+                tx._th_mark_tx_terminal_state(
+                    'failed', 'MISSING_SIGNATURE', err_msg,
+                    request_payload=req_masked, response_payload=resp_masked, notify=True,
+                )
                 continue
 
             tx.write({
                 'th_vnpt_tran_code': res.get('tran_code') or tx.th_vnpt_tran_code,
                 'th_signature_value': sig_info['signature_value'],
                 'th_timestamp_signature': sig_info.get('timestamp_signature') or False,
-                'th_request_payload': client.last_request_masked,
-                'th_response_payload': client.last_response_masked,
+                'th_request_payload': req_masked,
+                'th_response_payload': resp_masked,
             })
             self.env.cr.commit()
 
             try:
                 tx._th_finalize_company_signed_pdf()
                 self.env.cr.commit()
-                if config.th_auto_send_mail_after_company_sign:
+                if config.th_auto_send_mail_after_company_sign and tx.th_contract_id.state != 'cancel':
                     self.with_delay(
                         channel='root.smartca',
-                        max_retries=0,
+                        max_retries=1,
                         description=_('Gửi email mời ký Bên B cho hợp đồng %s') % (tx.th_contract_id.th_code or tx.th_contract_id.id),
                     )._job_send_ctv_invite_mail(tx.th_contract_id.id)
             except Exception as exc:
                 err_msg = _('Lỗi khi nhúng chữ ký Bên A vào PDF: %s') % str(exc)
-                tx.write({
-                    'state': 'failed',
-                    'th_error_code': 'PDF_EMBED_ERROR',
-                    'th_error_message': err_msg,
-                })
-                tx.th_contract_id.sudo().write({
-                    'th_company_sign_state': 'error',
-                    'th_last_sign_error': err_msg,
-                })
+                tx._th_mark_tx_terminal_state('failed', 'PDF_EMBED_ERROR', err_msg, notify=True)
+                self.env.cr.commit()
 
     @api.model
     def _job_watchdog_company_batch(self, batch_uid):
-        """Job canh hạn chạy đúng một lần sau 600 giây để giải phóng các giao dịch bị kẹt ở processing nếu worker chết."""
+        """Job canh hạn chạy đúng một lần sau 660 giây để giải phóng các giao dịch bị kẹt ở processing nếu worker chết."""
         cutoff = fields.Datetime.now() - timedelta(minutes=10)
         stuck_txs = self.sudo().search([
             ('th_batch_uid', '=', batch_uid),
             ('state', '=', 'processing'),
             ('write_date', '<=', cutoff),
         ])
-        for tx in stuck_txs:
-            tx._th_cleanup_prepared_attachment()
+        if stuck_txs:
             msg = _('Giao dịch ký số lô %s bị kẹt ở trạng thái đang xử lý quá 10 phút và đã được tự động thu hồi.') % batch_uid
-            tx.write({
-                'state': 'failed',
-                'th_error_code': 'WATCHDOG_TIMEOUT',
-                'th_error_message': msg,
-                'th_completed_at': fields.Datetime.now(),
-            })
-            tx.th_contract_id.sudo().write({
-                'th_company_sign_state': 'error',
-                'th_last_sign_error': msg,
-            })
+            stuck_txs._th_mark_tx_terminal_state('failed', 'WATCHDOG_TIMEOUT', msg)
 
     @api.model
     def _job_send_ctv_invite_mail(self, contract_id):
@@ -545,10 +523,11 @@ class ThCollaboratorSignTransaction(models.Model):
 
         company_attachments = contract._get_company_mail_attachments()
         if not company_attachments:
+            contract.message_post(body=_('Không thể tự động gửi email mời ký SmartCA do thiếu tệp hợp đồng công ty đã ký.'))
             return
 
         try:
-            attachment_commands, all_attachments = contract._th_merge_mail_attachments(template, company_attachments)
+            attachment_commands, _all_attachments = contract._th_merge_mail_attachments(template, company_attachments)
             email_values = {
                 'email_from': contract.user_id.email_formatted,
                 'reply_to': contract.user_id.email_formatted,
@@ -557,7 +536,7 @@ class ThCollaboratorSignTransaction(models.Model):
             email_cc = contract._get_contract_mail_cc()
             if email_cc:
                 email_values['email_cc'] = email_cc
-            mail_id = template.send_mail(contract.id, force_send=True, email_values=email_values)
+            mail_id = template.sudo().send_mail(contract.id, force_send=True, email_values=email_values)
             mail = self.env['mail.mail'].sudo().browse(mail_id)
             if mail.exists() and mail.state == 'exception':
                 err_detail = mail.failure_reason or _('Máy chủ SMTP báo lỗi khi gửi thư mời ký SmartCA.')
@@ -608,32 +587,22 @@ class ThCollaboratorSignTransaction(models.Model):
         sig_by_name = {s.get('field_name'): s for s in verified_sigs}
         sig_a = sig_by_name.get(th_pdf_service.FIELD_NAME_COMPANY)
         sig_b = sig_by_name.get(th_pdf_service.FIELD_NAME_CTV)
-        if not (sig_a and sig_b and sig_a.get('intact') and sig_a.get('valid') and sig_b.get('intact') and sig_b.get('valid') and sig_b.get('diff_ok')):
+        if not (
+            sig_a and sig_b
+            and sig_a.get('intact') and sig_a.get('valid') and sig_a.get('diff_ok')
+            and sig_b.get('intact') and sig_b.get('valid') and sig_b.get('diff_ok')
+        ):
             raise UserError(_('Tệp PDF sau khi nhúng chữ ký Bên B chưa đạt đủ 2 chữ ký số hợp lệ và nguyên vẹn.'))
 
         file_name = f'{contract.th_code or contract.id}_final_signed.pdf'
-        raw_b64 = base64.b64encode(final_bytes)
-        DocModel = self.env['th.collaborator.contract.document'].sudo()
-        existing_doc = contract.th_document_ids.filtered(lambda d: d.th_document_type == 'final_signed')[:1]
-        if existing_doc:
-            existing_doc.write({
-                'name': file_name,
-                'th_file': raw_b64,
-                'th_file_name': file_name,
-                'th_upload_date': fields.Datetime.now(),
-                'th_notes': _('Hoàn tất đủ 2 chữ ký số VNPT SmartCA (doc_id: %s).') % self.th_doc_id,
-            })
-            result_doc = existing_doc
-        else:
-            result_doc = DocModel.create({
-                'name': file_name,
-                'th_contract_id': contract.id,
-                'th_document_type': 'final_signed',
-                'th_file': raw_b64,
-                'th_file_name': file_name,
-                'th_uploaded_by': 'ctv',
-                'th_notes': _('Hoàn tất đủ 2 chữ ký số VNPT SmartCA (doc_id: %s).') % self.th_doc_id,
-            })
+        result_doc = self._th_upsert_signed_document(
+            contract,
+            'final_signed',
+            file_name,
+            final_bytes,
+            'ctv',
+            _('Hoàn tất đủ 2 chữ ký số VNPT SmartCA (doc_id: %s).') % self.th_doc_id,
+        )
 
         now = fields.Datetime.now()
         duration_ms = int((now - self.th_requested_at).total_seconds() * 1000) if self.th_requested_at else 0
@@ -661,9 +630,15 @@ class ThCollaboratorSignTransaction(models.Model):
         )
 
         config = self.th_config_id or self.env['th.collaborator.smartca.config']._get_active_config()
-        if config and config.th_auto_close_after_ctv_sign and contract.state != 'close':
+        if config and config.th_auto_close_after_ctv_sign and contract.state not in ('close', 'cancel'):
             if contract.th_email and contract.th_final_attachment_id:
-                contract.th_action_send_final_contract_mail()
+                try:
+                    with self.env.cr.savepoint():
+                        contract.th_action_send_final_contract_mail()
+                except Exception as exc:
+                    _logger.warning('Lưu chữ ký CTV thành công nhưng gửi email hoàn tất HĐ %s thất bại: %s', contract.id, str(exc))
+                    contract.write({'state': 'close'})
+                    contract.message_post(body=_('Đã chốt Hoàn tất hợp đồng nhưng gửi email bản hoàn tất cho CTV thất bại: %s') % str(exc))
             else:
                 contract.write({'state': 'close'})
 
@@ -683,95 +658,70 @@ class ThCollaboratorSignTransaction(models.Model):
         if not config:
             return self.state
 
-        client = config._build_client()
+        req_masked = ''
+        resp_masked = ''
         try:
-            status_res = client.get_sign_status(self.th_transaction_id)
+            with config._build_client() as client:
+                try:
+                    status_res = client.get_sign_status(self.th_transaction_id)
+                finally:
+                    req_masked = client.last_request_masked
+                    resp_masked = client.last_response_masked
         except SmartCATransientError as exc:
             _logger.warning('Lỗi tạm thời khi hỏi /status giao dịch %s: %s', self.th_transaction_id, exc.message)
             return self.state
         except SmartCAPermanentError as exc:
-            self._th_cleanup_prepared_attachment()
-            self.write({
-                'state': 'failed',
-                'th_error_code': exc.code,
-                'th_error_message': exc.message,
-                'th_completed_at': fields.Datetime.now(),
-                'th_request_payload': client.last_request_masked,
-                'th_response_payload': client.last_response_masked,
-            })
-            self.th_contract_id.sudo().write({
-                'th_ctv_sign_state': 'error',
-                'th_last_sign_error': exc.message,
-            })
+            self._th_mark_tx_terminal_state(
+                'failed', exc.code, exc.message,
+                request_payload=req_masked, response_payload=resp_masked,
+            )
             return 'failed'
 
         norm_status = status_res.get('status')
         if norm_status == 'signed':
-            sig_info = (status_res.get('signatures') or {}).get(self.th_doc_id) or next(
-                iter((status_res.get('signatures') or {}).values()), {}
-            )
-            if not sig_info.get('signature_value'):
+            signatures = status_res.get('signatures') or {}
+            sig_info = signatures.get(self.th_doc_id)
+            if not sig_info or not sig_info.get('signature_value'):
                 return self.state
             self.write({
                 'th_signature_value': sig_info['signature_value'],
                 'th_timestamp_signature': sig_info.get('timestamp_signature') or False,
-                'th_request_payload': client.last_request_masked,
-                'th_response_payload': client.last_response_masked,
+                'th_request_payload': req_masked,
+                'th_response_payload': resp_masked,
             })
-            self._th_finalize_ctv_signed_pdf(confirm_method=confirm_method)
-            return 'signed'
+            try:
+                self._th_finalize_ctv_signed_pdf(confirm_method=confirm_method)
+                return 'signed'
+            except Exception as exc:
+                err_msg = _('Lỗi khi nhúng chữ ký Bên B vào PDF: %s') % str(exc)
+                _logger.exception('Lỗi nhúng PDF Bên B giao dịch %s: %s', self.th_doc_id, err_msg)
+                self._th_mark_tx_terminal_state('failed', 'PDF_EMBED_ERROR', err_msg, confirm_method=confirm_method)
+                return 'failed'
 
         if norm_status == 'rejected':
-            self._th_cleanup_prepared_attachment()
             msg = status_res.get('error_message') or _('CTV đã từ chối xác nhận ký trên ứng dụng VNPT SmartCA.')
-            self.write({
-                'state': 'rejected',
-                'th_confirm_method': confirm_method,
-                'th_error_code': status_res.get('error_code') or '4002',
-                'th_error_message': msg,
-                'th_completed_at': fields.Datetime.now(),
-                'th_response_payload': client.last_response_masked,
-            })
-            self.th_contract_id.sudo().write({
-                'th_ctv_sign_state': 'rejected',
-                'th_last_sign_error': msg,
-            })
+            self._th_mark_tx_terminal_state(
+                'rejected', status_res.get('error_code') or '4002', msg,
+                confirm_method=confirm_method, response_payload=resp_masked,
+            )
             return 'rejected'
 
         if norm_status == 'expired' or (
             confirm_method == 'cron' and self.th_expired_at and fields.Datetime.now() >= self.th_expired_at
         ):
-            self._th_cleanup_prepared_attachment()
-            msg = _('Phiên chờ xác nhận ký trên ứng dụng VNPT SmartCA đã hết hạn (299 giây).')
-            self.write({
-                'state': 'expired',
-                'th_confirm_method': confirm_method,
-                'th_error_code': status_res.get('error_code') or '4003',
-                'th_error_message': msg,
-                'th_completed_at': fields.Datetime.now(),
-                'th_response_payload': client.last_response_masked,
-            })
-            self.th_contract_id.sudo().write({
-                'th_ctv_sign_state': 'expired',
-                'th_last_sign_error': msg,
-            })
+            msg = _('Phiên chờ xác nhận ký trên ứng dụng VNPT SmartCA đã hết hạn.')
+            self._th_mark_tx_terminal_state(
+                'expired', status_res.get('error_code') or '4003', msg,
+                confirm_method=confirm_method, response_payload=resp_masked,
+            )
             return 'expired'
 
         if norm_status == 'failed':
-            self._th_cleanup_prepared_attachment()
             msg = status_res.get('error_message') or _('Giao dịch ký số Bên B thất bại trên hệ thống VNPT.')
-            self.write({
-                'state': 'failed',
-                'th_confirm_method': confirm_method,
-                'th_error_code': status_res.get('error_code') or 'FAILED',
-                'th_error_message': msg,
-                'th_completed_at': fields.Datetime.now(),
-                'th_response_payload': client.last_response_masked,
-            })
-            self.th_contract_id.sudo().write({
-                'th_ctv_sign_state': 'error',
-                'th_last_sign_error': msg,
-            })
+            self._th_mark_tx_terminal_state(
+                'failed', status_res.get('error_code') or 'FAILED', msg,
+                confirm_method=confirm_method, response_payload=resp_masked,
+            )
             return 'failed'
 
         return 'waiting_confirm'

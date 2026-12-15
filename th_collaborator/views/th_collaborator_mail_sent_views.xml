@@ -92,21 +92,5 @@
             </search>
         </field>
     </record>
-
-    <!-- Action cho Mail đã gửi CTV -->
-    <record id="th_collaborator_mail_sent_action" model="ir.actions.act_window">
-        <field name="name">Mail đã gửi</field>
-        <field name="res_model">th.collaborator.mail.sent</field>
-        <field name="view_mode">tree,form</field>
-        <field name="search_view_id" ref="th_collaborator_mail_sent_search_view"/>
-        <field name="help" type="html">
-            <p class="o_view_nocontent_smiling_face">
-                Chưa có email nào được gửi cho CTV
-            </p>
-            <p>
-                Lịch sử các email gửi mời ký hợp đồng hoặc nhắc nhở CTV sẽ được tự động lưu vết tại đây.
-            </p>
-        </field>
-    </record>
 </odoo>
 

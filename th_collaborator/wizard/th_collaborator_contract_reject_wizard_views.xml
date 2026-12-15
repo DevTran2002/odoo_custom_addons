@@ -13,7 +13,6 @@
                 </div>
                 <group>
                     <field name="th_draft_id" options="{'no_open': True}" attrs="{'invisible': [('th_draft_id', '=', False)]}"/>
-                    <field name="th_contract_id" options="{'no_open': True}" attrs="{'invisible': [('th_contract_id', '=', False)]}"/>
                     <field name="th_reason" placeholder="Nhập lý do hoặc các điểm cần sửa đổi..." required="1"/>
                 </group>
                 <footer>

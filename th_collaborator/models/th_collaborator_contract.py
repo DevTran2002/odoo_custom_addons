@@ -1,22 +1,20 @@
 # -*- coding: utf-8 -*-
-import base64
 import logging
-import os
-import re
 import secrets
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError, ValidationError
-from odoo.fields import Command
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 _logger = logging.getLogger(__name__)
+
 
 class ThCollaboratorContract(models.Model):
     """Quản lý hợp đồng và tài liệu đính kèm của Cộng tác viên."""
     _name = 'th.collaborator.contract'
     _description = 'Hợp đồng cộng tác viên'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'th.collaborator.mail.stat.mixin']
     _order = 'id desc'
+    _mail_stat_field = 'th_contract_id'
 
     def th_default_access_token(self):
         """Sinh token ngẫu nhiên cho link upload công khai của Hợp đồng."""
@@ -41,7 +39,7 @@ class ThCollaboratorContract(models.Model):
     th_department_id = fields.Many2one(
         'hr.department', string='Phòng ban phụ trách',
         related='th_collaborator_id.th_department_id',
-        store=True, readonly=False, tracking=True)
+        store=True, readonly=True, tracking=True)
     th_phone = fields.Char(
         string='Số điện thoại', store=True, readonly=True, tracking=True)
     th_email = fields.Char(
@@ -69,7 +67,6 @@ class ThCollaboratorContract(models.Model):
         ('draft', 'Dự thảo'),
         ('legal_review', 'Chờ pháp chế duyệt'),
         ('approved', 'Đã duyệt'),
-        ('refused', 'Bị từ chối'),
         ('sent', 'Gửi mail'),
         ('submitted', 'Kiểm tra'),
         ('pending_sign', 'Chờ ký'),
@@ -81,7 +78,6 @@ class ThCollaboratorContract(models.Model):
     th_draft_id = fields.Many2one(
         'th.collaborator.contract.draft', string='Phiếu soạn hợp đồng',
         readonly=True, copy=False, tracking=True)
-    th_reject_reason = fields.Text(string='Lý do từ chối', copy=False, tracking=True)
 
     th_contract_flow = fields.Selection([
         ('signed_template', 'Mẫu đã ký số'),
@@ -91,12 +87,6 @@ class ThCollaboratorContract(models.Model):
     th_is_signed = fields.Boolean(
         string='Đã ký/nộp', compute='_compute_is_signed', store=True, tracking=True)
     th_mail_error = fields.Text(string='Lỗi gửi mail', copy=False, tracking=True)
-
-    th_mail_sent_count = fields.Integer(string='Đã gửi', compute='_compute_mail_statistics')
-    th_mail_delivered_count = fields.Integer(string='Đã nhận (SL)', compute='_compute_mail_statistics')
-    th_mail_failed_count = fields.Integer(string='Lỗi (SL)', compute='_compute_mail_statistics')
-    th_mail_delivered_ratio = fields.Integer(string='Đã nhận', compute='_compute_mail_statistics')
-    th_mail_failed_ratio = fields.Integer(string='Lỗi', compute='_compute_mail_statistics')
 
     th_document_ids = fields.One2many(
         'th.collaborator.contract.document', 'th_contract_id',
@@ -124,15 +114,18 @@ class ThCollaboratorContract(models.Model):
         string='HĐ CTV nộp', compute='_compute_contract_file_info', store=True)
     th_final_file_name = fields.Char(
         string='HĐ đủ 2 chữ ký', compute='_compute_contract_file_info', store=True)
+    th_has_company_file = fields.Boolean(
+        string='Đã có HĐ công ty', compute='_compute_contract_file_info', store=True)
+    th_has_self_file = fields.Boolean(
+        string='Đã có HĐ CTV nộp', compute='_compute_contract_file_info', store=True)
+    th_has_final_file = fields.Boolean(
+        string='Đã có HĐ hoàn tất', compute='_compute_contract_file_info', store=True)
 
     th_contract_template_id = fields.Many2one(
         'th.collaborator.contract.template', string='Mẫu hợp đồng', tracking=True)
-    th_contract_html = fields.Html(
-        string='Nội dung hợp đồng sau khi merge', sanitize=False)
+    th_contract_html = fields.Html(string='Nội dung hợp đồng sau khi merge')
     th_can_preview = fields.Boolean(
         string='Có thể xem trước', compute='_compute_can_preview')
-    th_is_locked = fields.Boolean(
-        string='Đã khóa nội dung', default=False, copy=False, tracking=True)
 
     th_is_readonly = fields.Boolean(
         string='Khóa chỉnh sửa', compute='_compute_is_readonly')
@@ -158,44 +151,31 @@ class ThCollaboratorContract(models.Model):
         for rec in self:
             rec.th_is_info_readonly = bool(rec.state != 'draft')
 
-    def _compute_can_legal_approve(self):
-        """Kiểm tra quyền hiển thị nút duyệt pháp chế:
-        - Quản trị viên module CTV (th_role_collaborator_admin): Luôn được hiển thị nút duyệt.
-        - Nhân viên pháp chế (th_role_collaborator_legal) không phải Quản lý: Được hiển thị nút duyệt.
-        - Quản lý thuần túy hoặc Nhân viên thường: Ẩn nút duyệt.
-        Lưu ý: Không kiểm tra base.group_system hay _is_admin() để khi người dùng quản trị
-        chuyển vai trò CTV sang Nhân viên/Quản lý thì giao diện phản ánh đúng vai trò đó (ẩn nút).
-        """
+    def _is_legal_approver_user(self):
+        """Kiểm tra người dùng hiện tại có thuộc nhóm Nhân viên pháp chế (không phải Quản lý thuần túy) hoặc Admin CTV."""
         user = self.env.user
         is_collab_admin = user.has_group('th_collaborator.th_role_collaborator_admin')
         is_legal = user.has_group('th_collaborator.th_role_collaborator_legal')
         is_manager = user.has_group('th_collaborator.th_role_collaborator_manager')
+        return bool(is_collab_admin or (is_legal and not is_manager))
 
-        if is_collab_admin:
-            can_approve = True
-        elif is_legal and not is_manager:
-            can_approve = True
-        else:
-            can_approve = False
-
+    @api.depends_context('uid')
+    def _compute_can_legal_approve(self):
+        """Xác định quyền hiển thị nút duyệt pháp chế theo vai trò của người dùng hiện tại."""
+        can_approve = self._is_legal_approver_user()
         for rec in self:
             rec.th_can_legal_approve = can_approve
 
     def _check_legal_approval_rights(self):
         """Kiểm tra quyền thực hiện phê duyệt/từ chối kiểm duyệt pháp chế."""
-        user = self.env.user
-        is_collab_admin = user.has_group('th_collaborator.th_role_collaborator_admin')
-        is_legal = user.has_group('th_collaborator.th_role_collaborator_legal')
-        is_manager = user.has_group('th_collaborator.th_role_collaborator_manager')
-
-        if is_collab_admin or (is_legal and not is_manager):
+        if self._is_legal_approver_user() or self.env.is_superuser():
             return True
         raise UserError(_('Chỉ Nhân viên pháp chế hoặc Quản trị viên module Hợp đồng CTV mới có quyền kiểm duyệt hợp đồng.'))
 
     def _add_sql_constraints(self):
         """Khởi tạo token upload ngẫu nhiên duy nhất cho các bản ghi cũ trước khi gán ràng buộc unique."""
         self.env.cr.execute("""
-            SELECT id FROM th_collaborator_contract 
+            SELECT id FROM th_collaborator_contract
             WHERE th_access_token IS NULL OR th_access_token IN (
                 SELECT th_access_token FROM th_collaborator_contract GROUP BY th_access_token HAVING count(*) > 1
             )
@@ -232,9 +212,12 @@ class ThCollaboratorContract(models.Model):
     def _compute_is_signed(self):
         """Xác định trạng thái đã nộp hoặc hoàn tất ký kết của hợp đồng."""
         for rec in self:
-            has_signed_doc = bool(rec.th_document_ids.filtered(lambda d: d.th_document_type in ('ctv_signed', 'ctv_digital_signed', 'final_signed')))
+            has_signed_doc = bool(rec.th_document_ids.filtered(
+                lambda d: d.th_document_type in ('ctv_signed', 'ctv_digital_signed', 'final_signed')
+            ))
             rec.th_is_signed = bool(
-                rec.th_self_attachment_ids or rec.th_final_attachment_id or has_signed_doc or rec.state in ('submitted', 'pending_sign', 'close')
+                rec.th_self_attachment_ids or rec.th_final_attachment_id or has_signed_doc
+                or rec.state in ('submitted', 'pending_sign', 'close')
             )
 
     @api.depends('state', 'th_document_ids.th_document_type')
@@ -255,12 +238,18 @@ class ThCollaboratorContract(models.Model):
                 else:
                     rec.th_contract_flow = False
 
-    @api.depends('th_company_attachment_ids', 'th_self_attachment_ids', 'th_final_attachment_id', 'th_document_ids', 'th_document_ids.th_document_type', 'th_document_ids.name')
+    @api.depends(
+        'th_company_attachment_ids', 'th_company_attachment_ids.name',
+        'th_self_attachment_ids', 'th_self_attachment_ids.name',
+        'th_final_attachment_id', 'th_final_attachment_id.name',
+        'th_document_ids', 'th_document_ids.th_document_type', 'th_document_ids.name',
+    )
     def _compute_contract_file_info(self):
-        """Tính toán tên hiển thị phân biệt rõ 3 loại tệp hợp đồng trên tree view."""
+        """Tính toán tên hiển thị và cờ kiểm tra trạng thái tệp hợp đồng công ty, CTV và bản hoàn tất."""
         for rec in self:
             company_docs = rec.th_document_ids.filtered(lambda d: d.th_document_type in ('company_raw', 'company_signed'))
             company_files = company_docs.mapped('name') or rec.th_company_attachment_ids.mapped('name')
+            rec.th_has_company_file = bool(company_files)
             if company_files:
                 rec.th_company_file_name = company_files[0] if len(company_files) == 1 else f"{company_files[0]} (+{len(company_files) - 1})"
             else:
@@ -276,12 +265,14 @@ class ThCollaboratorContract(models.Model):
 
             self_docs = rec.th_document_ids.filtered(lambda d: d.th_document_type in ('ctv_signed', 'ctv_digital_signed'))
             self_files = self_docs.mapped('name') or rec.th_self_attachment_ids.mapped('name')
+            rec.th_has_self_file = bool(self_files)
             if self_files:
                 rec.th_self_file_name = self_files[0] if len(self_files) == 1 else f"{self_files[0]} (+{len(self_files) - 1})"
             else:
                 rec.th_self_file_name = _('Chưa nộp')
 
             final_doc = rec.th_document_ids.filtered(lambda d: d.th_document_type == 'final_signed')[:1]
+            rec.th_has_final_file = bool(final_doc or rec.th_final_attachment_id)
             if final_doc:
                 rec.th_final_file_name = final_doc.name or _('Đã có bản hoàn tất')
             elif rec.th_final_attachment_id:
@@ -290,15 +281,8 @@ class ThCollaboratorContract(models.Model):
                 rec.th_final_file_name = _('Chưa có')
 
     @api.onchange('th_collaborator_id')
-    def _onchange_th_collaborator_id(self):
-        """Tự động đồng bộ người phụ trách từ hồ sơ CTV khi được chọn."""
-        if self.th_collaborator_id and self.th_collaborator_id.user_id:
-            self.user_id = self.th_collaborator_id.user_id
-
-
-    @api.onchange('th_collaborator_id')
     def _onchange_collaborator_id_sync_contact(self):
-        """Hiển thị tức thì SĐT, Email, Email CC từ hồ sơ CTV khi chọn CTV trên giao diện hợp đồng (chỉ ở Dự thảo hoặc Chờ duyệt)."""
+        """Hiển thị tức thì SĐT, Email, Email CC từ hồ sơ CTV khi chọn CTV trên giao diện hợp đồng."""
         if self.th_collaborator_id and self.state in ('draft', 'legal_review'):
             self.th_phone = self.th_collaborator_id.th_phone
             self.th_email = self.th_collaborator_id.th_email
@@ -307,22 +291,68 @@ class ThCollaboratorContract(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         """Tạo hợp đồng mới, tự động khởi tạo token upload, gắn file đính kèm và chốt thông tin liên hệ ban đầu."""
+        collab_ids = list({vals['th_collaborator_id'] for vals in vals_list if vals.get('th_collaborator_id')})
+        profiles_by_id = {
+            p.id: p for p in self.env['th.collaborator.profile'].browse(collab_ids).exists()
+        } if collab_ids else {}
+
         for vals in vals_list:
             if not vals.get('th_access_token'):
                 vals['th_access_token'] = self.th_default_access_token()
-            # Tự động sao chép thông tin liên hệ từ hồ sơ CTV khi tạo mới hợp đồng
-            if vals.get('th_collaborator_id'):
-                profile = self.env['th.collaborator.profile'].browse(vals['th_collaborator_id'])
-                if profile.exists():
-                    if 'th_phone' not in vals:
-                        vals['th_phone'] = profile.th_phone
-                    if 'th_email' not in vals:
-                        vals['th_email'] = profile.th_email
-                    if 'th_email_cc' not in vals:
-                        vals['th_email_cc'] = profile.th_email_cc
+            profile = profiles_by_id.get(vals.get('th_collaborator_id'))
+            if profile:
+                vals.setdefault('th_phone', profile.th_phone)
+                vals.setdefault('th_email', profile.th_email)
+                vals.setdefault('th_email_cc', profile.th_email_cc)
         records = super().create(vals_list)
         records._link_contract_attachments()
         return records
+
+    def _validate_state_transition(self, new_state):
+        """Kiểm tra tính hợp lệ của việc chuyển trạng thái trên từng bản ghi hợp đồng."""
+        for rec in self:
+            current_state = rec.state
+            if new_state == current_state:
+                continue
+            if current_state == 'close':
+                raise UserError(_('Hợp đồng "%s" đã ở trạng thái Hoàn tất, không thể thay đổi trạng thái.') % rec.name)
+
+            if new_state == 'legal_review':
+                if current_state != 'draft':
+                    raise UserError(_('Hợp đồng "%s" phải ở trạng thái "Dự thảo" trước khi chuyển sang "Chờ duyệt".') % rec.name)
+                if not rec._has_company_contract_file():
+                    raise UserError(_('Không thể chuyển sang trạng thái "Chờ duyệt": Hợp đồng "%s" chưa có tệp hợp đồng do công ty tải lên.') % rec.name)
+            elif new_state == 'approved':
+                if current_state != 'legal_review':
+                    raise UserError(_('Hợp đồng "%s" phải ở trạng thái "Chờ duyệt" trước khi được phê duyệt.') % rec.name)
+                self._check_legal_approval_rights()
+            elif new_state == 'mail_error':
+                if current_state not in ('approved', 'sent', 'mail_error'):
+                    raise UserError(_('Hợp đồng "%s" chưa được Bộ phận Pháp chế phê duyệt trước khi phát hành email.') % rec.name)
+            elif new_state == 'sent':
+                if current_state not in ('approved', 'mail_error'):
+                    raise UserError(_('Hợp đồng "%s" phải được Bộ phận Pháp chế phê duyệt (ở trạng thái "Đã duyệt") trước khi chuyển sang "Gửi mail".') % rec.name)
+                if not rec._has_company_contract_file():
+                    raise UserError(_('Không thể chuyển sang trạng thái "Gửi mail": Hợp đồng "%s" chưa có tệp hợp đồng do công ty tải lên.') % rec.name)
+                if not rec.th_email:
+                    raise UserError(_('Không thể chuyển sang trạng thái "Gửi mail": CTV chưa có địa chỉ email.'))
+                if not rec.user_id.email:
+                    raise UserError(_('Không thể chuyển sang trạng thái "Gửi mail": Người phụ trách chưa có địa chỉ email.'))
+            elif new_state == 'submitted':
+                if current_state != 'sent':
+                    raise UserError(_('Hợp đồng "%s" phải ở trạng thái "Gửi mail" trước khi chuyển sang "Kiểm tra".') % rec.name)
+                if not rec._has_ctv_submitted_file():
+                    raise UserError(_('Không thể chuyển sang trạng thái "Kiểm tra": Hợp đồng "%s" chưa có tệp bản ký do CTV nộp.') % rec.name)
+            elif new_state == 'pending_sign':
+                if current_state not in ('sent', 'submitted'):
+                    raise UserError(_('Hợp đồng "%s" phải ở trạng thái "Gửi mail" hoặc "Kiểm tra" trước khi chuyển sang "Chờ ký".') % rec.name)
+                if not rec._has_ctv_submitted_file():
+                    raise UserError(_('Không thể chuyển sang trạng thái "Chờ ký": Hợp đồng "%s" chưa có tệp bản ký do CTV nộp.') % rec.name)
+            elif new_state == 'close':
+                if not (self.env.user.has_group('th_collaborator.th_role_collaborator_manager') or self.env.is_superuser()):
+                    raise UserError(_('Chỉ Quản lý hoặc Quản trị viên mới có quyền phê duyệt Hoàn tất hợp đồng.'))
+                if not rec._has_final_or_ctv_file():
+                    raise UserError(_('Không thể chuyển sang trạng thái "Hoàn tất": Hợp đồng "%s" chưa có bản hợp đồng do CTV nộp.') % rec.name)
 
     def write(self, vals):
         """Cập nhật hợp đồng và kiểm soát các ràng buộc điều kiện khi chuyển trạng thái."""
@@ -340,160 +370,97 @@ class ThCollaboratorContract(models.Model):
                     )
 
         new_state = vals.get('state')
-
-        # Khóa cứng không cho thay đổi thông tin liên hệ trên hợp đồng đã được pháp chế phê duyệt
-        if contact_fields.intersection(vals.keys()):
+        if contact_fields.intersection(vals.keys()) and not self.env.is_superuser():
             for rec in self:
-                if rec.state not in ('draft', 'legal_review') and new_state != 'approved':
-                    if not self.env.is_superuser():
-                        for f in contact_fields.intersection(vals.keys()):
-                            if vals[f] != getattr(rec, f):
-                                state_label = dict(rec._fields['state'].selection).get(rec.state, rec.state)
-                                raise UserError(
-                                    _('Hợp đồng "%s" đã được phê duyệt pháp chế (trạng thái: %s). Thông tin liên hệ (SĐT, Email, Email CC) đã được chốt và khóa cố định theo hợp đồng.')
-                                    % (rec.name, state_label)
-                                )
+                allow_snapshot_on_approve = (rec.state == 'legal_review' and new_state == 'approved')
+                if rec.state not in ('draft', 'legal_review') or (not allow_snapshot_on_approve and rec.state != 'draft' and rec.state != 'legal_review'):
+                    for f in contact_fields.intersection(vals.keys()):
+                        if vals[f] != getattr(rec, f):
+                            state_label = dict(rec._fields['state'].selection).get(rec.state, rec.state)
+                            raise UserError(
+                                _('Hợp đồng "%s" đã được phê duyệt pháp chế (trạng thái: %s). Thông tin liên hệ đã được chốt cố định.')
+                                % (rec.name, state_label)
+                            )
 
-        # Nếu thay đổi CTV ở trạng thái Dự thảo hoặc Chờ duyệt, tự động cập nhật lại thông tin liên hệ
-        if 'th_collaborator_id' in vals and vals['th_collaborator_id']:
-            new_collab = self.env['th.collaborator.profile'].browse(vals['th_collaborator_id'])
-            for rec in self:
-                if rec.state in ('draft', 'legal_review'):
-                    if 'th_phone' not in vals:
-                        vals['th_phone'] = new_collab.th_phone
-                    if 'th_email' not in vals:
-                        vals['th_email'] = new_collab.th_email
-                    if 'th_email_cc' not in vals:
-                        vals['th_email_cc'] = new_collab.th_email_cc
         if new_state:
-            for rec in self:
-                current_state = rec.state
-                if new_state == current_state:
-                    continue
-
-                if current_state == 'close':
-                    raise UserError(
-                        _('Hợp đồng "%s" đã ở trạng thái Hoàn tất, không thể thay đổi trạng thái.')
-                        % rec.name
-                    )
-
-                if new_state == 'legal_review':
-                    if current_state not in ('draft', 'legal_review'):
-                        raise UserError(
-                            _('Hợp đồng "%s" phải ở trạng thái "Dự thảo" trước khi chuyển sang "Chờ duyệt".')
-                            % rec.name
-                        )
-                    if not rec._has_company_contract_file():
-                        raise UserError(
-                            _('Không thể chuyển sang trạng thái "Chờ duyệt": Hợp đồng "%s" chưa có tệp hợp đồng do công ty tải lên.')
-                            % rec.name
-                        )
-
-                elif new_state == 'approved':
-                    if current_state not in ('legal_review', 'approved'):
-                        raise UserError(
-                            _('Hợp đồng "%s" phải ở trạng thái "Chờ duyệt" trước khi được phê duyệt.')
-                            % rec.name
-                        )
-                    self._check_legal_approval_rights()
-                    # Chốt và khóa snapshot thông tin liên hệ tại thời điểm pháp chế phê duyệt
-                    if not rec.th_phone and rec.th_collaborator_id.th_phone:
-                        vals.setdefault('th_phone', rec.th_collaborator_id.th_phone)
-                    if not rec.th_email and rec.th_collaborator_id.th_email:
-                        vals.setdefault('th_email', rec.th_collaborator_id.th_email)
-                    if not rec.th_email_cc and rec.th_collaborator_id.th_email_cc:
-                        vals.setdefault('th_email_cc', rec.th_collaborator_id.th_email_cc)
-
-                elif new_state == 'sent':
-                    if current_state not in ('approved', 'sent', 'mail_error'):
-                        raise UserError(
-                            _('Hợp đồng "%s" phải được Bộ phận Pháp chế phê duyệt (ở trạng thái "Đã duyệt") trước khi chuyển sang trạng thái "Gửi mail".')
-                            % rec.name
-                        )
-                    if not rec._has_company_contract_file():
-                        raise UserError(
-                            _('Không thể chuyển sang trạng thái "Gửi mail": Hợp đồng "%s" chưa có tệp hợp đồng do công ty tải lên.')
-                            % rec.name
-                        )
-                    if not rec.th_email:
-                        raise UserError(
-                            _('Không thể chuyển sang trạng thái "Gửi mail": CTV chưa có địa chỉ email.')
-                        )
-                    if not rec.user_id.email:
-                        raise UserError(
-                            _('Không thể chuyển sang trạng thái "Gửi mail": Người phụ trách chưa có địa chỉ email.')
-                        )
-
-                elif new_state == 'submitted':
-                    if current_state not in ('sent', 'submitted'):
-                        raise UserError(
-                            _('Hợp đồng "%s" phải ở trạng thái "Gửi mail" trước khi chuyển sang "Chờ duyệt".')
-                            % rec.name
-                        )
-                    has_ctv_file = bool(
-                        rec.th_self_attachment_ids or
-                        rec.th_document_ids.filtered(lambda d: d.th_document_type in ('ctv_signed', 'ctv_digital_signed'))
-                    )
-                    if not has_ctv_file:
-                        raise UserError(
-                            _('Không thể chuyển sang trạng thái "Chờ duyệt": Hợp đồng "%s" chưa có tệp bản ký do CTV nộp.')
-                            % rec.name
-                        )
-
-                elif new_state == 'pending_sign':
-                    if current_state not in ('sent', 'submitted', 'pending_sign'):
-                        raise UserError(
-                            _('Hợp đồng "%s" phải ở trạng thái "Gửi mail" hoặc "Chờ duyệt" trước khi chuyển sang "Chờ ký".')
-                            % rec.name
-                        )
-                    has_ctv_file = bool(
-                        rec.th_self_attachment_ids or
-                        rec.th_document_ids.filtered(lambda d: d.th_document_type in ('ctv_signed', 'ctv_digital_signed'))
-                    )
-                    if not has_ctv_file:
-                        raise UserError(
-                            _('Không thể chuyển sang trạng thái "Chờ ký": Hợp đồng "%s" chưa có tệp bản ký do CTV nộp.')
-                            % rec.name
-                        )
-
-                elif new_state == 'close':
-                    if not (self.env.user.has_group('th_collaborator.th_role_collaborator_manager') or self.env.is_superuser()):
-                        raise UserError(
-                            _('Chỉ Quản lý hoặc Quản trị viên mới có quyền phê duyệt Hoàn tất hợp đồng.')
-                        )
-                    has_final_file = bool(
-                        vals.get('th_final_attachment_id') or
-                        rec.th_final_attachment_id or
-                        rec.th_document_ids.filtered(lambda d: d.th_document_type in ('final_signed', 'ctv_signed', 'ctv_digital_signed')) or
-                        rec.th_self_attachment_ids
-                    )
-                    if not has_final_file:
-                        raise UserError(
-                            _('Không thể chuyển sang trạng thái "Hoàn tất": Hợp đồng "%s" chưa có bản hợp đồng do CTV nộp.')
-                            % rec.name
-                        )
-                    if not rec.th_final_attachment_id and not vals.get('th_final_attachment_id'):
-                        final_doc = rec.th_document_ids.filtered(lambda d: d.th_document_type in ('final_signed', 'ctv_signed', 'ctv_digital_signed'))[:1]
-                        if final_doc and final_doc.th_attachment_id:
-                            vals['th_final_attachment_id'] = final_doc.th_attachment_id.id
+            self._validate_state_transition(new_state)
 
         old_states = {rec.id: rec.state for rec in self} if 'state' in vals else {}
         res = super().write(vals)
 
-        if vals.get('state') == 'sent':
+        if 'th_collaborator_id' in vals and vals['th_collaborator_id']:
+            new_collab = self.env['th.collaborator.profile'].browse(vals['th_collaborator_id'])
+            if new_collab.exists():
+                for rec in self:
+                    if rec.state in ('draft', 'legal_review'):
+                        sync_vals = {}
+                        if 'th_phone' not in vals:
+                            sync_vals['th_phone'] = new_collab.th_phone
+                        if 'th_email' not in vals:
+                            sync_vals['th_email'] = new_collab.th_email
+                        if 'th_email_cc' not in vals:
+                            sync_vals['th_email_cc'] = new_collab.th_email_cc
+                        if sync_vals:
+                            super(ThCollaboratorContract, rec).write(sync_vals)
+
+        if new_state == 'approved':
+            for rec in self:
+                if old_states.get(rec.id) != 'approved':
+                    snap_vals = rec._th_prepare_contact_snapshot_vals()
+                    if snap_vals:
+                        super(ThCollaboratorContract, rec).write(snap_vals)
+        elif new_state == 'close':
+            for rec in self:
+                if not rec.th_final_attachment_id:
+                    final_doc = rec._th_find_final_or_ctv_doc()
+                    if final_doc and final_doc.th_attachment_id:
+                        super(ThCollaboratorContract, rec).write({'th_final_attachment_id': final_doc.th_attachment_id.id})
+        elif new_state == 'sent':
             for rec in self:
                 if old_states.get(rec.id) != 'sent':
                     if not rec.th_mail_sent_date:
                         rec.message_post(
-                            body=_('Nhân sự %s đã xác nhận chuyển trạng thái sang "Gửi mail" thủ công (Hợp đồng chưa phát hành email qua hệ thống).')
-                            % self.env.user.name
+                            body=_('Nhân sự %s đã xác nhận chuyển trạng thái sang "Gửi mail" thủ công.')
+                            % (self.env.user.name or '')
                         )
                     if rec.th_mail_error:
-                        rec.th_mail_error = False
+                        super(ThCollaboratorContract, rec).write({'th_mail_error': False})
 
         if 'th_company_attachment_ids' in vals or 'th_self_attachment_ids' in vals or 'th_final_attachment_id' in vals:
             self._link_contract_attachments()
         return res
+
+    def _th_prepare_contact_snapshot_vals(self):
+        """Tạo từ điển giá trị snapshot thông tin liên hệ từ hồ sơ CTV nếu hợp đồng chưa chốt."""
+        self.ensure_one()
+        snap = {}
+        if not self.th_phone and self.th_collaborator_id.th_phone:
+            snap['th_phone'] = self.th_collaborator_id.th_phone
+        if not self.th_email and self.th_collaborator_id.th_email:
+            snap['th_email'] = self.th_collaborator_id.th_email
+        if not self.th_email_cc and self.th_collaborator_id.th_email_cc:
+            snap['th_email_cc'] = self.th_collaborator_id.th_email_cc
+        return snap
+
+    def _th_find_final_or_ctv_doc(self):
+        """Tìm bản ghi tài liệu hoàn tất hoặc bản CTV đã nộp gần nhất trên hợp đồng."""
+        self.ensure_one()
+        return self.th_document_ids.filtered(
+            lambda d: d.th_document_type in ('final_signed', 'ctv_signed', 'ctv_digital_signed')
+        )[:1]
+
+    def _has_ctv_submitted_file(self):
+        """Kiểm tra hợp đồng đã có tệp bản ký do CTV nộp hay chưa."""
+        self.ensure_one()
+        return bool(
+            self.th_self_attachment_ids
+            or self.th_document_ids.filtered(lambda d: d.th_document_type in ('ctv_signed', 'ctv_digital_signed'))
+        )
+
+    def _has_final_or_ctv_file(self):
+        """Kiểm tra hợp đồng đã có bản hoàn tất hoặc tệp CTV nộp để đủ điều kiện hoàn tất."""
+        self.ensure_one()
+        return bool(self.th_final_attachment_id or self._th_find_final_or_ctv_doc() or self.th_self_attachment_ids)
 
     def _link_contract_attachments(self):
         """Gắn liên kết res_model và res_id vào tệp đính kèm để quản lý phân quyền."""
@@ -510,8 +477,8 @@ class ThCollaboratorContract(models.Model):
         """Kiểm tra hợp đồng đã có tệp do công ty tải lên (bản ký số hoặc chưa ký số)."""
         self.ensure_one()
         return bool(
-            self.th_company_attachment_ids or
-            self.th_document_ids.filtered(lambda d: d.th_document_type in ('company_raw', 'company_signed'))
+            self.th_company_attachment_ids
+            or self.th_document_ids.filtered(lambda d: d.th_document_type in ('company_raw', 'company_signed'))
         )
 
     @api.model
@@ -526,7 +493,9 @@ class ThCollaboratorContract(models.Model):
         return '\n'.join(lines)
 
     def action_set_draft(self):
-        """Chuyển hợp đồng về trạng thái dự thảo."""
+        """Chuyển hợp đồng về trạng thái dự thảo (chỉ Pháp chế/Quản lý khi hợp đồng chưa Hoàn tất)."""
+        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')):
+            raise AccessError(_('Chỉ Nhân viên pháp chế hoặc Quản lý mới có quyền trả hợp đồng về Dự thảo.'))
         self.write({'state': 'draft'})
 
     def th_action_open_draft(self):
@@ -534,7 +503,6 @@ class ThCollaboratorContract(models.Model):
         self.ensure_one()
         if not self.th_draft_id:
             raise UserError(_('Hợp đồng này chưa có phiếu soạn thảo nào.'))
-
         return {
             'name': _('Phiếu soạn hợp đồng CTV - %s') % (self.th_collaborator_id.name or self.th_code),
             'type': 'ir.actions.act_window',
@@ -554,7 +522,7 @@ class ThCollaboratorContract(models.Model):
         if not collab:
             raise UserError(_('Hợp đồng chưa gắn với Cộng tác viên nào.'))
 
-        if collab.th_profile_level != 'l4':
+        if collab.th_profile_level != 'L4':
             raise UserError(_('Cộng tác viên "%s" chưa đạt cấp độ L4 để tạo hợp đồng.') % collab.name)
 
         return {
@@ -653,7 +621,6 @@ class ThCollaboratorContract(models.Model):
                 % skip_details
             )
 
-        # Cập nhật trạng thái hàng loạt rồi ghi nhật ký chatter cho từng hợp đồng hợp lệ
         valid_contracts.write({'state': 'legal_review'})
         for rec in valid_contracts:
             rec.message_post(
@@ -693,35 +660,22 @@ class ThCollaboratorContract(models.Model):
                 raise UserError(_('Hợp đồng "%s" đã khóa, không thể phê duyệt.') % rec.name)
             if rec.state != 'legal_review':
                 raise UserError(_('Hợp đồng "%s" không ở trạng thái "Chờ duyệt".') % rec.name)
-            # Chốt và khóa snapshot thông tin liên hệ tại thời điểm pháp chế duyệt
             approve_vals = {'state': 'approved'}
-            if not rec.th_phone and rec.th_collaborator_id.th_phone:
-                approve_vals['th_phone'] = rec.th_collaborator_id.th_phone
-            if not rec.th_email and rec.th_collaborator_id.th_email:
-                approve_vals['th_email'] = rec.th_collaborator_id.th_email
-            if not rec.th_email_cc and rec.th_collaborator_id.th_email_cc:
-                approve_vals['th_email_cc'] = rec.th_collaborator_id.th_email_cc
+            approve_vals.update(rec._th_prepare_contact_snapshot_vals())
             rec.write(approve_vals)
-            rec.message_post(body=_('Bộ phận Pháp chế (%s) đã chấp nhận duyệt hợp đồng. Thông tin liên hệ tại thời điểm duyệt (SĐT: %s, Email: %s, Email CC: %s) đã được chốt và khóa cố định theo hợp đồng.') % (
-                self.env.user.name, rec.th_phone or '', rec.th_email or '', rec.th_email_cc or _('Không có')
-            ))
+            rec.message_post(body=_(
+                'Bộ phận Pháp chế (%s) đã chấp nhận duyệt hợp đồng. Thông tin liên hệ (SĐT: %s, Email: %s, Email CC: %s) đã được chốt cố định.'
+            ) % (self.env.user.name, rec.th_phone or '', rec.th_email or '', rec.th_email_cc or _('Không có')))
 
     def action_legal_approve_batch(self):
-        """Duyệt hàng loạt hợp đồng đang ở trạng thái Chờ duyệt."""
+        """Duyệt hàng loạt hợp đồng đang ở trạng thái Chờ duyệt và gom lô ký số Bên A hiệu quả."""
         self._check_legal_approval_rights()
         valid_contracts = self.filtered(lambda c: c.state == 'legal_review' and not c.th_is_readonly)
         if not valid_contracts:
             raise UserError(_('Không có hợp đồng nào ở trạng thái "Chờ duyệt" hợp lệ để phê duyệt.'))
+        valid_contracts.write({'state': 'approved'})
         for rec in valid_contracts:
-            approve_vals = {'state': 'approved'}
-            if not rec.th_phone and rec.th_collaborator_id.th_phone:
-                approve_vals['th_phone'] = rec.th_collaborator_id.th_phone
-            if not rec.th_email and rec.th_collaborator_id.th_email:
-                approve_vals['th_email'] = rec.th_collaborator_id.th_email
-            if not rec.th_email_cc and rec.th_collaborator_id.th_email_cc:
-                approve_vals['th_email_cc'] = rec.th_collaborator_id.th_email_cc
-            rec.write(approve_vals)
-            rec.message_post(body=_('Bộ phận Pháp chế (%s) đã chấp nhận duyệt hàng loạt hợp đồng đạt yêu cầu. Thông tin liên hệ đã được chốt và khóa cố định theo hợp đồng.') % self.env.user.name)
+            rec.message_post(body=_('Bộ phận Pháp chế (%s) đã chấp nhận duyệt hàng loạt hợp đồng đạt yêu cầu.') % self.env.user.name)
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -741,55 +695,28 @@ class ThCollaboratorContract(models.Model):
                 raise UserError(_('Hợp đồng "%s" đã khóa, không thể thao tác.') % rec.name)
             if rec.state != 'legal_review':
                 raise UserError(_('Hợp đồng "%s" không ở trạng thái "Chờ duyệt".') % rec.name)
-            rec.write({
-                'state': 'draft',
-                'th_is_locked': False,
-            })
-            rec.message_post(body=_('Bộ phận Pháp chế (%s) không chấp nhận duyệt và yêu cầu nhân viên phụ trách kiểm tra, cập nhật lại hợp đồng (trả về Dự thảo và mở khóa nội dung).') % self.env.user.name)
-
-    def action_set_sent(self):
-        """Chuyển hợp đồng sang trạng thái Gửi mail thủ công."""
-        self.write({'state': 'sent'})
+            rec.write({'state': 'draft'})
+            rec.message_post(body=_('Bộ phận Pháp chế (%s) không chấp nhận duyệt và trả về Dự thảo để nhân viên cập nhật lại.') % self.env.user.name)
 
     def action_set_close(self):
-        """Quản lý chuyển hợp đồng từ Chờ duyệt sang trạng thái hoàn tất."""
+        """Quản lý chuyển hợp đồng từ Kiểm tra/Chờ ký sang trạng thái hoàn tất."""
         if not (self.env.user.has_group('th_collaborator.th_role_collaborator_manager') or self.env.is_superuser()):
             raise UserError(_('Chỉ Quản lý hoặc Quản trị viên mới có quyền phê duyệt Hoàn tất hợp đồng.'))
         for rec in self:
-            has_final_file = bool(
-                rec.th_final_attachment_id or
-                rec.th_document_ids.filtered(lambda d: d.th_document_type in ('final_signed', 'ctv_signed', 'ctv_digital_signed')) or
-                rec.th_self_attachment_ids
-            )
-            if not has_final_file:
-                raise UserError(
-                    _('Không thể hoàn tất hợp đồng "%s": CTV chưa nộp tệp bản ký hợp đồng.')
-                    % rec.name
-                )
-            if not rec.th_final_attachment_id:
-                final_doc = rec.th_document_ids.filtered(lambda d: d.th_document_type in ('final_signed', 'ctv_signed', 'ctv_digital_signed'))[:1]
-                if final_doc and final_doc.th_attachment_id:
-                    rec.th_final_attachment_id = final_doc.th_attachment_id.id
             rec.write({'state': 'close'})
             rec.message_post(body=_('Quản lý (%s) đã phê duyệt hoàn tất hợp đồng.') % self.env.user.name)
 
     def action_set_close_batch(self):
-        """Quản lý duyệt hoàn tất hàng loạt cho các hợp đồng đang ở Chờ duyệt (hoặc Chờ ký)."""
+        """Quản lý duyệt hoàn tất hàng loạt cho các hợp đồng đang ở Kiểm tra hoặc Chờ ký."""
         if not (self.env.user.has_group('th_collaborator.th_role_collaborator_manager') or self.env.is_superuser()):
             raise UserError(_('Chỉ Quản lý hoặc Quản trị viên mới có quyền phê duyệt Hoàn tất hợp đồng.'))
         valid_contracts = self.filtered(
-            lambda c: c.state in ('submitted', 'pending_sign') and not c.th_is_readonly and (
-                c.th_final_attachment_id or c.th_self_attachment_ids or c.th_document_ids.filtered(lambda d: d.th_document_type in ('final_signed', 'ctv_signed', 'ctv_digital_signed'))
-            )
+            lambda c: c.state in ('submitted', 'pending_sign') and not c.th_is_readonly and c._has_final_or_ctv_file()
         )
         if not valid_contracts:
-            raise UserError(_('Không có hợp đồng nào ở trạng thái "Chờ duyệt" có tệp nộp để Quản lý duyệt hoàn tất.'))
+            raise UserError(_('Không có hợp đồng nào ở trạng thái "Kiểm tra" hoặc "Chờ ký" có tệp nộp để Quản lý duyệt hoàn tất.'))
+        valid_contracts.write({'state': 'close'})
         for rec in valid_contracts:
-            if not rec.th_final_attachment_id:
-                final_doc = rec.th_document_ids.filtered(lambda d: d.th_document_type in ('final_signed', 'ctv_signed', 'ctv_digital_signed'))[:1]
-                if final_doc and final_doc.th_attachment_id:
-                    rec.th_final_attachment_id = final_doc.th_attachment_id.id
-            rec.write({'state': 'close'})
             rec.message_post(body=_('Quản lý (%s) đã phê duyệt hoàn tất hàng loạt hợp đồng.') % self.env.user.name)
         return {
             'type': 'ir.actions.client',
@@ -803,64 +730,12 @@ class ThCollaboratorContract(models.Model):
         }
 
     def action_set_cancel(self):
-        """Hủy hợp đồng."""
+        """Hủy hợp đồng (yêu cầu quyền ghi và chỉ áp dụng cho hợp đồng chưa Hoàn tất)."""
+        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')):
+            raise AccessError(_('Chỉ Nhân viên pháp chế hoặc Quản lý mới có quyền hủy hợp đồng.'))
+        self.check_access_rights('write')
+        self.check_access_rule('write')
         self.write({'state': 'cancel'})
-
-    def _compute_mail_statistics(self):
-        """Tính toán thống kê số lượng và tỷ lệ email đã gửi cho hợp đồng này."""
-        MailSent = self.env['th.collaborator.mail.sent']
-        for contract in self:
-            mails = MailSent.search([('th_contract_id', '=', contract.id)])
-            sent_count = len(mails.filtered(lambda m: m.state in ('sent', 'outgoing', 'exception')))
-            delivered_count = len(mails.filtered(lambda m: m.state == 'sent'))
-            failed_count = len(mails.filtered(lambda m: m.state == 'exception'))
-
-            contract.th_mail_sent_count = sent_count
-            contract.th_mail_delivered_count = delivered_count
-            contract.th_mail_failed_count = failed_count
-
-            if sent_count > 0:
-                contract.th_mail_delivered_ratio = int(100 * delivered_count / sent_count)
-                contract.th_mail_failed_ratio = int(100 * failed_count / sent_count)
-            else:
-                contract.th_mail_delivered_ratio = 0
-                contract.th_mail_failed_ratio = 0
-
-    def th_action_view_sent_mails(self):
-        """Mở danh sách toàn bộ email đã phát hành cho hợp đồng này."""
-        self.ensure_one()
-        return {
-            'name': _('Email đã gửi - Hợp đồng %s') % (self.th_code or self.name),
-            'type': 'ir.actions.act_window',
-            'res_model': 'th.collaborator.mail.sent',
-            'view_mode': 'tree,form',
-            'domain': [('th_contract_id', '=', self.id)],
-            'context': {'create': False, 'edit': False, 'delete': False},
-        }
-
-    def th_action_view_delivered_mails(self):
-        """Mở danh sách email đã gửi thành công (sent) cho hợp đồng này."""
-        self.ensure_one()
-        return {
-            'name': _('Email đã nhận - Hợp đồng %s') % (self.th_code or self.name),
-            'type': 'ir.actions.act_window',
-            'res_model': 'th.collaborator.mail.sent',
-            'view_mode': 'tree,form',
-            'domain': [('th_contract_id', '=', self.id), ('state', '=', 'sent')],
-            'context': {'create': False, 'edit': False, 'delete': False},
-        }
-
-    def th_action_view_failed_mails(self):
-        """Mở danh sách email gửi thất bại của hợp đồng này."""
-        self.ensure_one()
-        return {
-            'name': _('Email lỗi - Hợp đồng %s') % (self.th_code or self.name),
-            'type': 'ir.actions.act_window',
-            'res_model': 'th.collaborator.mail.sent',
-            'view_mode': 'tree,form',
-            'domain': [('th_contract_id', '=', self.id), ('state', '=', 'exception')],
-            'context': {'create': False, 'edit': False, 'delete': False},
-        }
 
     @api.depends('th_access_token')
     def _compute_upload_url(self):
@@ -887,860 +762,3 @@ class ThCollaboratorContract(models.Model):
             'view_mode': 'form',
             'target': 'current',
         }
-
-    def _build_self_contract_file_names(self, original_names):
-        """Quy chuẩn hóa tên tệp CTV tải lên theo cú pháp: SĐT_MãHĐ_TênHĐ.đuôi_tệp."""
-        self.ensure_one()
-        phone = self.th_collaborator_id.th_phone_normalized or ''
-        code = self.th_code or ''
-        name = self.name or ''
-        base_name = re.sub(r'[\\/:*?"<>|]+', '_', f'{phone}_{code}_{name}').strip()
-        file_names = []
-        for index, original_name in enumerate(original_names, start=1):
-            extension = os.path.splitext(original_name or '')[1].lower()
-            suffix = f'_{index}' if len(original_names) > 1 else ''
-            file_names.append(f'{base_name}{suffix}{extension}')
-        return file_names
-
-    def _add_self_contracts(self, files, upload_type='signed_template', ctv_notes=None):
-        """Lưu trữ tệp hợp đồng do CTV gửi lên qua cổng portal trực tuyến."""
-        self.ensure_one()
-        Attachment = self.env['ir.attachment']
-        DocModel = self.env['th.collaborator.contract.document']
-        existing_attachments = {att.name: att for att in self.th_self_attachment_ids}
-        file_names = self._build_self_contract_file_names([file_name for file_name, dummy in files])
-
-        result_attachments = self.env['ir.attachment']
-        commands = []
-        is_raw = bool(upload_type == 'raw_template')
-        doc_type = 'ctv_signed' if is_raw else 'ctv_digital_signed'
-        notes = _('Bản ký từ mẫu chưa có chữ ký số công ty') if is_raw else _('Bản ký từ mẫu đã có chữ ký số công ty')
-        if ctv_notes:
-            notes = f"{notes} | Ghi chú CTV: {ctv_notes}"
-
-        for file_name, (dummy, content) in zip(file_names, files):
-            raw_b64 = base64.b64encode(content) if isinstance(content, bytes) else content
-            if file_name in existing_attachments:
-                att = existing_attachments[file_name]
-                att.write({'raw': content})
-                result_attachments |= att
-            else:
-                att = Attachment.create({
-                    'name': file_name,
-                    'raw': content,
-                    'res_model': self._name,
-                    'res_id': self.id,
-                })
-                commands.append(Command.link(att.id))
-                result_attachments |= att
-
-            existing_doc = self.th_document_ids.filtered(
-                lambda d: d.name == file_name and d.th_uploaded_by == 'ctv')[:1]
-            if existing_doc:
-                existing_doc.write({
-                    'th_file': raw_b64,
-                    'th_document_type': doc_type,
-                    'th_upload_date': fields.Datetime.now(),
-                    'th_attachment_id': att.id,
-                    'th_notes': notes,
-                })
-            else:
-                DocModel.create({
-                    'name': file_name,
-                    'th_contract_id': self.id,
-                    'th_document_type': doc_type,
-                    'th_file': raw_b64,
-                    'th_file_name': file_name,
-                    'th_attachment_id': att.id,
-                    'th_uploaded_by': 'ctv',
-                    'th_upload_date': fields.Datetime.now(),
-                    'th_notes': notes,
-                })
-
-        new_state = 'pending_sign' if is_raw else 'submitted'
-        vals = {
-            'th_last_upload_date': fields.Datetime.now(),
-            'state': new_state,
-            'th_contract_flow': upload_type,
-        }
-        if commands:
-            vals['th_self_attachment_ids'] = commands
-        self.write(vals)
-
-        if is_raw:
-            msg = _('CTV đã nộp %s file hợp đồng từ mẫu chưa có chữ ký số công ty: %s. Trạng thái chuyển sang Chờ ký.') % (
-                len(result_attachments), ', '.join(result_attachments.mapped('name')))
-        else:
-            msg = _('CTV đã nộp %s file hợp đồng từ mẫu đã có chữ ký số công ty: %s. Trạng thái chuyển sang Chờ duyệt.') % (
-                len(result_attachments), ', '.join(result_attachments.mapped('name')))
-        if ctv_notes:
-            msg += _('<br/><strong>Ghi chú từ CTV:</strong> <em>%s</em>') % ctv_notes
-        self.message_post(body=msg, subtype_xmlid='mail.mt_comment')
-        _logger.info('Collaborator contract %s: uploaded %s file(s) with state %s', self.id, len(result_attachments), new_state)
-        return result_attachments
-
-    @api.model
-    def _get_contract_mail_template(self):
-        """Lấy mẫu email phát hành hợp đồng theo cấu hình hệ thống hoặc mẫu mặc định."""
-        template_id = self.env['ir.config_parameter'].sudo().get_param('th_collaborator.contract_mail_template_id')
-        if template_id:
-            template = self.env['mail.template'].browse(int(template_id)).exists()
-            if template:
-                return template
-        return self.env.ref(
-            'th_collaborator.th_collaborator_profile_send_mail_template', raise_if_not_found=False)
-
-    @api.model
-    def _get_contract_reminder_mail_template(self):
-        """Lấy mẫu email nhắc nhở nộp hợp đồng theo cấu hình hệ thống hoặc mẫu mặc định."""
-        template_id = self.env['ir.config_parameter'].sudo().get_param('th_collaborator.contract_reminder_mail_template_id')
-        if template_id:
-            template = self.env['mail.template'].browse(int(template_id)).exists()
-            if template:
-                return template
-        return self.env.ref(
-            'th_collaborator.th_collaborator_contract_reminder_mail_template', raise_if_not_found=False)
-
-    def _get_company_mail_attachments(self):
-        """Lấy danh sách tệp đính kèm do công ty cung cấp để gửi mail cho CTV."""
-        self.ensure_one()
-        target_docs = self.th_document_ids.filtered(
-            lambda d: d.th_document_type in ('company_raw', 'company_signed')
-        )
-        attachments = target_docs.mapped('th_attachment_id')
-        if not attachments and self.th_company_attachment_ids:
-            attachments = self.th_company_attachment_ids
-        return attachments
-
-    def _th_merge_mail_attachments(self, template, company_attachments):
-        """Gộp danh sách tệp hợp đồng công ty với tệp đính kèm cố định trên mẫu email."""
-        template_attachments = template.attachment_ids if template else self.env['ir.attachment']
-        all_attachments = company_attachments | template_attachments
-        attachment_commands = [Command.link(att_id) for att_id in all_attachments.ids]
-        return attachment_commands, all_attachments
-
-    def _get_contract_mail_cc(self, include_officer=False):
-        """Lấy danh sách địa chỉ email CC từ hợp đồng (kèm email người phụ trách nếu cần)."""
-        self.ensure_one()
-        cc_list = []
-        # Ưu tiên lấy email CC lưu trên hợp đồng (đã chốt khi duyệt), nếu chưa có thì lấy từ hồ sơ CTV
-        email_cc = self.th_email_cc or self.th_collaborator_id.th_email_cc
-        if email_cc:
-            raw_ccs = [e.strip() for e in email_cc.replace(';', ',').split(',') if e.strip()]
-            cc_list.extend(raw_ccs)
-        if include_officer and self.user_id.email:
-            if self.user_id.email not in cc_list:
-                cc_list.append(self.user_id.email)
-        return ', '.join(cc_list) if cc_list else False
-
-    def th_action_send_contract_mail(self):
-        """Phát hành email mời ký hợp đồng đến địa chỉ email của CTV."""
-        self.ensure_one()
-        if not self.th_completion_deadline:
-            raise UserError(_('Vui lòng nhập "Hạn hoàn thiện hợp đồng" trước khi gửi email cho CTV.'))
-        error_msg = False
-        if self.state not in ('approved', 'sent', 'mail_error'):
-            error_msg = _('Hợp đồng chưa được Bộ phận Pháp chế phê duyệt (Cần ở trạng thái "Đã duyệt" trước khi gửi email).')
-        elif not self.th_email:
-            error_msg = _('CTV chưa có địa chỉ email để gửi hợp đồng.')
-        elif not self.user_id.email:
-            error_msg = _('Người phụ trách chưa có địa chỉ email để làm hòm thư phát hành.')
-
-        company_attachments = self._get_company_mail_attachments()
-        if not company_attachments and not error_msg:
-            error_msg = _('Hợp đồng chưa có tài liệu có trạng thái bản công ty ký số hoặc bản công ty chưa ký số để gửi.')
-
-        default_template = self._get_contract_mail_template()
-        if not default_template and not error_msg:
-            error_msg = _('Không tìm thấy mẫu email gửi hợp đồng.')
-
-        if error_msg:
-            self.write({
-                'state': 'mail_error',
-                'th_mail_error': error_msg,
-            })
-            self.message_post(body=_('Gửi email hợp đồng thất bại: %s') % error_msg)
-            return {
-                'type': 'ir.actions.client',
-                'tag': 'display_notification',
-                'params': {
-                    'title': _('Gửi email hợp đồng thất bại'),
-                    'message': error_msg,
-                    'type': 'danger',
-                    'sticky': True,
-                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
-                }
-            }
-
-        try:
-            attachment_commands, all_attachments = self._th_merge_mail_attachments(
-                default_template, company_attachments)
-            email_values = {
-                'email_from': self.user_id.email_formatted,
-                'reply_to': self.user_id.email_formatted,
-                'attachment_ids': attachment_commands,
-            }
-            email_cc = self._get_contract_mail_cc()
-            if email_cc:
-                email_values['email_cc'] = email_cc
-            mail_id = default_template.send_mail(self.id, force_send=True, email_values=email_values)
-            mail = self.env['mail.mail'].browse(mail_id)
-            if mail.exists() and mail.state == 'exception':
-                err_detail = mail.failure_reason or _('Máy chủ gửi mail (SMTP) báo lỗi khi gửi thư.')
-                self.write({
-                    'state': 'mail_error',
-                    'th_mail_error': err_detail,
-                })
-                self.message_post(body=_('Gửi email hợp đồng thất bại: %s') % err_detail)
-                return {
-                    'type': 'ir.actions.client',
-                    'tag': 'display_notification',
-                    'params': {
-                        'title': _('Gửi email hợp đồng thất bại'),
-                        'message': err_detail,
-                        'type': 'danger',
-                        'sticky': True,
-                        'next': {'type': 'ir.actions.client', 'tag': 'reload'},
-                    }
-                }
-
-            vals = {
-                'th_mail_sent_date': fields.Datetime.now(),
-                'th_reminder_date': False,
-                'th_mail_error': False,
-                'state': 'sent',
-            }
-            self.write(vals)
-            attached_names = ', '.join(all_attachments.mapped('name'))
-            self.message_post(
-                body=_('Đã phát hành email hợp đồng thành công cho CTV: %s (Đính kèm: %s)') % (self.th_email, attached_names)
-            )
-            return {
-                'type': 'ir.actions.client',
-                'tag': 'display_notification',
-                'params': {
-                    'title': _('Thành công'),
-                    'message': _('Đã phát hành email hợp đồng thành công cho CTV: %s') % self.th_email,
-                    'type': 'success',
-                    'sticky': False,
-                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
-                }
-            }
-        except Exception as e:
-            err_detail = str(e)
-            self.write({
-                'state': 'mail_error',
-                'th_mail_error': err_detail,
-            })
-            self.message_post(body=_('Gửi email hợp đồng thất bại: %s') % err_detail)
-            return {
-                'type': 'ir.actions.client',
-                'tag': 'display_notification',
-                'params': {
-                    'title': _('Gửi email hợp đồng thất bại'),
-                    'message': err_detail,
-                    'type': 'danger',
-                    'sticky': True,
-                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
-                }
-            }
-
-    def th_action_send_contract_mail_batch(self):
-        """Gửi email hợp đồng hàng loạt cho các bản ghi được chọn trên danh sách."""
-        if not self:
-            raise UserError(_('Vui lòng chọn ít nhất một hợp đồng để gửi mail.'))
-
-        default_template = self._get_contract_mail_template()
-        if not default_template:
-            raise UserError(_('Không tìm thấy mẫu email gửi hợp đồng.'))
-
-        skipped_records = []
-        processable_records = self.env['th.collaborator.contract']
-
-        for rec in self:
-            if rec.state in ('close', 'cancel'):
-                skipped_records.append((rec, _('Đã hoàn tất hoặc đã hủy')))
-            elif rec.th_is_expired:
-                skipped_records.append((rec, _('Đã hết hạn hiệu lực')))
-            elif rec.state in ('submitted', 'pending_sign', 'valid'):
-                skipped_records.append((rec, _('CTV đã nộp bản ký / đang xử lý duyệt')))
-            elif rec.state == 'sent':
-                skipped_records.append((rec, _('Đã gửi mail trước đó')))
-            elif rec.state not in ('approved', 'mail_error'):
-                skipped_records.append((rec, _('Chưa được Pháp chế phê duyệt')))
-            else:
-                processable_records |= rec
-
-        if not processable_records:
-            skip_details = '\n'.join([f"- {r.th_code or r.name} ({r.th_collaborator_id.name}): {reason}" for r, reason in skipped_records[:10]])
-            if len(skipped_records) > 10:
-                skip_details += _('\n- ... và %s hợp đồng khác.') % (len(skipped_records) - 10)
-            raise UserError(
-                _('Không có hợp đồng nào phù hợp để gửi mail trong các bản ghi đã chọn.\n\nChi tiết các hợp đồng bị bỏ qua:\n%s')
-                % skip_details
-            )
-
-        success_records = self.env['th.collaborator.contract']
-        failed_records = []
-
-        for rec in processable_records:
-            company_attachments = rec._get_company_mail_attachments()
-            error_msg = False
-            if not rec.th_completion_deadline:
-                error_msg = _('Hợp đồng chưa có Hạn hoàn thiện hợp đồng.')
-            elif not rec.th_email:
-                error_msg = _('CTV chưa có địa chỉ email.')
-            elif not company_attachments:
-                error_msg = _('Hợp đồng chưa có tài liệu có trạng thái bản công ty ký số hoặc bản công ty chưa ký số.')
-            elif not rec.user_id.email:
-                error_msg = _('Người phụ trách chưa có địa chỉ email.')
-
-            if error_msg:
-                rec.write({
-                    'state': 'mail_error',
-                    'th_mail_error': error_msg,
-                })
-                failed_records.append((rec, error_msg))
-                continue
-
-            try:
-                attachment_commands, all_attachments = rec._th_merge_mail_attachments(
-                    default_template, company_attachments)
-                email_values = {
-                    'email_from': rec.user_id.email_formatted,
-                    'reply_to': rec.user_id.email_formatted,
-                    'attachment_ids': attachment_commands,
-                }
-                email_cc = rec._get_contract_mail_cc()
-                if email_cc:
-                    email_values['email_cc'] = email_cc
-                mail_id = default_template.send_mail(rec.id, force_send=True, email_values=email_values)
-                mail = self.env['mail.mail'].browse(mail_id)
-                if mail.exists() and mail.state == 'exception':
-                    err_detail = mail.failure_reason or _('Máy chủ gửi mail (SMTP) báo lỗi khi gửi thư.')
-                    rec.write({
-                        'state': 'mail_error',
-                        'th_mail_error': err_detail,
-                    })
-                    rec.message_post(body=_('Gửi email hợp đồng thất bại: %s') % err_detail)
-                    failed_records.append((rec, err_detail))
-                    continue
-
-                vals = {
-                    'th_mail_sent_date': fields.Datetime.now(),
-                    'th_reminder_date': False,
-                    'th_mail_error': False,
-                    'state': 'sent',
-                }
-                rec.write(vals)
-                attached_names = ', '.join(all_attachments.mapped('name'))
-                rec.message_post(
-                    body=_('Đã phát hành email hợp đồng thành công cho CTV: %s (Đính kèm: %s)') % (rec.th_email, attached_names)
-                )
-                success_records |= rec
-            except Exception as e:
-                err_detail = str(e)
-                rec.write({
-                    'state': 'mail_error',
-                    'th_mail_error': err_detail,
-                })
-                rec.message_post(body=_('Gửi email hợp đồng thất bại: %s') % err_detail)
-                failed_records.append((rec, err_detail))
-
-        summary_lines = [
-            _('Tổng kết gửi mail: Thành công %s/%s hợp đồng cần gửi.') % (len(success_records), len(processable_records))
-        ]
-        if skipped_records:
-            summary_lines.append(_('Đã bỏ qua %s hợp đồng do đã hoàn tất, đã nộp hoặc đã gửi mail trước đó.') % len(skipped_records))
-        if failed_records:
-            summary_lines.append(_('\nDanh sách thất bại (%s):') % len(failed_records))
-            for contract, reason in failed_records[:10]:
-                summary_lines.append(f"- {contract.th_code or contract.name} ({contract.th_collaborator_id.name}): {reason}")
-            if len(failed_records) > 10:
-                summary_lines.append(_('- ... và %s hợp đồng khác.') % (len(failed_records) - 10))
-
-        message = '\n'.join(summary_lines)
-        _logger.info('Batch mail sent: %s success, %s skipped, %s failed', len(success_records), len(skipped_records), len(failed_records))
-
-        notify_type = 'success' if not failed_records else ('warning' if success_records else 'danger')
-        return {
-            'type': 'ir.actions.client',
-            'tag': 'display_notification',
-            'params': {
-                'title': _('Kết quả gửi email hợp đồng'),
-                'type': notify_type,
-                'message': message,
-                'sticky': bool(failed_records or skipped_records),
-                'next': {'type': 'ir.actions.act_window_close'},
-            },
-        }
-
-    def th_action_send_final_contract_mail(self):
-        """Gửi trả bản hợp đồng đã hoàn tất đủ 2 chữ ký cho CTV qua email."""
-        self.ensure_one()
-        if not self.th_final_attachment_id:
-            final_doc = self.th_document_ids.filtered(lambda d: d.th_document_type == 'final_signed')[:1]
-            if final_doc and final_doc.th_attachment_id:
-                self.th_final_attachment_id = final_doc.th_attachment_id.id
-
-        if not self.th_final_attachment_id:
-            raise UserError(_('Vui lòng tải lên tệp hợp đồng hoàn tất đã đủ 2 chữ ký trước khi gửi trả CTV.'))
-        if not self.th_email:
-            raise UserError(_('CTV chưa có địa chỉ email để gửi hợp đồng.'))
-
-        mail_values = {
-            'subject': _('[%s] HỢP ĐỒNG HOÀN TẤT ĐỦ CHỮ KÝ - %s') % (self.env.company.name, self.name),
-            'body_html': _(
-                '<p>Kính gửi Anh/Chị <strong>%s</strong>,</p>'
-                '<p>Công ty xin gửi lại Anh/Chị bản hợp đồng <strong>"%s"</strong> (Mã: <strong>%s</strong>) '
-                'đã có đầy đủ chữ ký của hai bên trong tệp đính kèm để Anh/Chị lưu trữ.</p>'
-                '<p>Trân trọng cảm ơn sự hợp tác của Anh/Chị!</p>'
-            ) % (self.th_collaborator_id.name, self.name, self.th_code),
-            'email_from': self.user_id.email_formatted or self.env.company.email,
-            'reply_to': self.user_id.email_formatted or self.env.company.email,
-            'email_to': self.th_email,
-            'attachment_ids': [Command.link(self.th_final_attachment_id.id)],
-        }
-        email_cc = self._get_contract_mail_cc()
-        if email_cc:
-            mail_values['email_cc'] = email_cc
-        mail = self.env['mail.mail'].sudo().create(mail_values)
-        mail.send()
-        self.write({'state': 'close'})
-        self.message_post(body=_('Đã gửi trả hợp đồng hoàn tất "%s" cho CTV qua email và chuyển trạng thái sang Hoàn tất.') % self.th_final_attachment_id.name)
-        return True
-
-    def action_open_upload_document_wizard(self):
-        """Mở cửa sổ wizard cho phép nhân viên tải lên tệp hợp đồng."""
-        self.ensure_one()
-        if self.th_is_readonly:
-            raise UserError(_('Hợp đồng đã ở trạng thái Hoàn tất hoặc đã Hết hạn, không thể tải lên thêm tệp.'))
-        if self.state in ('close', 'cancel'):
-            raise UserError(_('Hợp đồng đã ở trạng thái Hoàn tất hoặc Đã hủy, không thể tải lên thêm tệp.'))
-        # Tự động gán phân loại bản ký mặc định theo ngữ cảnh
-        default_doc_type = 'final_signed' if self.state in ('submitted', 'pending_sign') else False
-        if not default_doc_type and self.state in ('draft', 'legal_review'):
-            type_names = ' '.join(self.th_contract_type_ids.mapped('name') or []).lower()
-            if any(k in type_names for k in ('chưa ký', 'chua ky')) or self.th_contract_flow == 'raw_template':
-                default_doc_type = 'company_raw'
-            else:
-                default_doc_type = 'company_signed'
-        return {
-            'name': _('Tải lên tệp hợp đồng'),
-            'type': 'ir.actions.act_window',
-            'res_model': 'th.collaborator.contract.document.wizard',
-            'view_mode': 'form',
-            'target': 'new',
-            'context': {
-                'default_th_contract_id': self.id,
-                'default_th_document_type': default_doc_type,
-            },
-        }
-
-    def _get_download_contract_action(self, contract_type):
-        """Khởi tạo hành động tải tệp hợp đồng về máy người dùng theo phân loại."""
-        if not self:
-            raise UserError(_('Vui lòng chọn ít nhất 1 hợp đồng.'))
-        contract = self[0]
-        if contract_type == 'company':
-            attachments = contract._get_company_mail_attachments()
-        elif contract_type == 'self':
-            attachments = contract.th_self_attachment_ids
-        else:
-            attachments = contract.th_final_attachment_id
-
-        if not attachments:
-            raise UserError(_('Hợp đồng "%s" chưa có file để tải về.') % contract.name)
-
-        return {
-            'type': 'ir.actions.act_url',
-            'url': f'/th_collaborator/download_file?contract_id={contract.id}&contract_type={contract_type}',
-            'target': 'self',
-        }
-
-    def th_action_download_company_contracts(self):
-        """Tải tệp hợp đồng do công ty cung cấp về máy."""
-        return self._get_download_contract_action('company')
-
-    def th_action_download_self_contracts(self):
-        """Tải tệp hợp đồng do CTV nộp về máy."""
-        return self._get_download_contract_action('self')
-
-    def th_action_download_final_contracts(self):
-        """Tải tệp hợp đồng hoàn tất đủ chữ ký hai bên về máy."""
-        return self._get_download_contract_action('final')
-
-    def action_open_batch_contract_wizard(self):
-        """Mở cửa sổ wizard thao tác tải / nạp hàng loạt cho các hợp đồng đã chọn."""
-        if not self:
-            raise UserError(_('Vui lòng chọn ít nhất 1 hợp đồng.'))
-        return {
-            'name': _('Thao tác tệp hợp đồng hàng loạt'),
-            'type': 'ir.actions.act_window',
-            'res_model': 'th.collaborator.contract.batch.wizard',
-            'view_mode': 'form',
-            'target': 'new',
-            'context': {
-                'default_th_contract_ids': [Command.set(self.ids)],
-            },
-        }
-
-    def th_action_send_contract_reminder(self):
-        """Gửi email nhắc nhở CTV hoàn thiện và nộp bản ký hợp đồng (kèm tệp hợp đồng công ty)."""
-        self.ensure_one()
-        if self.state in ('close', 'cancel'):
-            raise UserError(_('Hợp đồng "%s" đã hoàn tất hoặc đã hủy, không thể gửi nhắc nhở.') % self.name)
-        if self.th_is_expired:
-            raise UserError(_('Hợp đồng "%s" đã hết hạn hiệu lực.') % self.name)
-        if self.th_is_signed:
-            raise UserError(_('Hợp đồng "%s" đã được CTV nộp bản ký.') % self.name)
-        if not self.th_email:
-            raise UserError(_('CTV chưa có địa chỉ email để gửi thư nhắc nhở.'))
-
-        company_attachments = self._get_company_mail_attachments()
-        if not company_attachments:
-            raise UserError(_('Hợp đồng chưa có tài liệu công ty để đính kèm gửi thư nhắc nhở.'))
-
-        reminder_template = self._get_contract_reminder_mail_template()
-        if not reminder_template:
-            raise UserError(_('Không tìm thấy mẫu email nhắc nhở hợp đồng.'))
-
-        try:
-            attachment_commands, all_attachments = self._th_merge_mail_attachments(
-                reminder_template, company_attachments)
-            email_values = {
-                'email_from': self.user_id.email_formatted or self.env.company.email,
-                'reply_to': self.user_id.email_formatted or self.env.company.email,
-                'email_to': self.th_email,
-                'email_cc': self._get_contract_mail_cc(include_officer=True),
-                'attachment_ids': attachment_commands,
-            }
-            reminder_template.send_mail(self.id, force_send=True, email_values=email_values)
-            self.write({
-                'th_reminder_date': fields.Datetime.now(),
-            })
-            attached_names = ', '.join(all_attachments.mapped('name'))
-            self.message_post(
-                body=_('Đã gửi email nhắc nhở CTV nộp bản ký hợp đồng đến: %s (Đính kèm: %s)') % (self.th_email, attached_names)
-            )
-            return {
-                'type': 'ir.actions.client',
-                'tag': 'display_notification',
-                'params': {
-                    'title': _('Thành công'),
-                    'message': _('Đã gửi email nhắc nhở nộp bản ký cho CTV: %s') % self.th_email,
-                    'type': 'success',
-                    'sticky': False,
-                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
-                }
-            }
-        except Exception as e:
-            err_detail = str(e)
-            self.message_post(body=_('Gửi email nhắc nhở hợp đồng thất bại: %s') % err_detail)
-            return {
-                'type': 'ir.actions.client',
-                'tag': 'display_notification',
-                'params': {
-                    'title': _('Gửi email nhắc nhở thất bại'),
-                    'message': err_detail,
-                    'type': 'danger',
-                    'sticky': True,
-                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
-                }
-            }
-
-    @api.model
-    def th_cron_send_contract_reminders(self):
-        """Cron job hằng ngày: Cập nhật hạn hợp đồng và tự động gửi email nhắc nhở nộp hợp đồng sau 2 ngày nếu CTV chưa nộp bản ký."""
-        today = fields.Date.context_today(self)
-        active_contracts = self.search([
-            ('date_end', '!=', False),
-            ('state', 'not in', ('close', 'cancel')),
-        ])
-        if active_contracts:
-            active_contracts._compute_expiration_status()
-
-        contracts = self.search([
-            ('state', '=', 'sent'),
-            ('th_mail_sent_date', '!=', False),
-            ('th_reminder_date', '=', False),
-            ('th_is_signed', '=', False),
-            ('th_is_expired', '=', False),
-            ('th_email', '!=', False),
-        ])
-        reminder_template = self._get_contract_reminder_mail_template()
-        if not reminder_template:
-            _logger.warning('Không tìm thấy mẫu email nhắc nhở hợp đồng.')
-            return False
-
-        reminded_count = 0
-        for contract in contracts:
-            sent_date = fields.Date.to_date(contract.th_mail_sent_date)
-            if not sent_date:
-                continue
-            days_diff = (today - sent_date).days
-            if days_diff >= 2:
-                try:
-                    company_attachments = contract._get_company_mail_attachments()
-                    attachment_commands, all_attachments = contract._th_merge_mail_attachments(
-                        reminder_template, company_attachments)
-                    email_values = {
-                        'email_from': contract.user_id.email_formatted or self.env.company.email,
-                        'reply_to': contract.user_id.email_formatted or self.env.company.email,
-                        'email_to': contract.th_email,
-                        'email_cc': contract._get_contract_mail_cc(include_officer=True),
-                        'attachment_ids': attachment_commands,
-                    }
-                    reminder_template.send_mail(contract.id, force_send=True, email_values=email_values)
-                    contract.write({
-                        'th_reminder_date': fields.Datetime.now(),
-                    })
-                    attached_names = ', '.join(all_attachments.mapped('name'))
-                    contract.message_post(
-                        body=_(
-                            'Hệ thống đã tự động gửi email nhắc nhở CTV nộp bản ký hợp đồng sau %s ngày gửi thư lần đầu (Đính kèm: %s).'
-                        ) % (days_diff, attached_names or _('Không có tệp'))
-                    )
-                    reminded_count += 1
-                except Exception as e:
-                    _logger.error('Lỗi khi gửi mail nhắc nhở hợp đồng %s: %s', contract.id, str(e))
-
-        _logger.info('Cron th_cron_send_contract_reminders hoàn thành: %s hợp đồng được nhắc nhở.', reminded_count)
-        return True
-
-
-    # -------------------------------------------------------------------------
-    # CÁC HÀM TIỆN ÍCH DÙNG CHUNG CHO BÓC TÁCH VÀ NẠP TỆP HỢP ĐỒNG (BASE METHODS)
-    # -------------------------------------------------------------------------
-
-    @api.model
-    def th_extract_file_info(self, file_name):
-        """Bóc tách số điện thoại, mã hợp đồng và tên CTV từ tên tệp tin theo quy chuẩn [Mã HĐ]-[SĐT]-[Tên CTV].
-        
-        Trả về tuple: (phone, code, collaborator_name)
-        - phone: Số điện thoại chuẩn hóa (bắt đầu bằng 0, 10-11 số) hoặc False nếu không tìm thấy.
-        - code: Mã hợp đồng hoặc False nếu không tìm thấy.
-        - collaborator_name: Tên CTV hoặc False nếu không có.
-        """
-        Profile = self.env['th.collaborator.profile']
-        base_name = os.path.splitext(os.path.basename(file_name or ''))[0].strip()
-
-        # Tách chuỗi theo dấu gạch ngang '-', nếu không có thì thử tách theo dấu gạch dưới '_'
-        parts = [p.strip() for p in re.split(r'\s*-\s*', base_name) if p.strip()]
-        if len(parts) < 2:
-            parts = [p.strip() for p in re.split(r'\s*_\s*', base_name) if p.strip()]
-
-        # Tìm vị trí phần tử chứa số điện thoại hợp lệ
-        phone_idx = -1
-        phone_val = False
-        for idx, part in enumerate(parts):
-            norm_phone = Profile._normalize_phone(part)
-            if norm_phone and len(norm_phone) in (10, 11) and norm_phone.startswith('0'):
-                phone_idx = idx
-                phone_val = norm_phone
-                break
-
-        if phone_idx != -1:
-            if phone_idx > 0:
-                # Cấu trúc: [Mã HĐ]-[SĐT]-[Tên CTV]
-                code = '-'.join(parts[:phone_idx]).strip()
-                collaborator_name = ' - '.join(parts[phone_idx + 1:]).strip() if phone_idx + 1 < len(parts) else False
-            else:
-                # Cấu trúc: [SĐT]-[Mã HĐ]-[Tên CTV]
-                code = parts[1].strip() if len(parts) > 1 else False
-                collaborator_name = ' - '.join(parts[2:]).strip() if len(parts) > 2 else False
-            return phone_val, code, collaborator_name
-
-        return False, False, False
-
-    @api.model
-    def th_match_contract_for_file(self, file_name, candidate_contracts=None):
-        """Tìm kiếm và đối chiếu hợp đồng phù hợp từ tên tệp tin tải lên theo quy chuẩn [Mã HĐ]-[SĐT]-[Tên CTV].
-        
-        Trả về tuple: (contract, phone, code, collaborator_name, error_message)
-        """
-        phone, code, collaborator_name = self.th_extract_file_info(file_name)
-        if not phone:
-            return False, False, False, False, _('%s: Tên tệp thiếu Số điện thoại CTV hợp lệ. Bắt buộc theo quy chuẩn [Mã HĐ]-[SĐT]-[Tên CTV] (Ví dụ: HD01-0912345678-Nguyen Van A.pdf).') % file_name
-        if not code or not code.strip():
-            return False, phone, False, False, _('%s: Tên tệp thiếu Mã hợp đồng. Bắt buộc theo quy chuẩn [Mã HĐ]-[SĐT]-[Tên CTV] (Ví dụ: HD01-0912345678-Nguyen Van A.pdf).') % file_name
-
-        Profile = self.env['th.collaborator.profile']
-        if candidate_contracts is not None:
-            # Đối chiếu trong danh sách hợp đồng ứng viên đã chọn (Batch Wizard)
-            for contract in candidate_contracts:
-                c_code = (contract.th_code or '').strip().lower()
-                c_phone = contract.th_collaborator_id.th_phone_normalized or Profile._normalize_phone(contract.th_phone or '')
-                if c_code == code.lower() and c_phone == phone:
-                    return contract, phone, code, collaborator_name, False
-            return False, phone, code, collaborator_name, _('%s: Không tìm thấy hợp đồng nào khớp cả Mã HĐ "%s" và SĐT "%s" trong danh sách đã chọn.') % (file_name, code, phone)
-        else:
-            # Tra cứu trong toàn bộ hệ thống (Upload Wizard)
-            existing_contract = self.search([('th_code', '=', code)], limit=1)
-            if existing_contract:
-                c_phone = existing_contract.th_collaborator_id.th_phone_normalized or Profile._normalize_phone(existing_contract.th_phone or '')
-                if c_phone != phone:
-                    return False, phone, code, collaborator_name, _(
-                        '%s: Mã HĐ "%s" thuộc về CTV khác (%s), không khớp với CTV có SĐT %s (%s).'
-                    ) % (file_name, code, existing_contract.th_collaborator_id.name, phone, collaborator_name or _('Chưa rõ tên'))
-            return existing_contract, phone, code, collaborator_name, False
-
-    def th_attach_document_file(self, attachment, document_type='company_signed', notes=None, user_id=None):
-        """Khởi tạo tài liệu th.collaborator.contract.document và liên kết tệp đính kèm vào hợp đồng hiện tại.
-        
-        - attachment: bản ghi ir.attachment hoặc tuple (file_name, file_data_base64)
-        - document_type: loại bản ký ('company_signed', 'company_raw', 'ctv_signed', 'ctv_digital_signed', 'final_signed')
-        - notes: ghi chú nguồn nạp
-        - user_id: ID người thực hiện tải lên
-        """
-        self.ensure_one()
-        DocModel = self.env['th.collaborator.contract.document']
-        current_user = user_id or self.env.user.id
-
-        if isinstance(attachment, models.Model) and attachment._name == 'ir.attachment':
-            att = attachment
-            file_name = att.name
-            file_data = att.datas
-        else:
-            file_name, file_data = attachment
-            # Dùng sudo() để đảm bảo quyền tạo ir.attachment gắn với hợp đồng
-            att = self.env['ir.attachment'].sudo().create({
-                'name': file_name,
-                'datas': file_data,
-                'res_model': self._name,
-                'res_id': self.id,
-            })
-
-        if att.res_model != self._name or att.res_id != self.id:
-            att.write({
-                'res_model': self._name,
-                'res_id': self.id,
-            })
-
-        doc_vals = {
-            'name': file_name,
-            'th_contract_id': self.id,
-            'th_document_type': document_type,
-            'th_file': file_data,
-            'th_file_name': file_name,
-            'th_attachment_id': att.id,
-            'th_uploaded_by': 'company',
-            'th_upload_date': fields.Datetime.now(),
-            'th_user_id': current_user,
-            'th_notes': notes or _('Bổ sung tệp tài liệu hợp đồng'),
-        }
-        # Dùng sudo() để đảm bảo nhân sự được phân quyền có thể ghi nhận tài liệu hợp đồng
-        new_doc = DocModel.sudo().create(doc_vals)
-
-        # Cập nhật liên kết đặc thù trên hợp đồng
-        if document_type in ('company_signed', 'company_raw'):
-            if att.id not in self.th_company_attachment_ids.ids:
-                self.write({'th_company_attachment_ids': [Command.link(att.id)]})
-        elif document_type == 'final_signed':
-            self.write({'th_final_attachment_id': att.id})
-
-        doc_type_label = dict(DocModel._fields['th_document_type'].selection).get(document_type, document_type)
-        self.message_post(body=_('Đã nạp tệp tài liệu mới "%s" (Phân loại: %s).') % (file_name, doc_type_label))
-        return new_doc
-
-    def th_replace_document_file(self, attachment, document_type='company_signed', notes=None, user_id=None):
-        """Thay thế tệp tài liệu cũ trên hợp đồng bằng tệp mới và dọn dẹp liên kết tệp cũ."""
-        self.ensure_one()
-        DocModel = self.env['th.collaborator.contract.document']
-        current_user = user_id or self.env.user.id
-
-        if isinstance(attachment, models.Model) and attachment._name == 'ir.attachment':
-            att = attachment
-            file_name = att.name
-            file_data = att.datas
-        else:
-            file_name, file_data = attachment
-            # Dùng sudo() để tạo tệp hệ thống mới cho hợp đồng
-            att = self.env['ir.attachment'].sudo().create({
-                'name': file_name,
-                'datas': file_data,
-                'res_model': self._name,
-                'res_id': self.id,
-            })
-
-        if att.res_model != self._name or att.res_id != self.id:
-            att.write({
-                'res_model': self._name,
-                'res_id': self.id,
-            })
-
-        old_file_names = self.th_company_attachment_ids.mapped('name')
-        if document_type in ('company_signed', 'company_raw'):
-            old_same_name_atts = self.th_company_attachment_ids.filtered(lambda a: a.name == file_name)
-            commands = [Command.link(att.id)]
-            for old_a in old_same_name_atts:
-                if old_a.id != att.id:
-                    commands.append(Command.unlink(old_a.id))
-            self.write({'th_company_attachment_ids': commands})
-
-            same_name_docs = self.th_document_ids.filtered(
-                lambda d: d.name == file_name or d.th_file_name == file_name
-            )
-            if same_name_docs:
-                target_doc = same_name_docs.sorted(
-                    key=lambda d: (d.th_upload_date or fields.Datetime.now(), d.id),
-                    reverse=True
-                )[0]
-                old_att = target_doc.th_attachment_id
-                # Dùng sudo() để cập nhật bản ghi tài liệu hợp đồng
-                target_doc.sudo().write({
-                    'name': file_name,
-                    'th_document_type': document_type,
-                    'th_file': file_data,
-                    'th_file_name': file_name,
-                    'th_attachment_id': att.id,
-                    'th_uploaded_by': 'company',
-                    'th_upload_date': fields.Datetime.now(),
-                    'th_user_id': current_user,
-                    'th_notes': notes or _('Thay thế tệp hợp đồng'),
-                })
-                if old_att and old_att.id != att.id:
-                    other_using_old = self.th_document_ids.filtered(
-                        lambda d: d.id != target_doc.id and d.th_attachment_id.id == old_att.id
-                    )
-                    if not other_using_old:
-                        # Dùng sudo() để xóa tệp đính kèm cũ không còn sử dụng
-                        old_att.sudo().unlink()
-            else:
-                type_docs = self.th_document_ids.filtered(lambda d: d.th_document_type == document_type)
-                if len(type_docs) == 1:
-                    # Dùng sudo() để cập nhật bản ghi tài liệu duy nhất của phân loại này
-                    type_docs[0].sudo().write({
-                        'name': file_name,
-                        'th_document_type': document_type,
-                        'th_file': file_data,
-                        'th_file_name': file_name,
-                        'th_attachment_id': att.id,
-                        'th_uploaded_by': 'company',
-                        'th_upload_date': fields.Datetime.now(),
-                        'th_user_id': current_user,
-                        'th_notes': notes or _('Thay thế tệp hợp đồng'),
-                    })
-                else:
-                    # Dùng sudo() để tạo mới tài liệu bổ sung nếu không tìm thấy bản ghi cũ phù hợp
-                    DocModel.sudo().create({
-                        'name': file_name,
-                        'th_contract_id': self.id,
-                        'th_document_type': document_type,
-                        'th_file': file_data,
-                        'th_file_name': file_name,
-                        'th_attachment_id': att.id,
-                        'th_uploaded_by': 'company',
-                        'th_upload_date': fields.Datetime.now(),
-                        'th_user_id': current_user,
-                        'th_notes': notes or _('Thay thế tệp hợp đồng'),
-                    })
-
-            self.message_post(
-                body=_('Đã thay thế tệp hợp đồng công ty cũ [%s] bằng tệp mới [%s].') % (
-                    ', '.join(old_file_names) if old_file_names else _('Chưa có'), file_name
-                )
-            )
-        else:
-            return self.th_attach_document_file(att, document_type=document_type, notes=notes, user_id=user_id)
-

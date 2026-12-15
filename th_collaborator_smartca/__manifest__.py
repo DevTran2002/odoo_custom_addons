@@ -8,7 +8,12 @@
     'category': 'Human Resources',
     'depends': ['th_collaborator', 'queue_job'],
     'external_dependencies': {
-        'python': ['cryptography', 'requests'],
+        'python': ['cryptography', 'requests', 'pyhanko', 'asn1crypto', 'fitz', 'PIL'],
+    },
+    'assets': {
+        'web.assets_frontend': [
+            'th_collaborator_smartca/static/src/js/th_smartca_portal.js',
+        ],
     },
     'data': [
         'security/ir.model.access.csv',

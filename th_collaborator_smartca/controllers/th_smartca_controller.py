@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import hmac
 import json
 import logging
 import time
@@ -15,6 +16,9 @@ from ..services.th_smartca_client import SmartCAError
 _logger = logging.getLogger(__name__)
 
 MAX_VERIFY_ATTEMPTS = 5
+VERIFY_LOCK_SECONDS = 900
+VERIFY_SESSION_TTL_SECONDS = 1800
+_VERIFY_ATTEMPTS_CACHE = {}
 
 
 class ThSmartCAController(http.Controller):
@@ -32,12 +36,16 @@ class ThSmartCAController(http.Controller):
         doc = contract.th_document_ids.filtered(lambda d: d.th_document_type == 'company_signed')[:1]
         if doc and doc.th_attachment_id and doc.th_attachment_id.raw:
             return doc.th_attachment_id.raw
-        if contract.th_company_attachment_ids:
-            return contract.th_company_attachment_ids[0].raw
+        if contract.th_company_sign_state == 'signed' and contract.th_company_attachment_ids:
+            pdf_att = contract.th_company_attachment_ids.filtered(
+                lambda a: (a.mimetype == 'application/pdf') or (a.name or '').lower().endswith('.pdf')
+            )[:1]
+            if pdf_att and pdf_att.raw:
+                return pdf_att.raw
         return False
 
     def _get_active_waiting_tx(self, contract):
-        """Tìm giao dịch Bên B đang ở trạng thái chờ xác nhận App còn hiệu lực (299 giây)."""
+        """Tìm giao dịch Bên B đang ở trạng thái chờ xác nhận App còn hiệu lực."""
         TxModel = request.env['th.collaborator.sign.transaction'].sudo()
         tx = TxModel.search([
             ('th_contract_id', '=', contract.id),
@@ -48,6 +56,18 @@ class ThSmartCAController(http.Controller):
             return tx
         return TxModel.browse()
 
+    def _get_verified_cccd_from_session(self, contract_id):
+        """Kiểm tra và trả về số CCCD đã xác thực trong phiên còn hiệu lực TTL."""
+        data = request.session.get(f'smartca_verified_{contract_id}')
+        if not isinstance(data, dict):
+            return False
+        cccd = data.get('cccd')
+        ts = float(data.get('ts') or 0.0)
+        if not cccd or (time.time() - ts) > VERIFY_SESSION_TTL_SECONDS:
+            request.session.pop(f'smartca_verified_{contract_id}', None)
+            return False
+        return cccd
+
     @http.route('/th_collaborator/smartca/sign/<string:token>', type='http', auth='public', website=True, methods=['GET'])
     def render_smartca_sign_page(self, token, **kwargs):
         """Hiển thị trang ký số trực tuyến VNPT SmartCA cho Cộng tác viên."""
@@ -57,10 +77,8 @@ class ThSmartCAController(http.Controller):
 
         config = request.env['th.collaborator.smartca.config']._get_active_config()
         has_company_signed = bool(self._get_company_signed_pdf_bytes(contract))
-        waiting_tx = self._get_active_waiting_tx(contract)
-        remaining_sec = 0
-        if waiting_tx and waiting_tx.th_expired_at:
-            remaining_sec = max(0, int((waiting_tx.th_expired_at - fields.Datetime.now()).total_seconds()))
+        is_closed = contract.state in ('close', 'cancel') or contract.th_ctv_sign_state == 'signed'
+        is_blocked_state = contract.state in ('draft', 'legal_review', 'refused', 'submitted', 'pending_sign')
 
         values = {
             'token': token,
@@ -68,10 +86,9 @@ class ThSmartCAController(http.Controller):
             'profile': contract.th_collaborator_id,
             'smartca_enabled': bool(config),
             'has_company_signed': has_company_signed,
-            'is_closed': contract.state in ('close', 'cancel') or contract.th_ctv_sign_state == 'signed',
-            'is_blocked_state': contract.state in ('draft', 'legal_review'),
-            'waiting_tx': waiting_tx,
-            'remaining_sec': remaining_sec,
+            'is_closed': is_closed,
+            'is_blocked_state': is_blocked_state,
+            'confirm_timeout_sec': int(config.th_ctv_confirm_timeout_sec or 299) if config else 299,
             'upload_url': f'/th_collaborator/upload/{token}',
             'pdf_preview_url': f'/th_collaborator/smartca/pdf/{token}',
         }
@@ -81,7 +98,7 @@ class ThSmartCAController(http.Controller):
     def stream_contract_pdf(self, token, **kwargs):
         """Truyền tệp PDF hợp đồng (ưu tiên bản hoàn tất, sau đó bản công ty đã ký) để hiển thị xem trước."""
         contract = self._get_contract_by_token(token)
-        if not contract:
+        if not contract or contract.state in ('draft', 'legal_review', 'refused', 'cancel'):
             return request.not_found()
 
         pdf_bytes = False
@@ -101,6 +118,8 @@ class ThSmartCAController(http.Controller):
                 ('Content-Type', 'application/pdf'),
                 ('Content-Length', len(pdf_bytes)),
                 ('Content-Disposition', content_disposition(filename, disposition_type='inline')),
+                ('Cache-Control', 'no-store, private'),
+                ('X-Content-Type-Options', 'nosniff'),
             ],
         )
 
@@ -111,10 +130,14 @@ class ThSmartCAController(http.Controller):
         if not contract:
             return {'ok': False, 'error': _('Không tìm thấy hợp đồng hợp lệ.')}
 
-        attempt_key = f'smartca_fail_{contract.id}'
-        fail_count = int(request.session.get(attempt_key, 0))
-        if fail_count >= MAX_VERIFY_ATTEMPTS:
-            return {'ok': False, 'error': _('Bạn đã nhập sai thông tin định danh quá 5 lần. Vui lòng thử lại sau.')}
+        now_ts = time.time()
+        attempt_info = _VERIFY_ATTEMPTS_CACHE.get(contract.id)
+        if attempt_info:
+            if (now_ts - attempt_info['last_ts']) > VERIFY_LOCK_SECONDS:
+                _VERIFY_ATTEMPTS_CACHE.pop(contract.id, None)
+                attempt_info = None
+            elif attempt_info['count'] >= MAX_VERIFY_ATTEMPTS:
+                return {'ok': False, 'error': _('Bạn đã nhập sai thông tin định danh quá 5 lần. Vui lòng thử lại sau 15 phút.')}
 
         profile = contract.th_collaborator_id
         norm_phone = profile._normalize_phone(phone)
@@ -122,37 +145,34 @@ class ThSmartCAController(http.Controller):
         input_cccd = (cccd or '').strip()
         expected_cccd = (profile.th_identification_id or '').strip()
 
-        if not norm_phone or not input_cccd or norm_phone != expected_phone or input_cccd != expected_cccd:
-            request.session[attempt_key] = fail_count + 1
+        phone_ok = bool(norm_phone and expected_phone and hmac.compare_digest(norm_phone, expected_phone))
+        cccd_ok = bool(input_cccd and expected_cccd and hmac.compare_digest(input_cccd, expected_cccd))
+        if not phone_ok or not cccd_ok:
+            prev_count = attempt_info['count'] if attempt_info else 0
+            _VERIFY_ATTEMPTS_CACHE[contract.id] = {'count': prev_count + 1, 'last_ts': now_ts}
             return {
                 'ok': False,
                 'error': _('Số điện thoại hoặc số CCCD không khớp với hồ sơ hợp đồng.'),
             }
 
-        request.session[attempt_key] = 0
-        request.session[f'smartca_verified_{contract.id}'] = input_cccd
+        _VERIFY_ATTEMPTS_CACHE.pop(contract.id, None)
+        request.session[f'smartca_verified_{contract.id}'] = {'cccd': input_cccd, 'ts': now_ts}
 
         config = request.env['th.collaborator.smartca.config']._get_active_config()
         if not config:
             return {'ok': False, 'error': _('Hệ thống chưa kích hoạt cấu hình kết nối VNPT SmartCA.')}
 
-        client = config._build_client()
         try:
-            certs = client.get_certificates(input_cccd)
+            with config._build_client() as client:
+                certs = client.get_certificates(input_cccd)
         except SmartCAError as exc:
-            return {
-                'ok': True,
-                'has_cert': False,
-                'certificates': [],
-                'message': exc.message,
-            }
+            return {'ok': False, 'error': exc.message}
 
         valid_certs = [c for c in certs if c.get('is_valid')]
         cert_items = [
             {
                 'serial_number': c['serial_number'],
                 'subject': c['subject'],
-                'issuer': c['issuer'],
                 'valid_to': c['valid_to'].strftime('%d/%m/%Y') if c.get('valid_to') else '',
             }
             for c in valid_certs
@@ -165,7 +185,6 @@ class ThSmartCAController(http.Controller):
             waiting_info = {
                 'transaction_id': waiting_tx.th_transaction_id,
                 'doc_id': waiting_tx.th_doc_id,
-                'tran_code': waiting_tx.th_vnpt_tran_code,
                 'remaining_seconds': remaining,
             }
 
@@ -178,19 +197,19 @@ class ThSmartCAController(http.Controller):
 
     @http.route('/th_collaborator/smartca/initiate_sign/<string:token>', type='json', auth='public', methods=['POST'])
     def initiate_ctv_sign(self, token, serial_number='', **kwargs):
-        """Khởi tạo phiên ký số Bên B trên VNPT SmartCA, khóa phiên chờ 299s và hẹn giờ job đối soát 315s."""
+        """Khởi tạo phiên ký số Bên B trên VNPT SmartCA, khóa phiên chờ và hẹn giờ job đối soát."""
         contract = self._get_contract_by_token(token)
         if not contract:
             return {'ok': False, 'error': _('Không tìm thấy hợp đồng hợp lệ.')}
 
-        verified_cccd = request.session.get(f'smartca_verified_{contract.id}')
+        verified_cccd = self._get_verified_cccd_from_session(contract.id)
         if not verified_cccd:
             return {'ok': False, 'error': _('Phiên xác thực đã hết hạn. Vui lòng xác thực lại SĐT và số CCCD.')}
 
         if contract.state in ('close', 'cancel') or contract.th_ctv_sign_state == 'signed':
             return {'ok': False, 'error': _('Hợp đồng này đã hoàn tất ký số trước đó.')}
-        if contract.state in ('draft', 'legal_review'):
-            return {'ok': False, 'error': _('Hợp đồng chưa được duyệt để thực hiện ký số.')}
+        if contract.state in ('draft', 'legal_review', 'refused', 'submitted', 'pending_sign'):
+            return {'ok': False, 'error': _('Hợp đồng hiện không ở trạng thái cho phép ký số.')}
 
         config = request.env['th.collaborator.smartca.config']._get_active_config()
         if not config:
@@ -205,10 +224,8 @@ class ThSmartCAController(http.Controller):
             remaining = max(0, int((waiting_tx.th_expired_at - fields.Datetime.now()).total_seconds()))
             return {
                 'ok': True,
-                'already_waiting': True,
                 'transaction_id': waiting_tx.th_transaction_id,
                 'doc_id': waiting_tx.th_doc_id,
-                'tran_code': waiting_tx.th_vnpt_tran_code,
                 'remaining_seconds': remaining,
             }
 
@@ -218,26 +235,35 @@ class ThSmartCAController(http.Controller):
             ('state', 'in', ACTIVE_TX_STATES),
         ])
         for stx in stale_active:
-            stx._th_cleanup_prepared_attachment()
-            stx.write({
-                'state': 'expired',
-                'th_error_code': '4003',
-                'th_error_message': _('Phiên chờ ký trước đó đã hết hạn.'),
-                'th_completed_at': fields.Datetime.now(),
-            })
+            if stx.state == 'waiting_confirm':
+                final_state = stx._th_verify_and_finalize_ctv_tx(confirm_method='polling')
+                if final_state == 'signed':
+                    return {'ok': False, 'error': _('Hợp đồng này vừa hoàn tất ký số thành công. Vui lòng tải lại trang.')}
+            if stx.state in ACTIVE_TX_STATES:
+                stx._th_cleanup_prepared_attachment()
+                stx.write({
+                    'state': 'expired',
+                    'th_error_code': '4003',
+                    'th_error_message': _('Phiên chờ ký trước đó đã hết hạn.'),
+                    'th_completed_at': fields.Datetime.now(),
+                })
 
         company_pdf = self._get_company_signed_pdf_bytes(contract)
         if not company_pdf:
             return {'ok': False, 'error': _('Hợp đồng chưa có bản công ty đã ký số (company_signed).')}
 
-        existing_sigs = th_pdf_service.verify_pdf_signatures(company_pdf)
+        try:
+            existing_sigs = th_pdf_service.verify_pdf_signatures(company_pdf)
+        except Exception:
+            return {'ok': False, 'error': _('Không thể kiểm tra chữ ký số Bên A trên tệp PDF.')}
+
         sig_a = next((s for s in existing_sigs if s.get('field_name') == th_pdf_service.FIELD_NAME_COMPANY), None)
         if not sig_a or not sig_a.get('intact') or not sig_a.get('valid'):
             return {'ok': False, 'error': _('Chữ ký số Bên A trên hợp đồng không còn nguyên vẹn, không thể ký tiếp.')}
 
-        client = config._build_client()
         try:
-            certs = client.get_certificates(verified_cccd)
+            with config._build_client() as client:
+                certs = client.get_certificates(verified_cccd)
         except SmartCAError as exc:
             return {'ok': False, 'error': exc.message}
 
@@ -263,11 +289,11 @@ class ThSmartCAController(http.Controller):
                 company_pdf,
                 boxes['ctv'],
                 chosen_cert['cert_b64'],
-                cert_chain_b64=chosen_cert.get('cert_chain_b64'),
                 signer_meta=signer_meta,
             )
         except Exception as exc:
-            return {'ok': False, 'error': _('Lỗi chuẩn bị vùng chữ ký PDF Bên B: %s') % str(exc)}
+            _logger.exception('Lỗi chuẩn bị vùng chữ ký PDF Bên B cho HĐ %s', contract.id)
+            return {'ok': False, 'error': _('Không thể chuẩn bị vùng chữ ký PDF Bên B. Vui lòng liên hệ quản trị viên.')}
 
         tx_uuid = str(uuid.uuid4())
         doc_id = f'DOCB-{contract.id}-{uuid.uuid4().hex[:8].upper()}'
@@ -300,30 +326,28 @@ class ThSmartCAController(http.Controller):
         })
         tx.write({'th_prepared_attachment_id': att.id})
 
+        req_masked = ''
+        resp_masked = ''
         try:
-            sign_res = client.sign_ctv_hash(
-                user_id=verified_cccd,
-                cert_serial=chosen_cert['serial_number'],
-                doc_id=doc_id,
-                hash_hex=second_hash_hex,
-                file_name=file_name,
-                transaction_id=tx_uuid,
-                tran_desc=_('Ký hợp đồng CTV %s') % (contract.th_code or ''),
-            )
+            with config._build_client() as client:
+                try:
+                    sign_res = client.sign_ctv_hash(
+                        user_id=verified_cccd,
+                        cert_serial=chosen_cert['serial_number'],
+                        doc_id=doc_id,
+                        hash_hex=second_hash_hex,
+                        file_name=file_name,
+                        transaction_id=tx_uuid,
+                        tran_desc=_('Ký hợp đồng CTV %s') % (contract.th_code or ''),
+                    )
+                finally:
+                    req_masked = client.last_request_masked
+                    resp_masked = client.last_response_masked
         except SmartCAError as exc:
-            tx._th_cleanup_prepared_attachment()
-            tx.write({
-                'state': 'failed',
-                'th_error_code': exc.code,
-                'th_error_message': exc.message,
-                'th_completed_at': fields.Datetime.now(),
-                'th_request_payload': client.last_request_masked,
-                'th_response_payload': client.last_response_masked,
-            })
-            contract.write({
-                'th_ctv_sign_state': 'error',
-                'th_last_sign_error': exc.message,
-            })
+            tx._th_mark_tx_terminal_state(
+                'failed', exc.code, exc.message,
+                request_payload=req_masked, response_payload=resp_masked,
+            )
             return {'ok': False, 'error': exc.message}
 
         timeout_sec = int(config.th_ctv_confirm_timeout_sec or 299)
@@ -334,8 +358,8 @@ class ThSmartCAController(http.Controller):
             'th_vnpt_tran_code': sign_res.get('tran_code') or '',
             'state': 'waiting_confirm',
             'th_expired_at': expired_at,
-            'th_request_payload': client.last_request_masked,
-            'th_response_payload': client.last_response_masked,
+            'th_request_payload': req_masked,
+            'th_response_payload': resp_masked,
         })
         contract.write({
             'th_ctv_sign_state': 'waiting_confirm',
@@ -345,16 +369,14 @@ class ThSmartCAController(http.Controller):
         TxModel.with_delay(
             channel='root.smartca',
             eta=timeout_sec + 16,
-            max_retries=0,
+            max_retries=1,
             description=_('Đối soát hết hạn ký số Bên B giao dịch %s') % doc_id,
         )._job_check_ctv_sign_timeout(tx.id)
 
         return {
             'ok': True,
-            'already_waiting': False,
             'transaction_id': vnpt_tx_id,
             'doc_id': doc_id,
-            'tran_code': tx.th_vnpt_tran_code,
             'remaining_seconds': timeout_sec,
         }
 
@@ -365,8 +387,8 @@ class ThSmartCAController(http.Controller):
         if not contract:
             return {'ok': False, 'error': _('Không tìm thấy hợp đồng.')}
 
-        if not request.session.get(f'smartca_verified_{contract.id}'):
-            return {'ok': False, 'error': _('Chưa xác thực định danh.')}
+        if not self._get_verified_cccd_from_session(contract.id):
+            return {'ok': False, 'error': _('Phiên xác thực đã hết hạn. Vui lòng tải lại trang và xác thực lại.')}
 
         TxModel = request.env['th.collaborator.sign.transaction'].sudo()
         domain = [('th_contract_id', '=', contract.id), ('th_sign_side', '=', 'ctv')]
@@ -386,27 +408,46 @@ class ThSmartCAController(http.Controller):
                 tx.invalidate_recordset()
                 contract.invalidate_recordset()
 
+        if tx.state == 'signed':
+            request.session.pop(f'smartca_verified_{contract.id}', None)
+
         remaining = 0
         if tx.state == 'waiting_confirm' and tx.th_expired_at:
             remaining = max(0, int((tx.th_expired_at - fields.Datetime.now()).total_seconds()))
 
+        public_err = ''
+        if tx.state in ('rejected', 'expired', 'failed'):
+            public_err = tx.th_error_message or _('Giao dịch ký số chưa hoàn tất.')
+
         return {
             'ok': True,
             'tx_state': tx.state,
-            'ctv_sign_state': contract.th_ctv_sign_state,
             'remaining_seconds': remaining,
-            'error_message': tx.th_error_message or '',
+            'error_message': public_err,
             'is_completed': tx.state == 'signed',
         }
 
     @http.route('/th_collaborator/smartca/webhook', type='http', auth='public', methods=['POST'], csrf=False)
     def receive_smartca_webhook(self, **kwargs):
         """Tiếp nhận Push Webhook từ VNPT SmartCA và gọi ngược /status để xác minh trước khi nhúng chữ ký."""
+        expected_secret = request.env['ir.config_parameter'].sudo().get_param('th_collaborator_smartca.webhook_secret')
+        if expected_secret:
+            provided_secret = (
+                request.httprequest.headers.get('X-SmartCA-Webhook-Secret')
+                or kwargs.get('secret')
+                or ''
+            )
+            if not provided_secret or not hmac.compare_digest(str(provided_secret), str(expected_secret)):
+                return request.make_json_response({'status': 'unauthorized'}, status=401)
+
         try:
             raw_body = request.httprequest.get_data(as_text=True) or '{}'
             payload = json.loads(raw_body)
         except Exception:
             payload = {}
+
+        if not isinstance(payload, dict):
+            return request.make_json_response({'status': 'ignored', 'reason': 'invalid_payload'}, status=400)
 
         data_node = payload.get('data') if isinstance(payload.get('data'), dict) else payload
         vnpt_tx_id = (
@@ -421,13 +462,14 @@ class ThSmartCAController(http.Controller):
 
         tx = request.env['th.collaborator.sign.transaction'].sudo().search([
             ('th_transaction_id', '=', str(vnpt_tx_id).strip()),
+            ('th_sign_side', '=', 'ctv'),
         ], limit=1)
         if not tx:
-            return request.make_json_response({'status': 'ignored', 'reason': 'transaction_not_found'}, status=200)
+            return request.make_json_response({'status': 'ok'}, status=200)
 
         try:
             final_state = tx._th_verify_and_finalize_ctv_tx(confirm_method='webhook')
             return request.make_json_response({'status': 'ok', 'tx_state': final_state}, status=200)
-        except Exception as exc:
-            _logger.exception('Lỗi xử lý Webhook SmartCA cho giao dịch %s: %s', vnpt_tx_id, str(exc))
-            return request.make_json_response({'status': 'error', 'message': str(exc)}, status=500)
+        except Exception:
+            _logger.exception('Lỗi xử lý Webhook SmartCA cho giao dịch %s', vnpt_tx_id)
+            return request.make_json_response({'status': 'error', 'message': 'Internal server error'}, status=500)

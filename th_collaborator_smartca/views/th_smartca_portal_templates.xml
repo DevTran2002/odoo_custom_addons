@@ -3,7 +3,7 @@
     <template id="th_smartca_upload_page_inherit" inherit_id="th_collaborator.th_collaborator_upload_page_template" name="Gợi ý ký số SmartCA trên trang upload">
         <xpath expr="//form[@id='th_upload_form']" position="before">
             <t t-set="smartca_cfg" t-value="request.env['th.collaborator.smartca.config']._get_active_config()"/>
-            <t t-if="smartca_cfg and contract.state not in ('close', 'cancel', 'draft', 'legal_review') and contract.th_company_sign_state == 'signed' and contract.th_ctv_sign_state != 'signed'">
+            <t t-if="smartca_cfg and contract.state not in ('close', 'cancel', 'draft', 'legal_review', 'refused', 'submitted', 'pending_sign') and contract.th_company_sign_state == 'signed' and contract.th_ctv_sign_state != 'signed'">
                 <div class="alert alert-info border-0 rounded-3 mb-4 shadow-sm d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2" role="alert">
                     <div style="font-size: 0.875rem;">
                         <div style="font-weight: 600;">Ký số trực tuyến qua VNPT SmartCA</div>
@@ -23,7 +23,9 @@
             <t t-set="no_header" t-value="True"/>
             <t t-set="no_footer" t-value="True"/>
 
-            <div class="container py-4" style="max-width: 960px; font-family: 'Segoe UI', Roboto, Arial, sans-serif; color: #1e293b;">
+            <div id="smartca_portal_root" class="container py-4" style="max-width: 960px; font-family: 'Segoe UI', Roboto, Arial, sans-serif; color: #1e293b;"
+                 t-att-data-token="token if (not is_closed and smartca_enabled and has_company_signed and not is_blocked_state) else ''"
+                 t-att-data-timeout="confirm_timeout_sec">
                 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
                     <div>
                         <h4 class="mb-1" style="font-weight: 600;">Cổng ký số hợp đồng VNPT SmartCA</h4>
@@ -54,7 +56,7 @@
                     Hợp đồng chưa hoàn tất chữ ký số Bên A (Công ty). Vui lòng quay lại sau hoặc liên hệ cán bộ phụ trách.
                 </div>
 
-                <div class="row g-3" t-if="has_company_signed">
+                <div class="row g-3" t-if="has_company_signed and not is_blocked_state">
                     <div class="col-lg-7">
                         <div class="card border-0 shadow-sm rounded-3 overflow-hidden">
                             <div class="card-header bg-white py-2 px-3 border-bottom d-flex justify-content-between align-items-center">
@@ -112,7 +114,7 @@
                                     <div class="small text-muted">Mã tài liệu đối chiếu trên App (doc_id):</div>
                                     <div class="fw-bold text-dark mb-2" id="sc_doc_id" style="word-break: break-all;"></div>
                                     <div class="small text-muted">Thời gian còn lại để nhập PIN:</div>
-                                    <div class="fs-4 fw-bold text-primary" id="sc_countdown">299s</div>
+                                    <div class="fs-4 fw-bold text-primary" id="sc_countdown"><t t-out="confirm_timeout_sec"/>s</div>
                                 </div>
                                 <p class="small text-muted mb-0">Vui lòng mở ứng dụng VNPT SmartCA trên điện thoại, đối chiếu đúng mã tài liệu và nhập mã PIN xác nhận.</p>
                             </div>
@@ -129,150 +131,6 @@
                     </div>
                 </div>
             </div>
-
-            <script type="text/javascript" t-if="not is_closed and smartca_enabled and has_company_signed and not is_blocked_state">
-                document.addEventListener('DOMContentLoaded', function () {
-                    var token = '<t t-out="token"/>';
-                    var errBox = document.getElementById('sc_error_box');
-                    var stepVerify = document.getElementById('step_verify');
-                    var stepCert = document.getElementById('step_cert');
-                    var stepNoCert = document.getElementById('step_no_cert');
-                    var stepWaiting = document.getElementById('step_waiting');
-                    var stepDone = document.getElementById('step_done');
-                    var certSelect = document.getElementById('sc_cert_select');
-                    var countdownEl = document.getElementById('sc_countdown');
-                    var docIdEl = document.getElementById('sc_doc_id');
-
-                    var currentTxId = '';
-                    var countdownTimer = null;
-                    var pollTimer = null;
-
-                    function showError(msg) {
-                        errBox.textContent = msg || 'Có lỗi xảy ra.';
-                        errBox.classList.remove('d-none');
-                    }
-                    function clearError() {
-                        errBox.classList.add('d-none');
-                        errBox.textContent = '';
-                    }
-                    function rpcPost(url, params) {
-                        return fetch(url, {
-                            method: 'POST',
-                            headers: {'Content-Type': 'application/json'},
-                            body: JSON.stringify({jsonrpc: '2.0', method: 'call', params: params || {}, id: Date.now()})
-                        }).then(function (r) { return r.json(); }).then(function (d) {
-                            return d.result || {ok: false, error: 'Lỗi kết nối máy chủ.'};
-                        });
-                    }
-                    function startWaiting(txId, docId, seconds) {
-                        currentTxId = txId || '';
-                        docIdEl.textContent = docId || '';
-                        stepVerify.classList.add('d-none');
-                        stepCert.classList.add('d-none');
-                        stepWaiting.classList.remove('d-none');
-
-                        var remain = parseInt(seconds || 299, 10);
-                        if (countdownTimer) clearInterval(countdownTimer);
-                        if (pollTimer) clearInterval(pollTimer);
-
-                        countdownEl.textContent = remain + 's';
-                        countdownTimer = setInterval(function () {
-                            remain = Math.max(0, remain - 1);
-                            countdownEl.textContent = remain + 's';
-                            if (remain &lt;= 0) {
-                                clearInterval(countdownTimer);
-                                clearInterval(pollTimer);
-                                stepWaiting.classList.add('d-none');
-                                stepCert.classList.remove('d-none');
-                                showError('Phiên xác nhận 299 giây đã hết hạn. Bạn có thể bấm ký lại.');
-                            }
-                        }, 1000);
-
-                        pollTimer = setInterval(function () {
-                            rpcPost('/th_collaborator/smartca/poll_status/' + token, {transaction_id: currentTxId})
-                                .then(function (res) {
-                                    if (!res.ok) return;
-                                    if (res.is_completed || res.tx_state === 'signed') {
-                                        clearInterval(countdownTimer);
-                                        clearInterval(pollTimer);
-                                        stepWaiting.classList.add('d-none');
-                                        stepDone.classList.remove('d-none');
-                                        setTimeout(function () { window.location.reload(); }, 1500);
-                                    } else if (res.tx_state === 'rejected' || res.tx_state === 'expired' || res.tx_state === 'failed') {
-                                        clearInterval(countdownTimer);
-                                        clearInterval(pollTimer);
-                                        stepWaiting.classList.add('d-none');
-                                        stepCert.classList.remove('d-none');
-                                        showError(res.error_message || 'Giao dịch ký số chưa hoàn tất.');
-                                    }
-                                });
-                        }, 5000);
-                    }
-
-                    var btnVerify = document.getElementById('btn_verify_identity');
-                    if (btnVerify) {
-                        btnVerify.addEventListener('click', function () {
-                            clearError();
-                            btnVerify.disabled = true;
-                            rpcPost('/th_collaborator/smartca/verify_identity/' + token, {
-                                phone: document.getElementById('sc_phone').value,
-                                cccd: document.getElementById('sc_cccd').value
-                            }).then(function (res) {
-                                btnVerify.disabled = false;
-                                if (!res.ok) {
-                                    showError(res.error);
-                                    return;
-                                }
-                                if (res.waiting_tx) {
-                                    startWaiting(res.waiting_tx.transaction_id, res.waiting_tx.doc_id, res.waiting_tx.remaining_seconds);
-                                    return;
-                                }
-                                if (!res.has_cert) {
-                                    stepVerify.classList.add('d-none');
-                                    stepNoCert.classList.remove('d-none');
-                                    if (res.message) {
-                                        document.getElementById('no_cert_msg').textContent = res.message;
-                                    }
-                                    return;
-                                }
-                                certSelect.innerHTML = '';
-                                res.certificates.forEach(function (c) {
-                                    var opt = document.createElement('option');
-                                    opt.value = c.serial_number;
-                                    opt.textContent = (c.subject || c.serial_number) + (c.valid_to ? ' (Hết hạn: ' + c.valid_to + ')' : '');
-                                    certSelect.appendChild(opt);
-                                });
-                                stepVerify.classList.add('d-none');
-                                stepCert.classList.remove('d-none');
-                            }).catch(function () {
-                                btnVerify.disabled = false;
-                                showError('Không thể kết nối máy chủ để xác thực.');
-                            });
-                        });
-                    }
-
-                    var btnSign = document.getElementById('btn_initiate_sign');
-                    if (btnSign) {
-                        btnSign.addEventListener('click', function () {
-                            clearError();
-                            btnSign.disabled = true;
-                            rpcPost('/th_collaborator/smartca/initiate_sign/' + token, {
-                                serial_number: certSelect.value
-                            }).then(function (res) {
-                                btnSign.disabled = false;
-                                if (!res.ok) {
-                                    showError(res.error);
-                                    return;
-                                }
-                                startWaiting(res.transaction_id, res.doc_id, res.remaining_seconds);
-                            }).catch(function () {
-                                btnSign.disabled = false;
-                                showError('Không thể gửi yêu cầu ký số.');
-                            });
-                        });
-                    }
-                });
-            </script>
         </t>
     </template>
 </odoo>

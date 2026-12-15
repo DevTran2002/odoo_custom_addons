@@ -1,10 +1,9 @@
 /** @odoo-module **/
 
+import { Component, useState } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { standardFieldProps } from "@web/views/fields/standard_field_props";
 import { useService } from "@web/core/utils/hooks";
-
-const { Component, useState } = owl;
 
 const FIELD_GROUPS = [
     {
@@ -36,7 +35,6 @@ const FIELD_GROUPS = [
             { code: "current_day", label: "Ngày hiện tại" },
             { code: "current_month", label: "Tháng hiện tại" },
             { code: "current_year", label: "Năm hiện tại" },
-            { code: "th_custom_terms", label: "Điều khoản bổ sung" },
         ],
     },
     {
@@ -67,32 +65,49 @@ export class ThDocxMapperField extends Component {
             draggingField: null,
             editingParaKey: null,
             editingText: "",
+            isSavingPara: false,
         });
+        this._cachedStructureRaw = null;
+        this._cachedStructure = null;
+        this._cachedPlacementsRaw = null;
+        this._cachedPlacements = [];
     }
 
     get structure() {
         const raw = this.props.record.data.th_docx_structure_json;
+        if (raw === this._cachedStructureRaw) {
+            return this._cachedStructure;
+        }
+        this._cachedStructureRaw = raw;
         if (!raw) {
+            this._cachedStructure = null;
             return null;
         }
         try {
-            return JSON.parse(raw);
+            this._cachedStructure = JSON.parse(raw);
         } catch (_e) {
-            return null;
+            this._cachedStructure = null;
         }
+        return this._cachedStructure;
     }
 
     get placements() {
         const raw = this.props.value;
+        if (raw === this._cachedPlacementsRaw) {
+            return this._cachedPlacements;
+        }
+        this._cachedPlacementsRaw = raw;
         if (!raw) {
+            this._cachedPlacements = [];
             return [];
         }
         try {
             const parsed = JSON.parse(raw);
-            return Array.isArray(parsed) ? parsed : [];
+            this._cachedPlacements = Array.isArray(parsed) ? parsed : [];
         } catch (_e) {
-            return [];
+            this._cachedPlacements = [];
         }
+        return this._cachedPlacements;
     }
 
     getFieldLabel(code) {
@@ -263,18 +278,27 @@ export class ThDocxMapperField extends Component {
     async saveEditPara() {
         const paraKey = this.state.editingParaKey;
         const newText = this.state.editingText;
-        if (!paraKey || !this.props.record.resId) {
+        if (!paraKey || !this.props.record.resId || this.state.isSavingPara) {
             return;
         }
-        await this.orm.call(
-            this.props.record.resModel,
-            "action_update_docx_paragraph_text",
-            [[this.props.record.resId], paraKey, newText]
-        );
-        this.state.editingParaKey = null;
-        this.state.editingText = "";
-        this.state.activeCursor = null;
-        await this.props.record.load();
+        const unsavedPlacements = this.placements.filter((p) => p.para_key !== paraKey);
+        this.state.isSavingPara = true;
+        try {
+            await this.orm.call(
+                this.props.record.resModel,
+                "action_update_docx_paragraph_text",
+                [[this.props.record.resId], paraKey, newText]
+            );
+            this.state.editingParaKey = null;
+            this.state.editingText = "";
+            this.state.activeCursor = null;
+            await this.props.record.load();
+            if (unsavedPlacements.length) {
+                this.props.update(JSON.stringify(unsavedPlacements));
+            }
+        } finally {
+            this.state.isSavingPara = false;
+        }
     }
 
     onFieldDragStart(ev, field) {
@@ -370,6 +394,7 @@ export class ThDocxMapperField extends Component {
 }
 
 ThDocxMapperField.template = "th_collaborator.ThDocxMapperField";
+ThDocxMapperField.supportedTypes = ["text", "char"];
 ThDocxMapperField.props = {
     ...standardFieldProps,
 };

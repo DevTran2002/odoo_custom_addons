@@ -1,13 +1,11 @@
 # -*- coding: utf-8 -*-
 import json
-import logging
-from datetime import datetime
+from datetime import datetime, timezone
+from urllib.parse import quote
 
 import requests
 
-from .th_crypto_helper import decrypt_esca_totp_aes_cbc, mask_sensitive_payload
-
-_logger = logging.getLogger(__name__)
+from .th_crypto_helper import decrypt_esca_totp_aes_cbc, mask_raw_text, mask_sensitive_payload
 
 VNPT_ERROR_MESSAGES = {
     'SP_CREDENTIAL_INVALID': 'Thông tin xác thực đối tác (SP ID / SP Password) không hợp lệ.',
@@ -15,7 +13,7 @@ VNPT_ERROR_MESSAGES = {
     'CREDENTIAL_NO_RESULT': 'Không tìm thấy chứng thư số VNPT SmartCA phù hợp trên hệ thống.',
     'USER_REJECTED': 'Người ký đã từ chối xác nhận ký trên ứng dụng VNPT SmartCA.',
     '4002': 'Người ký đã từ chối xác nhận ký trên ứng dụng VNPT SmartCA.',
-    '4003': 'Phiên chờ xác nhận ký trên ứng dụng VNPT SmartCA đã hết hạn (299 giây).',
+    '4003': 'Phiên chờ xác nhận ký trên ứng dụng VNPT SmartCA đã hết hạn.',
     'EXPIRED': 'Phiên chờ xác nhận ký trên ứng dụng VNPT SmartCA đã hết hạn.',
     '41001': 'Dữ liệu đầu vào gửi sang VNPT SmartCA không hợp lệ.',
     '41002': 'Chứng thư số không tồn tại hoặc không thuộc quyền sở hữu của người dùng.',
@@ -51,8 +49,9 @@ def translate_vnpt_error(code, default_message=''):
     code_str = str(code or '').strip()
     if code_str in VNPT_ERROR_MESSAGES:
         return VNPT_ERROR_MESSAGES[code_str]
+    code_upper = code_str.upper()
     for key, msg in VNPT_ERROR_MESSAGES.items():
-        if key in code_str.upper():
+        if not key.isdigit() and key in code_upper:
             return msg
     return default_message or f'Lỗi từ dịch vụ VNPT SmartCA (mã: {code_str or "không rõ"}).'
 
@@ -62,6 +61,14 @@ def _parse_iso_datetime(value):
     if not value:
         return False
     text = str(value).strip()
+    try:
+        iso_text = text[:-1] + '+00:00' if text.endswith('Z') else text
+        dt = datetime.fromisoformat(iso_text)
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+        return dt
+    except ValueError:
+        pass
     for fmt in (
         '%Y-%m-%dT%H:%M:%S.%fZ',
         '%Y-%m-%dT%H:%M:%SZ',
@@ -70,7 +77,7 @@ def _parse_iso_datetime(value):
         '%d/%m/%Y %H:%M:%S',
     ):
         try:
-            return datetime.strptime(text[:26], fmt)
+            return datetime.strptime(text, fmt)
         except ValueError:
             continue
     return False
@@ -89,26 +96,49 @@ class ThSmartCAClient:
         self.last_request_masked = ''
         self.last_response_masked = ''
 
-    def _post_json(self, url, payload, headers=None):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self.close()
+
+    def close(self):
+        """Đóng phiên kết nối HTTP để giải phóng tài nguyên socket."""
+        if self.session:
+            self.session.close()
+
+    @staticmethod
+    def _extract_signatures_map(sig_list):
+        """Chuẩn hóa danh sách chữ ký trả về từ VNPT thành từ điển theo doc_id."""
+        signatures_by_doc = {}
+        for item in (sig_list or []):
+            if not isinstance(item, dict):
+                continue
+            doc_id = str(item.get('doc_id') or '')
+            if doc_id:
+                signatures_by_doc[doc_id] = {
+                    'signature_value': item.get('signature_value') or item.get('signature') or '',
+                    'timestamp_signature': item.get('timestamp_signature') or item.get('timestamp') or '',
+                }
+        return signatures_by_doc
+
+    def _post_json(self, url, payload, allow_status_errors=False):
         """Thực hiện HTTP POST JSON, lưu nhật ký đã che bí mật và phân loại lỗi tạm thời/vĩnh viễn."""
         req_headers = {'Content-Type': 'application/json', 'Accept': 'application/json'}
-        if headers:
-            req_headers.update(headers)
-
         self.last_request_masked = json.dumps(mask_sensitive_payload(payload), ensure_ascii=False)
         try:
             resp = self.session.post(url, json=payload, headers=req_headers, timeout=self.timeout)
-        except (requests.Timeout, requests.ConnectionError) as exc:
-            self.last_response_masked = json.dumps({'error': str(exc)}, ensure_ascii=False)
+        except (requests.Timeout, requests.ConnectionError):
+            self.last_response_masked = json.dumps({'error': 'connection_or_timeout'}, ensure_ascii=False)
             raise SmartCATransientError(
                 'Không thể kết nối hoặc quá thời gian chờ phản hồi từ cổng VNPT SmartCA.',
                 code='CONNECTION_ERROR',
                 http_status=0,
             )
-        except requests.RequestException as exc:
-            self.last_response_masked = json.dumps({'error': str(exc)}, ensure_ascii=False)
+        except requests.RequestException:
+            self.last_response_masked = json.dumps({'error': 'http_transport_error'}, ensure_ascii=False)
             raise SmartCATransientError(
-                f'Lỗi truyền tải HTTP tới VNPT SmartCA: {str(exc)}',
+                'Lỗi truyền tải HTTP tới cổng VNPT SmartCA.',
                 code='HTTP_ERROR',
                 http_status=0,
             )
@@ -116,7 +146,7 @@ class ThSmartCAClient:
         try:
             data = resp.json() if resp.content else {}
         except ValueError:
-            data = {'raw_text': (resp.text or '')[:1000]}
+            data = {'raw_text': mask_raw_text(resp.text)}
 
         self.last_response_masked = json.dumps(mask_sensitive_payload(data), ensure_ascii=False)
 
@@ -140,14 +170,18 @@ class ThSmartCAClient:
                 raise SmartCATransientError(err_msg, code=err_code, http_status=resp.status_code, raw_response=data)
             raise SmartCAPermanentError(err_msg, code=err_code, http_status=resp.status_code, raw_response=data)
 
-        status_val = data.get('status')
-        code_val = str(data.get('code') or '')
-        if status_val in ('error', 'failed', False) or (code_val and code_val not in ('0', '200', 'SUCCESS', 'sig_wait_for_user_confirm')):
-            err_code = code_val or str(data.get('message_code') or 'VNPT_ERROR')
-            err_msg = translate_vnpt_error(err_code, data.get('message') or '')
-            if err_code in TRANSIENT_CODES or 'OTP' in err_code.upper():
-                raise SmartCATransientError(err_msg, code=err_code, http_status=resp.status_code, raw_response=data)
-            raise SmartCAPermanentError(err_msg, code=err_code, http_status=resp.status_code, raw_response=data)
+        if not allow_status_errors:
+            status_val = data.get('status')
+            code_val = str(data.get('code') or '')
+            is_status_failed = (status_val is False) or (
+                isinstance(status_val, str) and status_val.lower() in ('error', 'failed')
+            )
+            if is_status_failed or (code_val and code_val not in ('0', '200', 'SUCCESS', 'sig_wait_for_user_confirm')):
+                err_code = code_val or str(data.get('message_code') or 'VNPT_ERROR')
+                err_msg = translate_vnpt_error(err_code, data.get('message') or '')
+                if err_code in TRANSIENT_CODES or 'OTP' in err_code.upper():
+                    raise SmartCATransientError(err_msg, code=err_code, http_status=resp.status_code, raw_response=data)
+                raise SmartCAPermanentError(err_msg, code=err_code, http_status=resp.status_code, raw_response=data)
 
         return data
 
@@ -183,22 +217,18 @@ class ThSmartCAClient:
             elif isinstance(chain_obj, list):
                 cert_chain = [c for c in chain_obj if c]
 
-            valid_from = _parse_iso_datetime(item.get('valid_from') or item.get('not_before'))
             valid_to = _parse_iso_datetime(item.get('valid_to') or item.get('not_after'))
             status_str = str(item.get('cert_status') or item.get('status') or 'valid').lower()
             is_active_status = status_str in ('valid', 'active', '0', 'good', 'issued')
-            is_not_expired = (not valid_to) or (valid_to >= now)
+            is_not_expired = bool(valid_to and valid_to >= now) if (item.get('valid_to') or item.get('not_after')) else True
             certs.append({
                 'serial_number': str(item.get('serial_number') or item.get('serial') or '').strip(),
                 'subject': str(item.get('subject') or item.get('subject_dn') or item.get('common_name') or ''),
                 'issuer': str(item.get('issuer') or item.get('issuer_dn') or 'VNPT Certification Authority'),
-                'valid_from': valid_from,
                 'valid_to': valid_to,
-                'status': status_str,
                 'is_valid': bool(is_active_status and is_not_expired),
                 'cert_b64': cert_b64 or '',
                 'cert_chain_b64': cert_chain,
-                'raw': item,
             })
         return certs
 
@@ -222,6 +252,12 @@ class ThSmartCAClient:
         sad = sign_data.get('sad') or sign_resp.get('sad') or ''
         vnpt_tx_id = sign_data.get('transaction_id') or sign_resp.get('transaction_id') or transaction_id or ''
         tran_code = sign_data.get('tran_code') or sign_resp.get('tran_code') or ''
+        if not sad or not vnpt_tx_id:
+            raise SmartCAPermanentError(
+                'Phản hồi bước 1 ký eSeal từ VNPT thiếu mã SAD hoặc mã giao dịch.',
+                code='MISSING_SAD',
+                raw_response=sign_resp,
+            )
 
         confirm_url = f'{self.base_url}/v2/signatures/confirm'
         confirm_payload = {
@@ -240,21 +276,10 @@ class ThSmartCAClient:
             or confirm_data.get('sign_files')
             or []
         )
-        signatures_by_doc = {}
-        for item in sig_list:
-            if not isinstance(item, dict):
-                continue
-            doc_id = str(item.get('doc_id') or '')
-            if doc_id:
-                signatures_by_doc[doc_id] = {
-                    'signature_value': item.get('signature_value') or item.get('signature') or '',
-                    'timestamp_signature': item.get('timestamp_signature') or item.get('timestamp') or '',
-                }
         return {
             'transaction_id': vnpt_tx_id,
             'tran_code': tran_code,
-            'signatures': signatures_by_doc,
-            'raw': confirm_resp,
+            'signatures': self._extract_signatures_map(sig_list),
         }
 
     def sign_ctv_hash(self, user_id, cert_serial, doc_id, hash_hex, file_name, transaction_id, tran_desc=None):
@@ -282,52 +307,42 @@ class ThSmartCAClient:
             'transaction_id': data.get('transaction_id') or resp.get('transaction_id') or transaction_id,
             'tran_code': data.get('tran_code') or resp.get('tran_code') or '',
             'status': data.get('status') or resp.get('status') or 'sig_wait_for_user_confirm',
-            'raw': resp,
         }
 
     def get_sign_status(self, transaction_id):
         """Truy vấn trạng thái thực tế của giao dịch ký số Bên B qua v1/signatures/sign/{transaction_id}/status."""
-        url = f'{self.base_url}/v1/signatures/sign/{transaction_id}/status'
+        safe_tx_id = quote(str(transaction_id or '').strip(), safe='')
+        url = f'{self.base_url}/v1/signatures/sign/{safe_tx_id}/status'
         payload = {
             'sp_id': self.sp_id,
             'sp_password': self.sp_password,
-            'transaction_id': transaction_id,
+            'transaction_id': str(transaction_id or '').strip(),
         }
-        resp = self._post_json(url, payload)
+        resp = self._post_json(url, payload, allow_status_errors=True)
         data = resp.get('data') if isinstance(resp.get('data'), dict) else resp
         raw_status = str(data.get('tran_status') or data.get('status') or resp.get('status') or '').lower()
+        err_code = str(data.get('error_code') or data.get('code') or resp.get('code') or '')
 
         sig_list = data.get('signatures') or resp.get('signatures') or []
-        signatures_by_doc = {}
-        for item in sig_list:
-            if not isinstance(item, dict):
-                continue
-            doc_id = str(item.get('doc_id') or '')
-            if doc_id:
-                signatures_by_doc[doc_id] = {
-                    'signature_value': item.get('signature_value') or item.get('signature') or '',
-                    'timestamp_signature': item.get('timestamp_signature') or item.get('timestamp') or '',
-                }
+        signatures_by_doc = self._extract_signatures_map(sig_list)
 
         if raw_status in ('success', 'signed', 'completed', '1', 'done') or signatures_by_doc:
             norm_status = 'signed'
-        elif raw_status in ('rejected', 'user_rejected', 'cancel', '4002'):
+        elif raw_status in ('rejected', 'user_rejected', 'cancel', '4002') or err_code in ('4002', 'USER_REJECTED'):
             norm_status = 'rejected'
-        elif raw_status in ('expired', 'timeout', '4003'):
+        elif raw_status in ('expired', 'timeout', '4003') or err_code in ('4003', 'EXPIRED'):
             norm_status = 'expired'
-        elif raw_status in ('waiting', 'sig_wait_for_user_confirm', 'pending', 'processing', '0'):
+        elif raw_status in ('waiting', 'sig_wait_for_user_confirm', 'pending', 'processing', '0') or err_code == 'sig_wait_for_user_confirm':
             norm_status = 'waiting'
         else:
             norm_status = 'failed'
 
-        err_code = str(data.get('error_code') or data.get('code') or '')
         err_msg = translate_vnpt_error(err_code, data.get('message') or '') if err_code else ''
         return {
             'status': norm_status,
             'signatures': signatures_by_doc,
             'error_code': err_code,
             'error_message': err_msg,
-            'raw': resp,
         }
 
     def request_totp_link(self, user_id, password):

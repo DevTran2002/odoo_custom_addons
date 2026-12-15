@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from markupsafe import escape
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
 
@@ -104,10 +105,20 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
         if self.date_start and self.date_end and self.date_start > self.date_end:
             raise UserError(_('Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu hiệu lực.'))
 
+        if not self.th_contract_type_ids:
+            raise UserError(_('Vui lòng chọn ít nhất một Loại hợp đồng.'))
+
         if self.th_contract_id:
             contract = self.th_contract_id
             contract_code = contract.th_code or f"HDCTV-{collab.id}"
             draft_name = f"Soạn HĐ CTV {self.th_contract_template_id.name} - {collab.name} ({contract_code})"
+            if contract.state == 'draft':
+                contract.write({
+                    'th_contract_template_id': self.th_contract_template_id.id,
+                    'th_contract_type_ids': [(6, 0, self.th_contract_type_ids.ids)],
+                    'date_start': self.date_start,
+                    'date_end': self.date_end,
+                })
         else:
             base_code = self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or f"HDCTV-{collab.id}"
             contract_code = base_code
@@ -146,7 +157,7 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
         contract.write({'th_draft_id': draft.id})
         contract.message_post(
             body=_("Đã khởi tạo phiếu soạn thảo hợp đồng <b>%s</b> từ mẫu <b>%s</b>.") % (
-                draft.name, self.th_contract_template_id.name
+                escape(draft.name or ''), escape(self.th_contract_template_id.name or '')
             )
         )
 

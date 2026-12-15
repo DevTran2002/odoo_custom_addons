@@ -1,14 +1,12 @@
 # -*- coding: utf-8 -*-
 import json
-import logging
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 
 from ..services import th_crypto_helper
+from ..services.pdf import th_pdf_locator
 from ..services.th_smartca_client import SmartCAError, ThSmartCAClient
-
-_logger = logging.getLogger(__name__)
 
 SECRET_FIELDS = (
     'th_sp_password',
@@ -54,11 +52,19 @@ class ThCollaboratorSmartCAConfig(models.Model):
         string='URL Webhook Odoo', compute='_compute_webhook_url')
 
     th_sp_id = fields.Char(string='Mã đối tác (SP ID)', required=True, copy=False)
-    th_sp_password = fields.Char(string='Mật khẩu đối tác (SP Password)', copy=False)
+    th_eseal_totp_secret = fields.Char(
+        string='Khóa bí mật TOTP eSeal', copy=False,
+        groups='th_collaborator.th_role_collaborator_admin')
+    th_sp_password = fields.Char(
+        string='Mật khẩu đối tác (SP Password)', copy=False,
+        groups='th_collaborator.th_role_collaborator_admin')
     th_eseal_user_id = fields.Char(string='Mã tài khoản eSeal (Bên A)', copy=False)
-    th_eseal_password = fields.Char(string='Mật khẩu ký eSeal', copy=False)
-    th_eseal_totp_secret = fields.Text(string='Khóa bí mật TOTP eSeal', copy=False)
-    th_tsa_password = fields.Char(string='Mật khẩu TSA', copy=False)
+    th_eseal_password = fields.Char(
+        string='Mật khẩu ký eSeal', copy=False,
+        groups='th_collaborator.th_role_collaborator_admin')
+    th_tsa_password = fields.Char(
+        string='Mật khẩu TSA', copy=False,
+        groups='th_collaborator.th_role_collaborator_admin')
 
     th_eseal_serial_number = fields.Char(
         string='Serial chứng thư eSeal', readonly=True, copy=False, tracking=True)
@@ -124,6 +130,24 @@ class ThCollaboratorSmartCAConfig(models.Model):
             if rec.th_max_retries < 0:
                 raise ValidationError(_('Số lần thử lại tối đa không được âm.'))
 
+    @api.constrains('th_base_url', 'th_esca_base_url', 'th_tsa_url')
+    def _check_https_urls(self):
+        """Kiểm tra các URL kết nối cổng VNPT SmartCA và TSA phải dùng giao thức HTTPS hợp lệ."""
+        for rec in self:
+            for fname in ('th_base_url', 'th_esca_base_url', 'th_tsa_url'):
+                val = (rec[fname] or '').strip()
+                if val and not val.lower().startswith('https://'):
+                    raise ValidationError(_('Các đường dẫn kết nối SmartCA/TSA bắt buộc phải sử dụng giao thức https://.'))
+
+    @api.constrains('th_default_sign_a_rect', 'th_default_sign_b_rect')
+    def _check_default_sign_rects(self):
+        """Kiểm tra định dạng tọa độ dự phòng chuẩn PDF llx,lly,urx,ury."""
+        for rec in self:
+            for fname in ('th_default_sign_a_rect', 'th_default_sign_b_rect'):
+                val = (rec[fname] or '').strip()
+                if val and not th_pdf_locator._parse_rect_string(val):
+                    raise ValidationError(_('Tọa độ dự phòng phải đúng định dạng 4 số thực "llx,lly,urx,ury" với urx > llx và ury > lly.'))
+
     @api.depends_context('uid')
     def _compute_webhook_url(self):
         """Tính đường dẫn Webhook công khai của Odoo để khai báo với VNPT SmartCA."""
@@ -150,16 +174,23 @@ class ThCollaboratorSmartCAConfig(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        """Mã hóa thông tin bí mật và đảm bảo chỉ một bản ghi được kích hoạt khi tạo mới."""
+        """Mã hóa thông tin bí mật và đảm bảo tối đa một bản ghi được kích hoạt khi tạo mới hàng loạt."""
         secured_list = [self._encrypt_secret_vals(vals) for vals in vals_list]
-        if any(vals.get('th_is_active') for vals in secured_list):
-            self.search([('th_is_active', '=', True)]).write({'th_is_active': False})
+        active_indices = [idx for idx, vals in enumerate(secured_list) if vals.get('th_is_active')]
+        if active_indices:
+            last_active_idx = active_indices[-1]
+            for idx in active_indices[:-1]:
+                secured_list[idx]['th_is_active'] = False
+            if secured_list[last_active_idx].get('th_is_active'):
+                self.search([('th_is_active', '=', True)]).write({'th_is_active': False})
         return super().create(secured_list)
 
     def write(self, vals):
         """Mã hóa thông tin bí mật khi cập nhật và tắt cấu hình cũ nếu bật kích hoạt bản ghi hiện tại."""
         secured_vals = self._encrypt_secret_vals(vals)
         if secured_vals.get('th_is_active'):
+            if len(self) > 1:
+                raise UserError(_('Chỉ được phép kích hoạt một cấu hình VNPT SmartCA tại một thời điểm.'))
             others = self.search([('th_is_active', '=', True), ('id', 'not in', self.ids)])
             if others:
                 others.write({'th_is_active': False})
@@ -201,9 +232,6 @@ class ThCollaboratorSmartCAConfig(models.Model):
     def action_activate_config(self):
         """Chuyển đổi trạng thái kích hoạt sang hồ sơ cấu hình này và tự động tắt hồ sơ đang chạy cũ."""
         self.ensure_one()
-        old_actives = self.search([('th_is_active', '=', True), ('id', '!=', self.id)])
-        if old_actives:
-            old_actives.write({'th_is_active': False})
         self.write({'th_is_active': True})
         self.message_post(body=_('Đã kích hoạt cấu hình kết nối VNPT SmartCA "%s" (%s).') % (
             self.name, dict(self._fields['th_environment'].selection).get(self.th_environment)
@@ -221,20 +249,22 @@ class ThCollaboratorSmartCAConfig(models.Model):
         }
 
     def action_test_connection_and_fetch_cert(self):
-        """Kiểm tra kết nối cổng VNPT SmartCA và tự động lấy thông tin chứng thư số eSeal của Bên A."""
+        """Kiểm tra kết nối cổng VNPT SmartCA và tự động lấy thông tin chứng thư số eSeal còn hiệu lực."""
         self.ensure_one()
         if not self.th_eseal_user_id:
             raise UserError(_('Vui lòng nhập Mã tài khoản eSeal (Bên A) trước khi kiểm tra kết nối.'))
-        client = self._build_client()
         try:
-            certs = client.get_certificates(self.th_eseal_user_id)
+            with self._build_client() as client:
+                certs = client.get_certificates(self.th_eseal_user_id)
         except SmartCAError as exc:
             raise UserError(_('Kiểm tra kết nối VNPT SmartCA thất bại: %s') % exc.message)
 
         valid_certs = [c for c in certs if c.get('is_valid')]
-        target_cert = valid_certs[0] if valid_certs else (certs[0] if certs else None)
-        if not target_cert:
-            raise UserError(_('Kết nối thành công nhưng không tìm thấy chứng thư số nào cho tài khoản eSeal "%s".') % self.th_eseal_user_id)
+        if not valid_certs:
+            raise UserError(_(
+                'Kết nối thành công nhưng không tìm thấy chứng thư số eSeal còn hiệu lực cho tài khoản "%s".'
+            ) % self.th_eseal_user_id)
+        target_cert = valid_certs[0]
 
         self.write({
             'th_eseal_serial_number': target_cert.get('serial_number') or False,

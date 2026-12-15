@@ -22,8 +22,10 @@ class ResConfigSettings(models.TransientModel):
 
     @api.model
     def get_values(self):
-        """Lấy giá trị cấu hình mẫu email và tự động áp dụng mẫu mặc định nếu chưa thiết lập."""
+        """Lấy giá trị cấu hình mẫu email (yêu cầu quyền quản trị cấu hình) và áp dụng mẫu mặc định nếu chưa thiết lập."""
         res = super().get_values()
+        if not (self.env.is_superuser() or self.env.user.has_group('base.group_system')):
+            return res
         icp = self.env['ir.config_parameter'].sudo()
 
         template_send_id = icp.get_param('th_collaborator.contract_mail_template_id')

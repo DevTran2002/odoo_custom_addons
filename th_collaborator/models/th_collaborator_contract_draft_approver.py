@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from odoo import api, fields, models, _
+from odoo import fields, models, _
 from odoo.exceptions import UserError
 
 class ThCollaboratorContractDraftApprover(models.Model):
@@ -44,6 +44,5 @@ class ThCollaboratorContractDraftApprover(models.Model):
             'target': 'new',
             'context': {
                 'default_th_draft_id': self.th_draft_id.id,
-                'default_th_approver_id': self.id,
             }
         }

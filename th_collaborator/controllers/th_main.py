@@ -14,12 +14,15 @@ _logger = logging.getLogger(__name__)
 
 TH_UPLOAD_MAX_FILES = 10
 TH_UPLOAD_MAX_FILE_SIZE = 10 * 1024 * 1024
+TH_BATCH_MAX_CONTRACTS = 100
+TH_BATCH_MAX_TOTAL_BYTES = 150 * 1024 * 1024
 
 
 class ThCollaboratorController(http.Controller):
+    """Điều phối cổng nộp hợp đồng trực tuyến công khai và tải tệp hợp đồng nội bộ."""
 
     def _get_contract_by_token(self, token):
-        """Tìm bản ghi hợp đồng theo token upload công khai."""
+        """Tìm bản ghi hợp đồng theo token upload công khai (dùng sudo cho cổng public)."""
         Contract = request.env['th.collaborator.contract']
         if not token or len(token) < 20:
             return Contract.browse()
@@ -33,6 +36,16 @@ class ThCollaboratorController(http.Controller):
             'th_accept': ','.join(TH_CONTRACT_ALLOWED_EXTENSIONS),
         })
         return request.render('th_collaborator.th_collaborator_upload_page_template', values)
+
+    def _get_upload_block_reason(self, contract):
+        """Kiểm tra trạng thái hợp đồng có đang cho phép tiếp nhận tệp từ cổng công khai hay không."""
+        if contract.state in ('close', 'cancel'):
+            return _('Hợp đồng này đã hoàn tất hoặc đã hủy, cổng tiếp nhận tệp đã đóng.')
+        if contract.state in ('submitted', 'pending_sign'):
+            return _('Hợp đồng đã được nộp và đang trong quá trình kiểm duyệt, cổng tiếp nhận tệp đã khóa.')
+        if contract.state in ('draft', 'legal_review', 'refused'):
+            return _('Hợp đồng đang trong quá trình soạn thảo hoặc kiểm duyệt nội bộ, cổng tiếp nhận tệp chưa mở.')
+        return False
 
     def _read_uploaded_files(self):
         """Đọc và kiểm tra tính hợp lệ của danh sách tệp người dùng gửi lên."""
@@ -49,9 +62,31 @@ class ThCollaboratorController(http.Controller):
             if len(content) > TH_UPLOAD_MAX_FILE_SIZE:
                 return [], _('File "%s" vượt quá dung lượng cho phép.') % file_name
             if not Profile._is_allowed_contract_file(file_name, content=content):
-                return [], _('File "%s" không hợp lệ, chỉ chấp nhận PDF hoặc ảnh.') % file_name
+                return [], _('File "%s" không hợp lệ, chỉ chấp nhận PDF, JPG hoặc PNG.') % file_name
             files.append((file_name, content))
         return files, False
+
+    def _read_attachment_bytes(self, attachment):
+        """Đọc nội dung nhị phân từ ir.attachment (ưu tiên raw, dự phòng filestore)."""
+        file_content = attachment.raw
+        if not file_content and attachment.store_fname:
+            full_path = attachment._full_path(attachment.store_fname)
+            if os.path.isfile(full_path):
+                with open(full_path, 'rb') as f:
+                    file_content = f.read()
+        return file_content
+
+    def _build_download_filename(self, contract, attachment, sub_idx=0, total_count=1, sep=' - '):
+        """Chuẩn hóa tên tệp hợp đồng khi tải đơn lẻ hoặc đóng gói vào tệp ZIP."""
+        code = re.sub(r'[\\/:*?"<>|]+', '_', (contract.th_code or f'HD{contract.id}').strip()).strip()
+        phone = re.sub(r'[\\/:*?"<>|\s]+', '', str(contract.th_phone or contract.th_collaborator_id.th_phone or 'SDT')).strip()
+        ctv_name = re.sub(r'[\\/:*?"<>|]+', '_', (contract.th_collaborator_id.name or 'CTV').strip()).strip()
+        type_name = re.sub(r'[\\/:*?"<>|]+', '_', (contract.th_contract_type_ids[0].name if contract.th_contract_type_ids else 'HD').strip()).strip()
+        ext = os.path.splitext(attachment.name or '')[1].lower() or '.pdf'
+        base = f'{code}{sep}{phone}{sep}{ctv_name}{sep}{type_name}'
+        if total_count > 1 and sub_idx:
+            return f'{base}_{sub_idx:02d}{ext}'
+        return f'{base}{ext}'
 
     @http.route('/th_collaborator/upload/<string:token>', type='http', auth='public', website=True, methods=['GET'])
     def render_upload_form(self, token, **kwargs):
@@ -64,12 +99,9 @@ class ThCollaboratorController(http.Controller):
             'contract': contract,
             'profile': contract.th_collaborator_id,
         }
-        if contract.state in ('close', 'cancel'):
-            values['error'] = _('Hợp đồng này đã hoàn tất hoặc đã hủy, cổng tiếp nhận tệp đã đóng.')
-        elif contract.state in ('submitted', 'pending_sign'):
-            values['error'] = _('Hợp đồng đã được nộp và đang trong quá trình kiểm duyệt, cổng tiếp nhận tệp đã khóa.')
-        elif contract.state in ('draft', 'legal_review'):
-            values['error'] = _('Hợp đồng đang trong quá trình soạn thảo hoặc kiểm duyệt nội bộ, cổng tiếp nhận tệp chưa mở.')
+        block_reason = self._get_upload_block_reason(contract)
+        if block_reason:
+            values['error'] = block_reason
         return self._render_upload_page(values)
 
     @http.route('/th_collaborator/upload/<string:token>/submit', type='http', auth='public', website=True, methods=['POST'])
@@ -79,6 +111,20 @@ class ThCollaboratorController(http.Controller):
         if not contract:
             return request.not_found()
 
+        request.env.cr.execute(
+            'SELECT pg_try_advisory_xact_lock(hashtext(%s))',
+            (f'th_upload_{contract.id}',),
+        )
+        row = request.env.cr.fetchone()
+        if not (row and row[0]):
+            return self._render_upload_page({
+                'token': token,
+                'contract': contract,
+                'profile': contract.th_collaborator_id,
+                'error': _('Yêu cầu trước đó đang được xử lý, vui lòng đợi vài giây.'),
+            })
+
+        contract.invalidate_recordset()
         profile = contract.th_collaborator_id
         values = {
             'token': token,
@@ -86,14 +132,9 @@ class ThCollaboratorController(http.Controller):
             'profile': profile,
         }
 
-        if contract.state in ('close', 'cancel'):
-            values['error'] = _('Hợp đồng này đã hoàn tất hoặc đã hủy, cổng tiếp nhận đã đóng.')
-            return self._render_upload_page(values)
-        if contract.state in ('submitted', 'pending_sign'):
-            values['error'] = _('Hợp đồng đã được nộp và đang trong quá trình kiểm duyệt, không thể tiếp nhận thêm tệp.')
-            return self._render_upload_page(values)
-        if contract.state in ('draft', 'legal_review'):
-            values['error'] = _('Hợp đồng đang trong quá trình soạn thảo hoặc kiểm duyệt nội bộ, không thể tiếp nhận tệp.')
+        block_reason = self._get_upload_block_reason(contract)
+        if block_reason:
+            values['error'] = block_reason
             return self._render_upload_page(values)
 
         files, error = self._read_uploaded_files()
@@ -102,7 +143,9 @@ class ThCollaboratorController(http.Controller):
             return self._render_upload_page(values)
 
         upload_type = kwargs.get('th_upload_type', 'signed_template')
-        ctv_notes = (kwargs.get('th_notes') or '').strip()
+        if upload_type not in ('signed_template', 'raw_template'):
+            upload_type = 'signed_template'
+        ctv_notes = (kwargs.get('th_notes') or '').strip()[:1000]
         contract.sudo()._add_self_contracts(files, upload_type=upload_type, ctv_notes=ctv_notes)
 
         values['success'] = _('Xin chào %s, hệ thống đã nhận %s file cho hợp đồng "%s" (Mã: %s). Cảm ơn bạn!') % (
@@ -112,7 +155,12 @@ class ThCollaboratorController(http.Controller):
     @http.route('/th_collaborator/download_file', type='http', auth='user', methods=['GET'])
     def download_contract_file(self, contract_id, contract_type='company', **kwargs):
         """Tải trực tiếp tệp hợp đồng về máy người dùng theo tên định dạng chuẩn."""
-        contract = request.env['th.collaborator.contract'].browse(int(contract_id)).exists()
+        try:
+            parsed_id = int(contract_id)
+        except (ValueError, TypeError):
+            return request.not_found()
+
+        contract = request.env['th.collaborator.contract'].browse(parsed_id).exists()
         if not contract:
             return request.not_found()
         contract.check_access_rights('read')
@@ -129,31 +177,19 @@ class ThCollaboratorController(http.Controller):
             return request.not_found()
 
         attachment = attachments[0]
-        ext = os.path.splitext(attachment.name or '')[1].lower() or '.pdf'
+        file_content = self._read_attachment_bytes(attachment)
+        if not file_content:
+            return request.not_found()
 
-        code = re.sub(r'[\\/:*?"<>|]+', '_', (contract.th_code or f"HD{contract.id}").strip()).strip()
-        phone = re.sub(r'[\\/:*?"<>|\s]+', '', str(contract.th_phone or contract.th_collaborator_id.th_phone or 'SDT')).strip()
-        ctv_name = re.sub(r'[\\/:*?"<>|]+', '_', (contract.th_collaborator_id.name or 'CTV').strip()).strip()
-        type_name = re.sub(r'[\\/:*?"<>|]+', '_', (contract.th_contract_type_ids[0].name if contract.th_contract_type_ids else 'HD').strip()).strip()
-
-        download_filename = f"{code} - {phone} - {ctv_name} - {type_name}{ext}"
-
-        file_content = attachment.raw
-        if not file_content and attachment.store_fname:
-            full_path = attachment._full_path(attachment.store_fname)
-            if os.path.isfile(full_path):
-                with open(full_path, 'rb') as f:
-                    file_content = f.read()
-
-        _logger.info('User %s downloaded contract file %s for contract %s',
-                     request.env.uid, download_filename, contract.id)
+        download_filename = self._build_download_filename(contract, attachment, sep=' - ')
+        _logger.info('User %s downloaded contract file for contract %s', request.env.uid, contract.id)
         return request.make_response(
             file_content,
             headers=[
                 ('Content-Type', attachment.mimetype or 'application/octet-stream'),
-                ('Content-Length', len(file_content or b'')),
+                ('Content-Length', len(file_content)),
                 ('Content-Disposition', content_disposition(download_filename)),
-            ]
+            ],
         )
 
     @http.route('/th_collaborator/download_batch', type='http', auth='user', methods=['GET'])
@@ -162,7 +198,7 @@ class ThCollaboratorController(http.Controller):
         if not contract_ids:
             return request.not_found()
 
-        id_list = [int(i.strip()) for i in contract_ids.split(',') if i.strip().isdigit()]
+        id_list = [int(i.strip()) for i in contract_ids.split(',') if i.strip().isdigit()][:TH_BATCH_MAX_CONTRACTS]
         if not id_list:
             return request.not_found()
 
@@ -178,9 +214,10 @@ class ThCollaboratorController(http.Controller):
         zip_buffer = io.BytesIO()
         used_filenames = set()
         file_count = 0
+        total_bytes = 0
 
         with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
-            for idx, contract in enumerate(contracts, start=1):
+            for contract in contracts:
                 if contract_type == 'company':
                     if company_sign_type == 'signed':
                         docs = contract.th_document_ids.filtered(lambda d: d.th_document_type == 'company_signed')
@@ -198,38 +235,29 @@ class ThCollaboratorController(http.Controller):
                 if not attachments:
                     continue
 
-                code = re.sub(r'[\\/:*?"<>|]+', '_', (contract.th_code or f"HD{contract.id}").strip()).strip()
-                phone = re.sub(r'[\\/:*?"<>|\s]+', '', str(contract.th_phone or contract.th_collaborator_id.th_phone or 'SDT')).strip()
-                ctv_name = re.sub(r'[\\/:*?"<>|]+', '_', (contract.th_collaborator_id.name or 'CTV').strip()).strip()
-                type_name = re.sub(r'[\\/:*?"<>|]+', '_', (contract.th_contract_type_ids[0].name if contract.th_contract_type_ids else 'HD').strip()).strip()
-
                 for sub_idx, att in enumerate(attachments, start=1):
-                    file_content = att.raw
-                    if not file_content and att.store_fname:
-                        full_path = att._full_path(att.store_fname)
-                        if os.path.isfile(full_path):
-                            with open(full_path, 'rb') as f:
-                                file_content = f.read()
-
+                    file_content = self._read_attachment_bytes(att)
                     if not file_content:
                         continue
+                    total_bytes += len(file_content)
+                    if total_bytes > TH_BATCH_MAX_TOTAL_BYTES:
+                        break
 
-                    ext = os.path.splitext(att.name or '')[1].lower() or '.pdf'
-                    if len(attachments) > 1:
-                        entry_name = f"{code}-{phone}-{ctv_name}-{type_name}_{sub_idx:02d}{ext}"
-                    else:
-                        entry_name = f"{code}-{phone}-{ctv_name}-{type_name}{ext}"
-
+                    entry_name = self._build_download_filename(
+                        contract, att, sub_idx=sub_idx, total_count=len(attachments), sep='-'
+                    )
                     unique_name = entry_name
                     counter = 1
                     while unique_name in used_filenames:
                         name_without_ext, name_ext = os.path.splitext(entry_name)
-                        unique_name = f"{name_without_ext}_{counter}{name_ext}"
+                        unique_name = f'{name_without_ext}_{counter}{name_ext}'
                         counter += 1
 
                     used_filenames.add(unique_name)
                     zip_file.writestr(unique_name, file_content)
                     file_count += 1
+                if total_bytes > TH_BATCH_MAX_TOTAL_BYTES:
+                    break
 
         if file_count == 0:
             return request.not_found()
@@ -241,17 +269,17 @@ class ThCollaboratorController(http.Controller):
         }.get(contract_type, 'HopDong')
 
         today_str = fields.Date.today().strftime('%Y%m%d')
-        zip_filename = f"{type_suffix}_{today_str}.zip"
+        zip_filename = f'{type_suffix}_{today_str}.zip'
+        zip_bytes = zip_buffer.getvalue()
 
         _logger.info('User %s downloaded batch ZIP %s with %s files for %s contracts',
                      request.env.uid, zip_filename, file_count, len(contracts))
 
-        zip_buffer.seek(0)
         return request.make_response(
-            zip_buffer.getvalue(),
+            zip_bytes,
             headers=[
                 ('Content-Type', 'application/zip'),
-                ('Content-Length', len(zip_buffer.getvalue())),
+                ('Content-Length', len(zip_bytes)),
                 ('Content-Disposition', content_disposition(zip_filename)),
-            ]
+            ],
         )

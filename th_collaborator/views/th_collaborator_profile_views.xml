@@ -17,7 +17,7 @@
                        decoration-success="th_profile_level == 'L4'"/>
                 <field name="th_phone"/>
                 <field name="th_email"/>
-                <field name="th_email_cc" optional="hide"/>
+                <field name="th_email_cc"/>
                 <field name="th_identification_id" optional="show"/>
                 <field name="th_permanent_address" optional="hide"/>
                 <field name="th_tax_code" optional="show"/>
@@ -79,7 +79,6 @@
                     </div>
                     <group>
                         <group string="Thông tin liên hệ">
-                            <field name="th_profile_level"/>
                             <field name="th_department_id" options="{'no_create': True}"/>
                             <field name="th_sequence"/>
                             <field name="th_phone" widget="phone" required="1"/>
@@ -114,6 +113,7 @@
                                     <field name="name" string="Tên hợp đồng"/>
                                     <field name="th_contract_type_ids" widget="many2many_tags" options="{'color_field': 'th_color'}"/>
                                     <field name="th_final_file_name" string="Hợp đồng đủ 2 chữ ký"/>
+                                    <field name="th_has_final_file" invisible="1"/>
                                     <field name="th_expiration_status" widget="badge" optional="show"
                                            decoration-danger="th_expiration_status == 'expired'"
                                            decoration-success="th_expiration_status == 'valid'"/>
@@ -121,7 +121,7 @@
                                     <field name="date_end" string="Ngày kết thúc" optional="show"/>
                                     <button name="th_action_download_final_contracts" type="object" icon="fa-download"
                                             title="Tải tệp hoàn tất 2 chữ ký" class="text-success"
-                                            attrs="{'invisible': [('th_final_file_name', '=', 'Chưa có')]}"/>
+                                            attrs="{'invisible': [('th_has_final_file', '=', False)]}"/>
                                     <button name="action_open_contract_form" type="object" icon="fa-external-link"
                                             title="Xem chi tiết hợp đồng"/>
                                 </tree></field>
@@ -175,7 +175,7 @@
                 <field name="th_program"/>
                 <field name="th_phone"/>
                 <field name="th_email"/>
-                <field name="th_email_cc" optional="hide"/>
+                <field name="th_email_cc"/>
                 <field name="th_identification_id"/>
                 <field name="th_department_id"/>
                 <field name="th_permanent_address"/>

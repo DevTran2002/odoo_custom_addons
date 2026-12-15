@@ -61,7 +61,7 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
         compute='_compute_counts'
     )
     th_total_eligible = fields.Integer(
-        string='Số lượng đủ điều kiện (L4)',
+        string='Số lượng đủ điều kiện',
         compute='_compute_counts'
     )
 
@@ -79,16 +79,26 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
             res['th_collaborator_ids'] = [fields.Command.set(active_ids)]
         return res
 
-    @api.depends('th_source_model', 'th_draft_ids', 'th_collaborator_ids', 'th_draft_ids.state', 'th_collaborator_ids.th_profile_level')
+    @api.depends(
+        'th_source_model', 'th_department_id', 'th_draft_ids', 'th_collaborator_ids',
+        'th_draft_ids.state', 'th_draft_ids.th_department_id',
+        'th_collaborator_ids.th_profile_level', 'th_collaborator_ids.th_department_id',
+    )
     def _compute_counts(self):
-        """Tính toán tổng số lượng được chọn và số lượng đạt điều kiện Level 4."""
+        """Tính toán tổng số lượng được chọn và số lượng đạt điều kiện sau lọc phòng ban."""
         for rec in self:
             if rec.th_source_model == 'profile':
-                rec.th_total_selected = len(rec.th_collaborator_ids)
-                rec.th_total_eligible = len(rec.th_collaborator_ids.filtered(lambda p: p.th_profile_level == 'L4'))
+                profiles = rec.th_collaborator_ids
+                if rec.th_department_id:
+                    profiles = profiles.filtered(lambda p: p.th_department_id == rec.th_department_id)
+                rec.th_total_selected = len(profiles)
+                rec.th_total_eligible = len(profiles.filtered(lambda p: p.th_profile_level == 'L4'))
             else:
-                rec.th_total_selected = len(rec.th_draft_ids)
-                rec.th_total_eligible = len(rec.th_draft_ids.filtered(lambda d: d.state in ('draft', 'refused')))
+                drafts = rec.th_draft_ids
+                if rec.th_department_id:
+                    drafts = drafts.filtered(lambda d: d.th_department_id == rec.th_department_id)
+                rec.th_total_selected = len(drafts)
+                rec.th_total_eligible = len(drafts.filtered(lambda d: d.state in ('draft', 'refused')))
 
     def action_apply(self):
         """Thực hiện tạo phiếu soạn hợp đồng hoặc trộn dữ liệu từ mẫu hàng loạt kèm ma trận phê duyệt 3 cấp."""
@@ -118,27 +128,25 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
                     continue
 
                 try:
-                    code_seq = self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or f"HDCTV-{collab.th_sequence or collab.id}"
-                    draft_vals = {
-                        'name': f"Soạn HĐ CTV {self.th_contract_template_id.name} - {collab.name}",
-                        'th_code': code_seq,
-                        'th_collaborator_id': collab.id,
-                        'th_department_id': collab.th_department_id.id,
-                        'th_contract_template_id': self.th_contract_template_id.id,
-                        'th_contract_type_ids': [fields.Command.set(self.th_contract_template_id.th_contract_type_ids.ids)],
-                        'date_start': self.date_start,
-                        'date_end': self.date_end,
-                        'state': 'draft',
-                    }
-                    draft = self.env['th.collaborator.contract.draft'].create(draft_vals)
-                    draft.action_render_from_template()
-                    draft.action_generate_approvers()
+                    with self.env.cr.savepoint():
+                        code_seq = self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or f"HDCTV-{collab.th_sequence or collab.id}"
+                        draft_vals = {
+                            'name': f"Soạn HĐ CTV {self.th_contract_template_id.name} - {collab.name}",
+                            'th_code': code_seq,
+                            'th_collaborator_id': collab.id,
+                            'th_department_id': collab.th_department_id.id,
+                            'th_contract_template_id': self.th_contract_template_id.id,
+                            'th_contract_type_ids': [fields.Command.set(self.th_contract_template_id.th_contract_type_ids.ids)],
+                            'date_start': self.date_start,
+                            'date_end': self.date_end,
+                            'state': 'draft',
+                        }
+                        draft = self.env['th.collaborator.contract.draft'].create(draft_vals)
+                        if self.th_auto_submit_approval:
+                            draft.action_submit_for_approval()
 
-                    if self.th_auto_submit_approval:
-                        draft.action_submit_for_approval()
-
-                    success_count += 1
-                    created_draft_ids.append(draft.id)
+                        success_count += 1
+                        created_draft_ids.append(draft.id)
                 except Exception as e:
                     _logger.exception('Lỗi khi soạn hợp đồng hàng loạt cho CTV ID %s: %s', collab.id, str(e))
                     skipped_records.append((collab, str(e)))
@@ -157,19 +165,20 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
                     continue
 
                 try:
-                    draft.write({
-                        'th_contract_template_id': self.th_contract_template_id.id,
-                        'date_start': self.date_start,
-                        'date_end': self.date_end,
-                    })
-                    draft.action_render_from_template()
-                    draft.action_generate_approvers()
+                    with self.env.cr.savepoint():
+                        draft.write({
+                            'th_contract_template_id': self.th_contract_template_id.id,
+                            'date_start': self.date_start,
+                            'date_end': self.date_end,
+                        })
+                        draft.action_render_from_template()
+                        draft.action_generate_approvers()
 
-                    if self.th_auto_submit_approval:
-                        draft.action_submit_for_approval()
+                        if self.th_auto_submit_approval:
+                            draft.action_submit_for_approval()
 
-                    success_count += 1
-                    created_draft_ids.append(draft.id)
+                        success_count += 1
+                        created_draft_ids.append(draft.id)
                 except Exception as e:
                     _logger.exception('Lỗi khi trộn lại phiếu soạn hợp đồng ID %s: %s', draft.id, str(e))
                     skipped_records.append((draft, str(e)))
@@ -198,8 +207,8 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
             'params': {
                 'title': _('Xử lý soạn hợp đồng hàng loạt từ mẫu'),
                 'message': '\n'.join(summary_lines),
-                'type': 'warning' if skipped_records else 'success',
-                'sticky': bool(skipped_records),
+                'type': 'warning' if (skipped_records or success_count == 0) else 'success',
+                'sticky': bool(skipped_records or success_count == 0),
                 'next': {'type': 'ir.actions.act_window_close'},
             }
         }

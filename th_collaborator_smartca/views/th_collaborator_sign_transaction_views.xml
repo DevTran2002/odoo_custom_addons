@@ -4,7 +4,7 @@
         <field name="name">th.collaborator.sign.transaction.tree</field>
         <field name="model">th.collaborator.sign.transaction</field>
         <field name="arch" type="xml">
-            <tree string="Lịch sử giao dịch ký số" create="false" edit="false">
+            <tree string="Lịch sử giao dịch ký số" create="false" edit="false" delete="false">
                 <field name="th_requested_at"/>
                 <field name="th_doc_id"/>
                 <field name="th_contract_id"/>
@@ -33,9 +33,9 @@
         <field name="name">th.collaborator.sign.transaction.form</field>
         <field name="model">th.collaborator.sign.transaction</field>
         <field name="arch" type="xml">
-            <form string="Chi tiết giao dịch ký số" create="false" edit="false">
+            <form string="Chi tiết giao dịch ký số" create="false" edit="false" delete="false">
                 <header>
-                    <field name="state" widget="statusbar"/>
+                    <field name="state" widget="statusbar" statusbar_visible="queued,processing,waiting_confirm,signed,failed"/>
                 </header>
                 <sheet>
                     <group>

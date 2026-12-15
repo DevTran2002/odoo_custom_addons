@@ -1,21 +1,17 @@
 # -*- coding: utf-8 -*-
-from odoo import models, fields, api, _
+from markupsafe import escape
+from odoo import api, fields, models, _
 from odoo.exceptions import UserError
 
 
 class ThCollaboratorContractRejectWizard(models.TransientModel):
-    """Wizard tiếp nhận lý do từ chối phê duyệt (cho cả Soạn hợp đồng và Hợp đồng chính thức)."""
+    """Wizard tiếp nhận lý do từ chối phê duyệt phiếu soạn hợp đồng CTV."""
     _name = 'th.collaborator.contract.reject.wizard'
     _description = 'Từ chối phê duyệt hợp đồng CTV'
 
     th_draft_id = fields.Many2one(
         'th.collaborator.contract.draft',
         string='Phiếu soạn hợp đồng',
-        readonly=True
-    )
-    th_contract_id = fields.Many2one(
-        'th.collaborator.contract',
-        string='Hợp đồng',
         readonly=True
     )
     th_reason = fields.Text(
@@ -26,74 +22,60 @@ class ThCollaboratorContractRejectWizard(models.TransientModel):
 
     @api.model
     def default_get(self, fields_list):
-        """Khởi tạo từ context draft_id hoặc contract_id."""
-        res = super(ThCollaboratorContractRejectWizard, self).default_get(fields_list)
+        """Khởi tạo phiếu soạn từ context truyền vào."""
+        res = super().default_get(fields_list)
         if self.env.context.get('default_th_draft_id'):
             res['th_draft_id'] = self.env.context.get('default_th_draft_id')
         elif self.env.context.get('active_model') == 'th.collaborator.contract.draft':
             res['th_draft_id'] = self.env.context.get('active_id')
-        elif self.env.context.get('default_th_contract_id'):
-            res['th_contract_id'] = self.env.context.get('default_th_contract_id')
-        elif self.env.context.get('active_model') == 'th.collaborator.contract':
-            res['th_contract_id'] = self.env.context.get('active_id')
         return res
 
     def action_confirm_reject(self):
-        """Xác nhận từ chối phê duyệt."""
+        """Xác nhận từ chối phê duyệt sau khi kiểm tra đúng người duyệt đang ở lượt pending."""
         self.ensure_one()
         current_user = self.env.user
+        draft = self.th_draft_id
+        if not draft:
+            raise UserError(_('Không tìm thấy phiếu soạn hợp đồng cần từ chối.'))
+        if draft.state != 'pending':
+            raise UserError(_('Chỉ có thể từ chối khi phiếu soạn đang ở trạng thái "Chờ duyệt".'))
 
-        if self.th_draft_id:
-            draft = self.th_draft_id
-            if draft.state != 'pending':
-                raise UserError(_('Chỉ có thể từ chối khi phiếu soạn đang ở trạng thái "Chờ duyệt".'))
+        approver = draft.th_approver_ids.filtered(
+            lambda a: a.th_user_id == current_user and a.th_status == 'pending'
+        )
+        if not approver and self.env.is_superuser():
+            approver = draft.th_approver_ids.filtered(lambda a: a.th_status == 'pending')
+        if not approver:
+            raise UserError(_('Bạn không có lượt phê duyệt đang chờ trên phiếu soạn hợp đồng này.'))
 
-            approver = draft.th_approver_ids.filtered(
-                lambda a: a.th_user_id == current_user and a.th_status == 'pending'
-            )
-            if not approver and self.env.is_superuser():
-                approver = draft.th_approver_ids.filtered(lambda a: a.th_status == 'pending')
+        target_approver = approver[:1]
+        target_approver.write({
+            'th_status': 'refused',
+            'th_approved_date': fields.Datetime.now(),
+            'th_note': self.th_reason,
+        })
 
-            if approver:
-                approver[:1].write({
-                    'th_status': 'refused',
-                    'th_approved_date': fields.Datetime.now(),
-                    'th_note': self.th_reason,
-                })
+        other_pending = draft.th_approver_ids.filtered(
+            lambda a: a.th_status == 'pending' and a.id != target_approver.id
+        )
+        if other_pending:
+            other_pending.write({'th_status': 'cancel'})
 
-            other_pending = draft.th_approver_ids.filtered(lambda a: a.th_status == 'pending' and a.id != (approver[:1].id if approver else 0))
-            if other_pending:
-                other_pending.write({'th_status': 'cancel'})
+        remaining = draft.th_approver_ids.filtered(lambda a: a.th_status in ('waiting', 'new'))
+        if remaining:
+            remaining.write({'th_status': 'cancel'})
 
-            remaining = draft.th_approver_ids.filtered(lambda a: a.th_status in ('waiting', 'new'))
-            if remaining:
-                remaining.write({'th_status': 'cancel'})
-
-            draft.write({
-                'state': 'refused',
-                'th_reject_reason': self.th_reason,
-            })
-            draft._clear_approval_activities(
-                feedback=_("Phiếu soạn bị từ chối phê duyệt bởi %s: %s") % (current_user.name, self.th_reason)
-            )
-            draft.message_post(
-                body=_(
-                    f"Phiếu soạn hợp đồng đã bị từ chối phê duyệt bởi <b>{current_user.name}</b>.<br/>"
-                    f"<b>Lý do từ chối:</b> {self.th_reason}"
-                )
-            )
-
-        elif self.th_contract_id:
-            contract = self.th_contract_id
-            contract.write({
-                'state': 'refused',
-                'th_reject_reason': self.th_reason,
-            })
-            contract.message_post(
-                body=_(
-                    f"Hợp đồng đã bị Pháp chế từ chối phê duyệt bởi <b>{current_user.name}</b>.<br/>"
-                    f"<b>Lý do từ chối:</b> {self.th_reason}"
-                )
-            )
-
+        draft.write({
+            'state': 'refused',
+            'th_reject_reason': self.th_reason,
+        })
+        draft._clear_approval_activities(
+            feedback=_("Phiếu soạn bị từ chối phê duyệt bởi %s: %s") % (current_user.name, self.th_reason)
+        )
+        draft.message_post(
+            body=_(
+                "Phiếu soạn hợp đồng đã bị từ chối phê duyệt bởi <b>%s</b>.<br/>"
+                "<b>Lý do từ chối:</b> %s"
+            ) % (escape(current_user.name or ''), escape(self.th_reason or ''))
+        )
         return {'type': 'ir.actions.act_window_close'}

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import base64
+import binascii
 import hashlib
 import hmac
 import os
@@ -32,6 +33,13 @@ SENSITIVE_KEYS = {
     'authorization',
     'access_token',
     'token',
+    'pin_code',
+    'api_key',
+    'private_key',
+    'pwd',
+    'credential',
+    'secret_key',
+    'totp_secret_encrypted',
 }
 
 
@@ -46,10 +54,10 @@ def get_master_key():
     key_bytes = raw_key.strip().encode('utf-8')
     try:
         Fernet(key_bytes)
-    except Exception as exc:
+    except Exception:
         raise UserError(_(
-            'Khóa mã hóa SmartCA (smartca_encryption_key / TH_SMARTCA_ENC_KEY) không đúng định dạng Fernet hợp lệ: %s'
-        ) % str(exc))
+            'Khóa mã hóa SmartCA (smartca_encryption_key / TH_SMARTCA_ENC_KEY) không đúng định dạng Fernet hợp lệ.'
+        ))
     return key_bytes
 
 
@@ -109,12 +117,28 @@ def generate_totp(secret_b32, time_step=30, digits=6, for_time=None):
     return str(otp_val).zfill(int(digits))
 
 
+def _is_valid_base32_secret(text):
+    """Kiểm tra chuỗi giải mã có đúng định dạng Base32 của khóa bí mật TOTP hay không."""
+    cleaned = ''.join(str(text or '').strip().split()).upper()
+    if len(cleaned) < 8 or len(cleaned) > 128:
+        return False
+    pad_len = (-len(cleaned)) % 8
+    try:
+        decoded = base64.b32decode(cleaned + ('=' * pad_len), casefold=True)
+        return len(decoded) >= 5
+    except (binascii.Error, ValueError):
+        return False
+
+
 def decrypt_esca_totp_aes_cbc(encrypted_b64, sp_password):
     """Giải mã dữ liệu TOTP nhận từ API esca/v2/third_party/sync_data_linked bằng AES-CBC theo sp_password."""
     if not encrypted_b64 or not sp_password:
         raise UserError(_('Thiếu dữ liệu mã hóa TOTP hoặc mật khẩu đối tác SP để giải mã.'))
 
-    raw_bytes = base64.b64decode(encrypted_b64.strip())
+    try:
+        raw_bytes = base64.b64decode(encrypted_b64.strip(), validate=True)
+    except (binascii.Error, ValueError):
+        raise UserError(_('Dữ liệu mã hóa TOTP từ VNPT không đúng định dạng Base64.'))
     pwd_bytes = str(sp_password).encode('utf-8')
     key_candidates = [
         hashlib.sha256(pwd_bytes).digest()[:16],
@@ -135,7 +159,7 @@ def decrypt_esca_totp_aes_cbc(encrypted_b64, sp_password):
                 unpadder = sym_padding.PKCS7(128).unpadder()
                 plain = unpadder.update(padded) + unpadder.finalize()
                 text = plain.decode('utf-8').strip()
-                if text:
+                if text and _is_valid_base32_secret(text):
                     return text
             except Exception:
                 continue
@@ -160,3 +184,12 @@ def mask_sensitive_payload(payload):
     if isinstance(payload, list):
         return [mask_sensitive_payload(item) for item in payload]
     return payload
+
+
+def mask_raw_text(text, max_len=500):
+    """Che các cặp khóa-giá trị nhạy cảm trong văn bản thô không phải JSON trước khi lưu log."""
+    content = str(text or '')[:max_len]
+    for key in ('password', 'secret', 'otp', 'sad', 'token', 'authorization'):
+        if key in content.lower():
+            return '[Nội dung phản hồi thô có chứa từ khóa nhạy cảm đã được ẩn]'
+    return content

@@ -5,36 +5,6 @@
         <field name="model">th.collaborator.upload.wizard</field>
         <field name="arch" type="xml">
             <form string="Nạp hợp đồng hàng loạt">
-                <style>
-                    .th_upload_grid .o_attachments {
-                        display: grid !important;
-                        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)) !important;
-                        gap: 10px !important;
-                        margin-bottom: 12px !important;
-                    }
-                    .th_upload_grid .o_attachment {
-                        width: 100% !important;
-                        max-width: 100% !important;
-                        float: none !important;
-                        margin: 0 !important;
-                        background-color: #ffffff !important;
-                        border: 1px solid #e2e8f0 !important;
-                        border-radius: 6px !important;
-                        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-                    }
-                    .th_upload_scroll_container {
-                        max-height: 380px;
-                        overflow-y: auto;
-                        overflow-x: hidden;
-                        border: 1px solid #e2e8f0;
-                        border-radius: 8px;
-                        padding: 12px;
-                        background-color: #f8fafc;
-                    }
-                    .th_upload_scroll_container > div {
-                        width:100%;
-                    }
-                </style>
                 <field name="th_is_done" invisible="1"/>
                 <div attrs="{'invisible': [('th_is_done', '=', True)]}">
                     <group>
@@ -70,23 +40,6 @@
                             <li>Hệ thống tra cứu theo <strong>Mã HĐ</strong> và <strong>SĐT</strong> để tìm đúng hợp đồng cũ, thay thế file công ty có thời gian tải lên gần nhất bằng file mới và lưu lịch sử trong mục Trao đổi.</li>
                             <li>Nếu Mã HĐ trong tên file không khớp với bất kỳ hợp đồng nào đã có của CTV, file đó sẽ không thể thay thế và bị báo lỗi.</li>
                         </ul>
-                    </div>
-
-                    <!-- Danh sách hợp đồng đã chọn cần thay thế (nếu có) -->
-                    <div attrs="{'invisible': ['|', ('th_mode', '!=', 'replace'), ('th_target_contract_ids', '=', [])]}" class="mb-3">
-                        <div class="d-flex justify-content-between align-items-center mb-1">
-                            <label for="th_target_contract_ids" string="Danh sách hợp đồng cần thay thế đã chọn:" class="fw-bold text-primary mb-0"/>
-                            <span class="text-muted small">Tên file tải lên cần chứa đúng SĐT và Mã HĐ dưới đây</span>
-                        </div>
-                        <field name="th_target_contract_ids" readonly="1">
-                            <tree string="Hợp đồng cần thay thế" no_open="1" create="0" delete="0">
-                                <field name="th_phone" string="SĐT CTV"/>
-                                <field name="th_code" string="Mã hợp đồng"/>
-                                <field name="name" string="Tên hợp đồng"/>
-                                <field name="th_collaborator_id" string="Cộng tác viên"/>
-                                <field name="state" widget="badge"/>
-                            </tree>
-                        </field>
                     </div>
 
                     <!-- Khung tải tệp hợp đồng dạng lưới Grid -->

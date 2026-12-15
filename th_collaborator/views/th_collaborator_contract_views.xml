@@ -29,6 +29,9 @@
                 <field name="th_self_file_name" string="HĐ CTV nộp"/>
                 <field name="th_final_file_name" string="HĐ đủ 2 chữ ký"/>
                 <field name="th_reminder_date" optional="hide"/>
+                <field name="th_has_company_file" invisible="1"/>
+                <field name="th_has_self_file" invisible="1"/>
+                <field name="th_has_final_file" invisible="1"/>
                 <field name="state" widget="badge"
                        decoration-info="state == 'legal_review'"
                        decoration-primary="state in ('approved', 'sent')"
@@ -36,11 +39,11 @@
                        decoration-success="state == 'close'"
                        decoration-danger="state in ('cancel', 'mail_error')"/>
                 <button name="th_action_download_company_contracts" type="object" icon="fa-file-text-o"
-                        title="Tải về tệp công ty cung cấp" attrs="{'invisible': [('th_company_file_name', '=', 'Chưa có file')]}"/>
+                        title="Tải về tệp công ty cung cấp" attrs="{'invisible': [('th_has_company_file', '=', False)]}"/>
                 <button name="th_action_download_self_contracts" type="object" icon="fa-download"
-                        title="Tải về tệp CTV nộp" class="text-primary" attrs="{'invisible': [('th_self_file_name', '=', 'Chưa nộp')]}"/>
+                        title="Tải về tệp CTV nộp" class="text-primary" attrs="{'invisible': [('th_has_self_file', '=', False)]}"/>
                 <button name="th_action_download_final_contracts" type="object" icon="fa-check-circle"
-                        title="Tải về tệp hoàn tất 2 chữ ký" class="text-success" attrs="{'invisible': [('th_final_file_name', '=', 'Chưa có')]}"/>
+                        title="Tải về tệp hoàn tất 2 chữ ký" class="text-success" attrs="{'invisible': [('th_has_final_file', '=', False)]}"/>
             </tree>
         </field>
     </record>
@@ -118,10 +121,13 @@
         <field name="name">th.collaborator.contract.form</field>
         <field name="model">th.collaborator.contract</field>
         <field name="arch" type="xml">
-            <form string="Hợp đồng CTV">
+            <form string="Hợp đồng CTV" class="th_collaborator_form">
                 <header>
                     <field name="th_draft_id" invisible="1"/>
                     <field name="th_can_preview" invisible="1"/>
+                    <field name="th_has_company_file" invisible="1"/>
+                    <field name="th_has_self_file" invisible="1"/>
+                    <field name="th_has_final_file" invisible="1"/>
 
                     <button name="th_action_create_draft" type="object" string="Soạn hợp đồng"
                             class="oe_highlight" icon="fa-pencil-square-o"
@@ -131,19 +137,19 @@
                             attrs="{'invisible': [('th_can_preview', '=', False)]}"/>
                     <button name="action_open_upload_document_wizard" type="object"
                             string="Upload hợp đồng" class="oe_highlight" icon="fa-upload"
-                            attrs="{'invisible': ['|', ('state', 'not in', ('draft', 'legal_review')), '|', ('th_is_readonly', '=', True), ('th_company_file_name', '!=', 'Chưa có file')]}"/>
+                            attrs="{'invisible': ['|', ('state', 'not in', ('draft', 'legal_review')), '|', ('th_is_readonly', '=', True), ('th_has_company_file', '=', True)]}"/>
                     <button name="action_open_upload_document_wizard" type="object"
                             string="Upload bổ sung" class="btn-secondary" icon="fa-upload"
-                            attrs="{'invisible': ['|', ('state', 'not in', ('draft', 'legal_review')), '|', ('th_is_readonly', '=', True), ('th_company_file_name', '=', 'Chưa có file')]}"/>
+                            attrs="{'invisible': ['|', ('state', 'not in', ('draft', 'legal_review')), '|', ('th_is_readonly', '=', True), ('th_has_company_file', '=', False)]}"/>
                     <button name="action_open_upload_document_wizard" type="object"
                             string="Upload bản 2 chữ ký" class="oe_highlight" icon="fa-upload"
-                            attrs="{'invisible': ['|', ('state', 'not in', ('submitted', 'pending_sign')), '|', ('th_is_readonly', '=', True), ('th_final_file_name', '!=', 'Chưa có')]}"/>
+                            attrs="{'invisible': ['|', ('state', 'not in', ('submitted', 'pending_sign')), '|', ('th_is_readonly', '=', True), ('th_has_final_file', '=', True)]}"/>
                     <button name="action_open_upload_document_wizard" type="object"
                             string="Upload bản 2 chữ ký" class="btn-secondary" icon="fa-upload"
-                            attrs="{'invisible': ['|', ('state', 'not in', ('submitted', 'pending_sign')), '|', ('th_is_readonly', '=', True), ('th_final_file_name', '=', 'Chưa có')]}"/>
+                            attrs="{'invisible': ['|', ('state', 'not in', ('submitted', 'pending_sign')), '|', ('th_is_readonly', '=', True), ('th_has_final_file', '=', False)]}"/>
 
                     <button name="action_submit_legal_review" type="object" string="Gửi duyệt" class="oe_highlight" icon="fa-paper-plane"
-                            attrs="{'invisible': ['|', ('state', '!=', 'draft'), '|', ('th_is_readonly', '=', True), ('th_company_file_name', '=', 'Chưa có file')]}"/>
+                            attrs="{'invisible': ['|', ('state', '!=', 'draft'), '|', ('th_is_readonly', '=', True), ('th_has_company_file', '=', False)]}"/>
 
                     <field name="th_can_legal_approve" invisible="1"/>
 
@@ -154,7 +160,7 @@
                             attrs="{'invisible': ['|', ('state', '!=', 'legal_review'), '|', ('th_is_readonly', '=', True), ('th_can_legal_approve', '=', False)]}"/>
 
                     <button name="th_action_send_contract_mail" type="object" string="Gửi mail hợp đồng" class="oe_highlight" icon="fa-envelope"
-                            attrs="{'invisible': ['|', ('state', '!=', 'approved'), '|', ('th_is_readonly', '=', True), ('th_company_file_name', '=', 'Chưa có file')]}"/>
+                            attrs="{'invisible': ['|', ('state', '!=', 'approved'), '|', ('th_is_readonly', '=', True), ('th_has_company_file', '=', False)]}"/>
 
                     <button name="th_action_send_contract_mail" type="object" string="Gửi lại mail" class="oe_highlight" icon="fa-envelope"
                             attrs="{'invisible': ['|', ('state', '!=', 'mail_error'), ('th_is_readonly', '=', True)]}"/>
@@ -167,27 +173,22 @@
 
                     <button name="action_set_close" type="object" string="Quản lý duyệt hoàn tất" class="oe_highlight" icon="fa-check-circle"
                             groups="th_collaborator.th_role_collaborator_manager"
-                            attrs="{'invisible': ['|', ('state', 'not in', ('submitted', 'pending_sign')), '|', ('th_is_readonly', '=', True), ('th_self_file_name', '=', 'Chưa nộp')]}"/>
+                            attrs="{'invisible': ['|', ('state', 'not in', ('submitted', 'pending_sign')), '|', ('th_is_readonly', '=', True), ('th_has_self_file', '=', False)]}"/>
 
                     <button name="th_action_send_final_contract_mail" type="object" string="Gửi trả HĐ đủ 2 chữ ký" class="oe_highlight"
-                            attrs="{'invisible': ['|', ('state', 'not in', ('submitted', 'pending_sign', 'close')), '|', ('th_is_readonly', '=', True), ('th_final_file_name', '=', 'Chưa có')]}"/>
+                            groups="th_collaborator.th_role_collaborator_manager"
+                            attrs="{'invisible': ['|', ('state', 'not in', ('submitted', 'pending_sign', 'close')), '|', ('th_is_readonly', '=', True), ('th_has_final_file', '=', False)]}"/>
 
                     <button name="action_set_draft" type="object" string="Khôi phục dự thảo" class="oe_highlight"
+                            groups="th_collaborator.th_role_collaborator_legal"
                             attrs="{'invisible': [('state', '!=', 'cancel')]}"/>
                     <button name="action_set_draft" type="object" string="Khôi phục dự thảo" class="btn-secondary"
+                            groups="th_collaborator.th_role_collaborator_legal"
                             attrs="{'invisible': [('state', '!=', 'mail_error')]}"/>
 
-                    <field name="th_contract_flow" invisible="1"/>
-
                     <field name="state" widget="statusbar"
-                           statusbar_visible="draft,legal_review,approved,sent,pending_sign,close"
-                           force_save="1"
-                           attrs="{'invisible': ['&amp;', ('state', '!=', 'pending_sign'), ('th_contract_flow', '!=', 'raw_template')], 'readonly': [('th_is_readonly', '=', True)]}"/>
-
-                    <field name="state" widget="statusbar"
-                           statusbar_visible="draft,legal_review,approved,sent,submitted,close"
-                           force_save="1"
-                           attrs="{'invisible': ['|', ('state', '=', 'pending_sign'), ('th_contract_flow', '=', 'raw_template')], 'readonly': [('th_is_readonly', '=', True)]}"/>
+                           statusbar_visible="draft,legal_review,approved,sent,submitted,pending_sign,close"
+                           readonly="1"/>
                 </header>
                 <sheet>
                     <field name="th_is_readonly" invisible="1"/>
@@ -224,13 +225,6 @@
                         </button>
                     </div>
                     <field name="th_mail_failed_count" invisible="1"/>
-                    <field name="th_company_file_name" invisible="1"/>
-                    <field name="th_self_file_name" invisible="1"/>
-                    <field name="th_final_file_name" invisible="1"/>
-                    <field name="th_mail_error" invisible="1"/>
-                    <field name="user_id" invisible="1"/>
-                    <field name="th_is_locked" invisible="1"/>
-                    <field name="th_contract_html" invisible="1"/>
                     <div class="oe_title">
                         <label for="th_code" class="oe_edit_only"/>
                         <h2>
@@ -321,6 +315,7 @@
                 <field name="th_code"/>
                 <field name="name"/>
                 <field name="th_collaborator_id"/>
+                <field name="th_contract_template_id"/>
                 <field name="th_department_id"/>
                 <field name="th_phone"/>
                 <field name="user_id"/>
@@ -347,7 +342,7 @@
                 <separator/>
                 <filter name="filter_contract_expired" string="Hợp đồng hết hạn" domain="[('th_is_expired', '=', True)]"/>
                 <filter name="filter_contract_not_expired" string="Hợp đồng chưa hết hạn" domain="[('th_is_expired', '=', False)]"/>
-                <filter name="filter_overdue_submission" string="Quá hạn nộp" domain="[('date_end', '&lt;', context_today().strftime('%Y-%m-%d')), ('state', '=', 'sent')]"/>
+                <filter name="filter_overdue_submission" string="Quá hạn nộp" domain="[('th_completion_deadline', '!=', False), ('th_completion_deadline', '&lt;', context_today().strftime('%Y-%m-%d')), ('state', '=', 'sent')]"/>
                 <group expand="0" string="Gom nhóm">
                     <filter name="group_department" string="Phòng ban" context="{'group_by': 'th_department_id'}"/>
                     <filter name="group_collaborator" string="Cộng tác viên" context="{'group_by': 'th_collaborator_id'}"/>
@@ -383,6 +378,7 @@
         <field name="model_id" ref="model_th_collaborator_contract"/>
         <field name="binding_model_id" ref="model_th_collaborator_contract"/>
         <field name="binding_view_types">form,list</field>
+        <field name="groups_id" eval="[(4, ref('th_collaborator.th_role_collaborator_legal'))]"/>
         <field name="state">code</field>
         <field name="code">
 records.action_set_cancel()

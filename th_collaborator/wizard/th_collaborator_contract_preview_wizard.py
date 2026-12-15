@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-from odoo import models, fields, api, _
+from odoo import api, fields, models, _
 from odoo.exceptions import UserError
 
 
 class ThCollaboratorContractPreviewWizard(models.TransientModel):
+    """Cửa sổ xem trước văn bản hợp đồng trực quan dạng khổ giấy A4."""
     _name = 'th.collaborator.contract.preview.wizard'
     _description = 'Xem trước hợp đồng trực quan dạng A4'
 
@@ -19,19 +20,9 @@ class ThCollaboratorContractPreviewWizard(models.TransientModel):
         readonly=True,
         ondelete='cascade',
     )
-    th_title = fields.Char(
-        string='Tiêu đề văn bản',
-        readonly=True,
-    )
-    th_preview_html = fields.Html(
-        string='Nội dung văn bản xem trước',
-        readonly=True,
-        sanitize=False,
-    )
-    th_preview_url = fields.Char(
-        string='Đường dẫn xem toàn màn hình',
-        readonly=True,
-    )
+    th_title = fields.Char(string='Tiêu đề văn bản', readonly=True)
+    th_preview_html = fields.Html(string='Nội dung văn bản xem trước', readonly=True)
+    th_preview_url = fields.Char(string='Đường dẫn xem toàn màn hình', readonly=True)
 
     @api.model
     def _wrap_in_a4_paper(self, body_html, title=''):

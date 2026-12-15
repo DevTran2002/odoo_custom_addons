@@ -1,13 +1,10 @@
 # -*- coding: utf-8 -*-
-import logging
 import uuid
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 
 from .th_collaborator_sign_transaction import ACTIVE_TX_STATES
-
-_logger = logging.getLogger(__name__)
 
 
 class ThCollaboratorContract(models.Model):
@@ -79,10 +76,12 @@ class ThCollaboratorContract(models.Model):
         if tpl:
             if getattr(tpl, 'th_sign_a_rect', False):
                 sign_a_rect = tpl.th_sign_a_rect
-                sign_a_page = tpl.th_sign_a_page or sign_a_page
+            if getattr(tpl, 'th_sign_a_page', 0):
+                sign_a_page = tpl.th_sign_a_page
             if getattr(tpl, 'th_sign_b_rect', False):
                 sign_b_rect = tpl.th_sign_b_rect
-                sign_b_page = tpl.th_sign_b_page or sign_b_page
+            if getattr(tpl, 'th_sign_b_page', 0):
+                sign_b_page = tpl.th_sign_b_page
 
         return {
             'th_sign_a_page': sign_a_page,
@@ -104,25 +103,28 @@ class ThCollaboratorContract(models.Model):
                     newly_approved._th_enqueue_company_sign(raise_if_empty=False)
 
         elif vals.get('state') == 'cancel':
-            queued_txs = self.env['th.collaborator.sign.transaction'].sudo().search([
+            # Cần dùng sudo vì nhân viên có quyền hủy hợp đồng nhưng không có quyền write trực tiếp bảng lịch sử giao dịch
+            active_txs = self.env['th.collaborator.sign.transaction'].sudo().search([
                 ('th_contract_id', 'in', self.ids),
-                ('state', '=', 'queued'),
+                ('state', 'in', ACTIVE_TX_STATES),
             ])
-            if queued_txs:
-                queued_txs._th_cleanup_prepared_attachment()
-                queued_txs.write({
+            if active_txs:
+                active_txs._th_cleanup_prepared_attachment()
+                active_txs.write({
                     'state': 'cancelled',
                     'th_completed_at': fields.Datetime.now(),
+                    'th_error_message': _('Hợp đồng đã bị hủy.'),
                 })
         return res
 
     def _th_has_company_raw_pdf(self):
-        """Kiểm tra hợp đồng đã có tệp PDF gốc chưa ký (company_raw) hoặc tệp công ty để ký số Bên A."""
+        """Kiểm tra hợp đồng đã có tệp PDF gốc chưa ký (company_raw) hoặc tệp PDF công ty để ký số Bên A."""
         self.ensure_one()
-        return bool(
-            self.th_document_ids.filtered(lambda d: d.th_document_type == 'company_raw')
-            or self.th_company_attachment_ids
-        )
+        if self.th_document_ids.filtered(lambda d: d.th_document_type == 'company_raw'):
+            return True
+        return bool(self.th_company_attachment_ids.filtered(
+            lambda a: (a.mimetype == 'application/pdf') or (a.name or '').lower().endswith('.pdf')
+        ))
 
     def _th_enqueue_company_sign(self, raise_if_empty=True):
         """Khóa tư vấn từng hợp đồng, tạo giao dịch queued, chia lô theo batch_size và đẩy queue_job kênh root.smartca."""
@@ -199,25 +201,36 @@ class ThCollaboratorContract(models.Model):
             job_desc = _('Ký số eSeal Bên A lô %s (%s hợp đồng)') % (batch_uid, len(created_txs))
             delayed = TxModel.with_delay(
                 channel='root.smartca',
-                max_retries=0,
+                max_retries=1,
                 description=job_desc,
             )._job_process_company_sign_batch(batch_uid, created_txs.ids)
-            if delayed and getattr(delayed, 'db_record', None):
-                created_txs.write({'th_queue_job_uuid': delayed.db_record.uuid})
+            if delayed and getattr(delayed, 'uuid', None):
+                created_txs.write({'th_queue_job_uuid': delayed.uuid})
 
             TxModel.with_delay(
                 channel='root.smartca',
-                eta=600,
-                max_retries=0,
+                eta=660,
+                max_retries=1,
                 description=_('Giám sát giải phóng lô eSeal %s') % batch_uid,
             )._job_watchdog_company_batch(batch_uid)
 
         return {'queued_count': total_queued, 'skipped': skipped}
 
+    def _th_check_company_sign_rights(self):
+        """Kiểm tra người dùng có quyền Pháp chế/Quản lý/Admin trước khi kích hoạt ký số eSeal công ty."""
+        if not (
+            self.env.is_superuser()
+            or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')
+        ):
+            raise AccessError(_('Chỉ Nhân viên pháp chế, Quản lý hoặc Quản trị viên mới có quyền kích hoạt ký số Bên A.'))
+        self.check_access_rights('write')
+        self.check_access_rule('write')
+
     def action_smartca_sign_company(self):
         """Đẩy hợp đồng hiện tại vào hàng đợi ký số eSeal Bên A qua VNPT SmartCA."""
         self.ensure_one()
-        result = self._th_enqueue_company_sign(raise_if_empty=True)
+        self._th_check_company_sign_rights()
+        self._th_enqueue_company_sign(raise_if_empty=True)
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -234,6 +247,7 @@ class ThCollaboratorContract(models.Model):
         """Ký số Bên A hàng loạt cho các hợp đồng đã chọn trên danh sách."""
         if not self:
             raise UserError(_('Vui lòng chọn ít nhất một hợp đồng để ký số Bên A.'))
+        self._th_check_company_sign_rights()
         result = self._th_enqueue_company_sign(raise_if_empty=True)
         skipped = result['skipped']
         msg_lines = [_('Đã xếp vào hàng đợi ký số eSeal %s/%s hợp đồng.') % (result['queued_count'], len(self))]
