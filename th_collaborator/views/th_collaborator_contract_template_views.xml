@@ -8,7 +8,7 @@
             <tree string="Mẫu hợp đồng CTV">
                 <field name="th_code"/>
                 <field name="name"/>
-                <field name="th_contract_type_ids" widget="many2many_tags"/>
+                <field name="th_contract_type_id"/>
                 <field name="th_contract_count"/>
                 <field name="state" widget="badge"
                        decoration-info="state == 'draft'"
@@ -66,8 +66,8 @@
                                    attrs="{'readonly': [('state', '!=', 'draft')]}"/>
                         </group>
                         <group>
-                            <field name="th_contract_type_ids" widget="many2many_tags"
-                                   options="{'color_field': 'th_color', 'no_create_edit': True}"
+                            <field name="th_contract_type_id" required="1"
+                                   options="{'no_create_edit': True, 'no_open': True}"
                                    placeholder="Chọn loại hợp đồng áp dụng..."/>
                             <field name="active" widget="boolean_toggle"/>
                         </group>

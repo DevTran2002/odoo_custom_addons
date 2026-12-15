@@ -38,19 +38,18 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
         related='th_collaborator_id.th_email',
         readonly=True
     )
+    th_contract_type_id = fields.Many2one(
+        'th.collaborator.contract.type',
+        string='Loại hợp đồng',
+        required=True,
+        help='Chọn loại hợp đồng cần lập để lọc danh sách mẫu hợp đồng tương ứng.'
+    )
     th_contract_template_id = fields.Many2one(
         'th.collaborator.contract.template',
         string='Mẫu hợp đồng áp dụng',
         required=True,
-        domain="[('state', '=', 'approved')]",
-        help='Chọn mẫu hợp đồng đang áp dụng để nạp nội dung văn bản và khung điều khoản.'
-    )
-    th_contract_type_ids = fields.Many2many(
-        'th.collaborator.contract.type',
-        'th_collab_create_wizard_type_rel',
-        'th_wizard_id',
-        'th_type_id',
-        string='Loại hợp đồng'
+        domain="[('state', '=', 'approved'), ('th_contract_type_id', '=', th_contract_type_id)]",
+        help='Chọn mẫu hợp đồng đang áp dụng thuộc loại hợp đồng đã chọn.'
     )
     date_start = fields.Date(
         string='Ngày bắt đầu hiệu lực',
@@ -68,10 +67,15 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
         if self.th_contract_id:
             if not self.th_collaborator_id:
                 self.th_collaborator_id = self.th_contract_id.th_collaborator_id
-            if self.th_contract_id.th_contract_template_id:
-                self.th_contract_template_id = self.th_contract_id.th_contract_template_id
             if self.th_contract_id.th_contract_type_ids:
-                self.th_contract_type_ids = self.th_contract_id.th_contract_type_ids
+                self.th_contract_type_id = self.th_contract_id.th_contract_type_ids[:1]
+            elif self.th_contract_id.th_contract_template_id and self.th_contract_id.th_contract_template_id.th_contract_type_id:
+                self.th_contract_type_id = self.th_contract_id.th_contract_template_id.th_contract_type_id
+            if self.th_contract_id.th_contract_template_id and (
+                not self.th_contract_type_id
+                or self.th_contract_id.th_contract_template_id.th_contract_type_id == self.th_contract_type_id
+            ):
+                self.th_contract_template_id = self.th_contract_id.th_contract_template_id
             if self.th_contract_id.date_start:
                 self.date_start = self.th_contract_id.date_start
             if self.th_contract_id.date_end:
@@ -83,11 +87,11 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
         if self.th_contract_id and self.th_contract_id.th_collaborator_id != self.th_collaborator_id:
             self.th_contract_id = False
 
-    @api.onchange('th_contract_template_id')
-    def _onchange_contract_template_id(self):
-        """Gợi ý các loại hợp đồng tương ứng với mẫu hợp đồng đã chọn."""
-        if self.th_contract_template_id and self.th_contract_template_id.th_contract_type_ids:
-            self.th_contract_type_ids = self.th_contract_template_id.th_contract_type_ids
+    @api.onchange('th_contract_type_id')
+    def _onchange_contract_type_id(self):
+        """Khi thay đổi Loại hợp đồng, đặt lại Mẫu hợp đồng nếu không thuộc loại đã chọn."""
+        if self.th_contract_template_id and self.th_contract_template_id.th_contract_type_id != self.th_contract_type_id:
+            self.th_contract_template_id = False
 
     def action_confirm_create(self):
         """Xác nhận tạo phiếu soạn hợp đồng, trộn dữ liệu từ mẫu và mở giao diện soạn thảo full layout."""
@@ -99,14 +103,21 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
         if collab.th_profile_level != 'L4':
             raise UserError(_('Cộng tác viên "%s" chưa đạt cấp độ L4 để tạo hợp đồng.') % collab.name)
 
+        if not self.th_contract_type_id:
+            raise UserError(_('Vui lòng chọn Loại hợp đồng.'))
+
         if not self.th_contract_template_id:
             raise UserError(_('Vui lòng chọn Mẫu hợp đồng áp dụng.'))
+
+        if self.th_contract_template_id.th_contract_type_id != self.th_contract_type_id:
+            raise UserError(_('Mẫu hợp đồng "%s" không thuộc Loại hợp đồng "%s".') % (
+                self.th_contract_template_id.name, self.th_contract_type_id.name
+            ))
 
         if self.date_start and self.date_end and self.date_start > self.date_end:
             raise UserError(_('Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu hiệu lực.'))
 
-        if not self.th_contract_type_ids:
-            raise UserError(_('Vui lòng chọn ít nhất một Loại hợp đồng.'))
+        contract_type_cmds = [(6, 0, [self.th_contract_type_id.id])]
 
         if self.th_contract_id:
             contract = self.th_contract_id
@@ -118,7 +129,7 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
             draft_name = f"Soạn HĐ CTV {self.th_contract_template_id.name} - {collab.name} ({contract_code})"
             contract.write({
                 'th_contract_template_id': self.th_contract_template_id.id,
-                'th_contract_type_ids': [(6, 0, self.th_contract_type_ids.ids)],
+                'th_contract_type_ids': contract_type_cmds,
                 'date_start': self.date_start,
                 'date_end': self.date_end,
             })
@@ -137,7 +148,7 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
                 'th_collaborator_id': collab.id,
                 'th_department_id': collab.th_department_id.id if collab.th_department_id else False,
                 'th_contract_template_id': self.th_contract_template_id.id,
-                'th_contract_type_ids': [(6, 0, self.th_contract_type_ids.ids)],
+                'th_contract_type_ids': contract_type_cmds,
                 'date_start': self.date_start,
                 'date_end': self.date_end,
                 'state': 'draft',
@@ -150,7 +161,7 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
             'th_collaborator_id': collab.id,
             'th_department_id': collab.th_department_id.id if collab.th_department_id else False,
             'th_contract_template_id': self.th_contract_template_id.id,
-            'th_contract_type_ids': [(6, 0, self.th_contract_type_ids.ids)],
+            'th_contract_type_ids': contract_type_cmds,
             'date_start': self.date_start,
             'date_end': self.date_end,
             'th_contract_id': contract.id,

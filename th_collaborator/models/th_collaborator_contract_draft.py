@@ -144,8 +144,8 @@ class ThCollaboratorContractDraft(models.Model):
     @api.onchange('th_contract_template_id')
     def _onchange_contract_template_id(self):
         """Gợi ý loại hợp đồng theo mẫu đã chọn."""
-        if self.th_contract_template_id and self.th_contract_template_id.th_contract_type_ids:
-            self.th_contract_type_ids = self.th_contract_template_id.th_contract_type_ids
+        if self.th_contract_template_id and self.th_contract_template_id.th_contract_type_id:
+            self.th_contract_type_ids = [Command.set([self.th_contract_template_id.th_contract_type_id.id])]
 
     @api.onchange('th_collaborator_id')
     def _onchange_collaborator_id(self):
@@ -174,8 +174,8 @@ class ThCollaboratorContractDraft(models.Model):
 
         records = super().create(vals_list)
         for rec in records:
-            if not rec.th_contract_type_ids and rec.th_contract_template_id and rec.th_contract_template_id.th_contract_type_ids:
-                rec.th_contract_type_ids = [Command.set(rec.th_contract_template_id.th_contract_type_ids.ids)]
+            if not rec.th_contract_type_ids and rec.th_contract_template_id and rec.th_contract_template_id.th_contract_type_id:
+                rec.th_contract_type_ids = [Command.set([rec.th_contract_template_id.th_contract_type_id.id])]
             if not rec.th_contract_type_ids:
                 raise UserError(_('Vui lòng chọn ít nhất một Loại hợp đồng cho phiếu soạn "%s".') % rec.name)
 

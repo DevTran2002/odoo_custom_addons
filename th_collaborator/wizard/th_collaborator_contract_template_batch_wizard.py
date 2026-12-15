@@ -105,7 +105,7 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
         self.ensure_one()
         if self.date_end < self.date_start:
             raise UserError(_('Ngày kết thúc hiệu lực không được nhỏ hơn ngày bắt đầu hiệu lực.'))
-        if not self.th_contract_template_id.th_contract_type_ids:
+        if not self.th_contract_template_id.th_contract_type_id:
             raise UserError(_('Mẫu hợp đồng "%s" chưa gắn Loại hợp đồng. Vui lòng cập nhật trước khi chạy hàng loạt.') % self.th_contract_template_id.name)
 
         success_count = 0
@@ -138,7 +138,7 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
                             'th_collaborator_id': collab.id,
                             'th_department_id': collab.th_department_id.id,
                             'th_contract_template_id': self.th_contract_template_id.id,
-                            'th_contract_type_ids': [fields.Command.set(self.th_contract_template_id.th_contract_type_ids.ids)],
+                            'th_contract_type_ids': [fields.Command.set([self.th_contract_template_id.th_contract_type_id.id])],
                             'date_start': self.date_start,
                             'date_end': self.date_end,
                             'state': 'draft',

@@ -564,8 +564,8 @@ class ThCollaboratorContract(models.Model):
             'context': {
                 'default_th_collaborator_id': collab.id,
                 'default_th_contract_id': self.id,
+                'default_th_contract_type_id': self.th_contract_type_ids[:1].id if self.th_contract_type_ids else False,
                 'default_th_contract_template_id': self.th_contract_template_id.id if self.th_contract_template_id else False,
-                'default_th_contract_type_ids': [Command.set(self.th_contract_type_ids.ids)],
                 'default_date_start': self.date_start,
                 'default_date_end': self.date_end,
             }

@@ -21,12 +21,11 @@ class ThCollaboratorContractTemplate(models.Model):
 
     name = fields.Char(string='Tên mẫu hợp đồng', required=True, tracking=True)
     th_code = fields.Char(string='Mã mẫu hợp đồng', required=True, copy=False, index=True, tracking=True)
-    th_contract_type_ids = fields.Many2many(
+    th_contract_type_id = fields.Many2one(
         'th.collaborator.contract.type',
-        'th_collaborator_contract_template_type_rel',
-        'th_template_id', 'th_contract_type_id',
         string='Loại hợp đồng',
-        tracking=True
+        tracking=True,
+        help='Một loại hợp đồng có thể có nhiều mẫu hợp đồng áp dụng.'
     )
     th_docx_file = fields.Binary(string='Tệp Word gốc (.docx)', attachment=True)
     th_docx_filename = fields.Char(string='Tên tệp Word gốc')
@@ -201,7 +200,7 @@ class ThCollaboratorContractTemplate(models.Model):
             'ctv_bank_branch': 'Chi nhánh Hà Nội',
             'contract_code': 'HDCTV-MAU-001',
             'contract_name': self.name or 'Hợp đồng Cộng tác viên',
-            'contract_type': ', '.join(self.th_contract_type_ids.mapped('name')) or 'Hợp đồng CTV',
+            'contract_type': self.th_contract_type_id.name or 'Hợp đồng CTV',
             'date_start': today.strftime('%d/%m/%Y'),
             'date_end': (today + relativedelta(years=1)).strftime('%d/%m/%Y'),
             'program': 'Chương trình CTV',
@@ -270,6 +269,8 @@ class ThCollaboratorContractTemplate(models.Model):
         """Phê duyệt ban hành mẫu hợp đồng đưa vào áp dụng."""
         self._check_template_manage_rights()
         for rec in self:
+            if not rec.th_contract_type_id:
+                raise UserError(_('Mẫu hợp đồng "%s" chưa chọn Loại hợp đồng. Vui lòng cập nhật trước khi duyệt.') % rec.name)
             raw_b64 = rec.th_docx_mapped_file or rec.th_docx_file
             if not raw_b64:
                 raise UserError(_('Mẫu hợp đồng "%s" chưa có tệp Word (.docx). Vui lòng tải tệp lên trước khi duyệt.') % rec.name)

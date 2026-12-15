@@ -18,6 +18,11 @@ class ThCollaboratorContractType(models.Model):
     sequence = fields.Integer(string='Thứ tự', default=10)
     th_color = fields.Integer(string='Màu', default=lambda self: self._th_default_color())
     active = fields.Boolean(string='Đang sử dụng', default=True)
+    th_template_ids = fields.One2many(
+        'th.collaborator.contract.template',
+        'th_contract_type_id',
+        string='Danh sách mẫu hợp đồng'
+    )
 
     _sql_constraints = [
         ('th_name_uniq', 'unique(name)', 'Loại hợp đồng đã tồn tại.'),
