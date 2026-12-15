@@ -141,8 +141,13 @@ class ThCollaboratorContract(models.Model):
         if vals.get('th_draft_id'):
             newly_linked = self.filtered(lambda c: c.state == 'draft' and c.th_company_sign_state != 'signed')
             if newly_linked:
-                config = self.env['th.collaborator.smartca.config']._get_active_config()
-                if config and config.th_auto_sign_on_approve:
+                ConfigModel = self.env['th.collaborator.smartca.config']
+                config = ConfigModel._get_active_config()
+                if config and ConfigModel._get_automation_flag(
+                    'th_collaborator_smartca.auto_sign_on_approve',
+                    config=config,
+                    fallback_field='th_auto_sign_on_approve',
+                ):
                     newly_linked._th_enqueue_company_sign(raise_if_empty=False)
 
         if vals.get('state') in ('cancel', 'draft') and not vals.get('th_draft_id'):

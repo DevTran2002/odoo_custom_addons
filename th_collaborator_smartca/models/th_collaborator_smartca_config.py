@@ -45,67 +45,70 @@ class ThCollaboratorSmartCAConfig(models.Model):
         string='Đang kích hoạt', default=False, copy=False, tracking=True)
 
     th_base_url = fields.Char(
-        string='URL Gateway 769', required=True,
+        string='Địa chỉ máy chủ ký số', required=True,
         default=lambda self: DEFAULT_URLS['sandbox']['base_url'], tracking=True)
     th_esca_base_url = fields.Char(
-        string='URL đồng bộ TOTP',
+        string='Địa chỉ liên kết OTP tự động',
         default=lambda self: DEFAULT_URLS['sandbox']['esca_base_url'], tracking=True)
     th_webhook_token = fields.Char(
-        string='Token bảo mật Webhook', copy=False,
+        string='Mã bảo mật Webhook', copy=False,
         groups='base.group_system',
         default=lambda self: secrets.token_urlsafe(32))
     th_webhook_url = fields.Char(
-        string='URL Webhook Odoo', compute='_compute_webhook_url',
+        string='Đường dẫn nhận kết quả (Webhook)', compute='_compute_webhook_url',
         groups='base.group_system')
 
-    th_sp_id = fields.Char(string='Mã đối tác (SP ID)', required=True, copy=False)
+    th_sp_id = fields.Char(string='Mã ứng dụng (Client ID)', required=True, copy=False)
     th_eseal_totp_secret = fields.Char(
-        string='Khóa bí mật TOTP eSeal', copy=False,
+        string='Khóa tạo mã OTP tự động (TOTP)', copy=False,
+        groups='base.group_system')
+    th_totp_pending_tx_id = fields.Char(
+        string='Mã giao dịch liên kết TOTP gần nhất', readonly=True, copy=False,
         groups='base.group_system')
     th_sp_password = fields.Char(
-        string='Mật khẩu đối tác (SP Password)', copy=False,
+        string='Mã bí mật (Client Secret)', copy=False,
         groups='base.group_system')
-    th_eseal_user_id = fields.Char(string='Mã tài khoản eSeal (Bên A)', copy=False)
+    th_eseal_user_id = fields.Char(string='Tài khoản ký công ty (Bên A)', copy=False)
     th_eseal_password = fields.Char(
-        string='Mật khẩu ký eSeal', copy=False,
+        string='Mật khẩu tài khoản ký', copy=False,
         groups='base.group_system')
     th_tsa_password = fields.Char(
         string='Mật khẩu TSA', copy=False,
         groups='base.group_system')
 
     th_eseal_serial_number = fields.Char(
-        string='Serial chứng thư eSeal', readonly=True, copy=False, tracking=True)
+        string='Số seri chứng thư', readonly=True, copy=False, tracking=True)
     th_eseal_cert_subject = fields.Char(
-        string='Chủ thể chứng thư eSeal', readonly=True, copy=False)
+        string='Đơn vị sở hữu chứng thư', readonly=True, copy=False)
     th_eseal_cert_valid_to = fields.Datetime(
-        string='Hiệu lực chứng thư đến', readonly=True, copy=False, tracking=True)
+        string='Hiệu lực đến', readonly=True, copy=False, tracking=True)
     th_eseal_cert_b64 = fields.Text(
-        string='Nội dung chứng thư eSeal (Base64)', readonly=True, copy=False)
+        string='Nội dung chứng thư (Base64)', readonly=True, copy=False)
     th_eseal_cert_chain_json = fields.Text(
         string='Chuỗi chứng thư CA (JSON)', readonly=True, copy=False)
 
     th_company_stamp_image = fields.Binary(
-        string='Ảnh con dấu công ty trên chữ ký', attachment=True)
-    th_tsa_url = fields.Char(string='URL dịch vụ TSA (RFC 3161)')
+        string='Ảnh con dấu công ty', attachment=True)
+    th_tsa_url = fields.Char(string='Địa chỉ máy chủ TSA (RFC 3161)')
     th_tsa_username = fields.Char(string='Tài khoản TSA')
 
     th_batch_size = fields.Integer(
-        string='Số hợp đồng mỗi lô eSeal', default=15, required=True)
+        string='Số hợp đồng ký mỗi lượt', default=15, required=True)
     th_http_timeout_sec = fields.Integer(
-        string='Timeout HTTP (giây)', default=30, required=True)
+        string='Thời gian chờ phản hồi (giây)', default=30, required=True)
     th_max_retries = fields.Integer(
         string='Số lần thử lại tối đa', default=3, required=True)
     th_retry_backoff_sec = fields.Integer(
-        string='Độ trễ thử lại cơ sở (giây)', default=60, required=True)
+        string='Thời gian nghỉ trước khi thử lại (giây)', default=60, required=True)
     th_ctv_confirm_timeout_sec = fields.Integer(
-        string='Thời hạn xác nhận App CTV (giây)', default=299, required=True)
+        string='Thời gian chờ CTV bấm ký trên app (giây)', default=299, required=True)
 
     th_auto_sign_on_approve = fields.Boolean(
         string='Tự động ký Bên A khi duyệt hợp đồng', default=True, tracking=True)
     th_auto_send_mail_after_company_sign = fields.Boolean(
-        string='Tự động gửi email mời ký Bên B sau khi Bên A ký xong', default=True, tracking=True)
+        string='Tự động gửi email mời CTV ký sau khi công ty ký xong', default=True, tracking=True)
     th_auto_close_after_ctv_sign = fields.Boolean(
-        string='Tự động chốt Hoàn tất và gửi mail sau khi đủ 2 chữ ký', default=True, tracking=True)
+        string='Tự động hoàn tất hợp đồng và gửi mail khi đủ 2 chữ ký', default=True, tracking=True)
 
     th_default_sign_a_page = fields.Integer(
         string='Trang dự phòng Bên A (-1 = trang cuối)', default=-1)
@@ -264,6 +267,16 @@ class ThCollaboratorSmartCAConfig(models.Model):
             ))
         return config
 
+    @api.model
+    def _get_automation_flag(self, param_key, config=None, fallback_field=None):
+        """Đọc cờ tự động hóa quy trình từ Thiết lập hệ thống (ir.config_parameter), ưu tiên tham số chung."""
+        raw = self.env['ir.config_parameter'].sudo().get_param(param_key, default=None)
+        if raw is None:
+            if config and fallback_field:
+                return bool(getattr(config, fallback_field, True))
+            return True
+        return str(raw).strip().lower() in ('1', 'true', 'yes', 'on')
+
     def _check_system_admin_rights(self):
         """Kiểm tra quyền Quản trị hệ thống (base.group_system) trước khi thao tác cấu hình tích hợp."""
         if not (self.env.su or self.env.user.has_group('base.group_system')):
@@ -379,5 +392,6 @@ class ThCollaboratorSmartCAConfig(models.Model):
             'target': 'new',
             'context': {
                 'default_th_config_id': self.id,
+                'default_th_transaction_id': self.th_totp_pending_tx_id or False,
             }
         }

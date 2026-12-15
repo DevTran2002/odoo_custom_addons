@@ -124,18 +124,32 @@ def decrypt_secret(value):
         ))
 
 
-def generate_totp(secret_b32, time_step=30, digits=6, for_time=None):
-    """Sinh mã OTP 6 chữ số theo chuẩn RFC 6238 (SHA-1, bước 30 giây) từ khóa bí mật Base32."""
-    if not secret_b32:
+def _decode_totp_secret_bytes(secret_str):
+    """Giải mã khóa bí mật TOTP từ dạng Base64 (chuẩn VNPT SmartCA) hoặc Base32 sang bytes."""
+    raw = ''.join(str(secret_str or '').strip().split())
+    if not raw:
         raise UserError(_('Chưa có khóa bí mật TOTP để sinh mã xác thực eSeal.'))
-    cleaned = ''.join(str(secret_b32).strip().split()).upper()
-    pad_len = (-len(cleaned)) % 8
-    if pad_len:
-        cleaned += '=' * pad_len
+
+    base32_chars = set('ABCDEFGHIJKLMNOPQRSTUVWXYZ234567=')
+    if set(raw).issubset(base32_chars):
+        cleaned_b32 = raw.upper()
+        pad_len = (-len(cleaned_b32)) % 8
+        if pad_len:
+            cleaned_b32 += '=' * pad_len
+        try:
+            return base64.b32decode(cleaned_b32, casefold=True)
+        except (binascii.Error, ValueError):
+            pass
+
     try:
-        key = base64.b32decode(cleaned, casefold=True)
-    except Exception as exc:
-        raise UserError(_('Khóa bí mật TOTP không đúng định dạng Base32: %s') % str(exc))
+        return base64.b64decode(raw, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise UserError(_('Khóa bí mật TOTP không đúng định dạng Base64 hoặc Base32: %s') % str(exc))
+
+
+def generate_totp(secret_b32, time_step=30, digits=6, for_time=None):
+    """Sinh mã OTP 6 chữ số theo chuẩn RFC 6238 (SHA-1, bước 30 giây) từ khóa bí mật Base64 hoặc Base32."""
+    key = _decode_totp_secret_bytes(secret_b32)
 
     timestamp = int(time.time() if for_time is None else for_time)
     counter = timestamp // int(time_step)
@@ -147,16 +161,15 @@ def generate_totp(secret_b32, time_step=30, digits=6, for_time=None):
     return str(otp_val).zfill(int(digits))
 
 
-def _is_valid_base32_secret(text):
-    """Kiểm tra chuỗi giải mã có đúng định dạng Base32 của khóa bí mật TOTP hay không."""
-    cleaned = ''.join(str(text or '').strip().split()).upper()
-    if len(cleaned) < 8 or len(cleaned) > 128:
+def _is_valid_totp_secret(text):
+    """Kiểm tra chuỗi giải mã có đúng định dạng Base64 (VNPT eSCA) hoặc Base32 của khóa bí mật TOTP hay không."""
+    cleaned = ''.join(str(text or '').strip().split())
+    if len(cleaned) < 8 or len(cleaned) > 256:
         return False
-    pad_len = (-len(cleaned)) % 8
     try:
-        decoded = base64.b32decode(cleaned + ('=' * pad_len), casefold=True)
+        decoded = _decode_totp_secret_bytes(cleaned)
         return len(decoded) >= 5
-    except (binascii.Error, ValueError):
+    except UserError:
         return False
 
 
@@ -171,16 +184,23 @@ def decrypt_esca_totp_aes_cbc(encrypted_b64, sp_password):
     except (binascii.Error, ValueError):
         raise UserError(_('Dữ liệu mã hóa TOTP từ VNPT không đúng định dạng Base64.'))
     pwd_bytes = str(sp_password).encode('utf-8')
+    sha256_digest = hashlib.sha256(pwd_bytes).digest()
+    b64_sha256 = base64.b64encode(sha256_digest)
+    b64_sha256_hex = base64.b64encode(hashlib.sha256(pwd_bytes).hexdigest().encode('utf-8'))
     key_candidates = [
-        hashlib.sha256(pwd_bytes).digest()[:16],
-        hashlib.sha256(pwd_bytes).digest(),
+        b64_sha256[:32],
+        b64_sha256[:16],
+        b64_sha256_hex[:32],
+        b64_sha256_hex[:16],
+        sha256_digest[:16],
+        sha256_digest,
         pwd_bytes.ljust(16, b'\x00')[:16],
         pwd_bytes.ljust(32, b'\x00')[:32],
     ]
     iv_zero = b'\x00' * 16
 
     for key in key_candidates:
-        for iv, ct in ((iv_zero, raw_bytes), (raw_bytes[:16], raw_bytes[16:])):
+        for iv, ct in ((key[:16], raw_bytes), (iv_zero, raw_bytes), (raw_bytes[:16], raw_bytes[16:])):
             if not ct or len(ct) % 16 != 0:
                 continue
             try:
@@ -190,7 +210,7 @@ def decrypt_esca_totp_aes_cbc(encrypted_b64, sp_password):
                 unpadder = sym_padding.PKCS7(128).unpadder()
                 plain = unpadder.update(padded) + unpadder.finalize()
                 text = plain.decode('utf-8').strip()
-                if text and _is_valid_base32_secret(text):
+                if text and _is_valid_totp_secret(text):
                     return text
             except Exception:
                 continue

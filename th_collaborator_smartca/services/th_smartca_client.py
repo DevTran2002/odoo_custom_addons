@@ -454,30 +454,43 @@ class ThSmartCAClient:
             'error_message': err_msg,
         }
 
-    def request_totp_link(self, user_id, password):
+    def request_totp_link(self, user_id, password, serial_number, transaction_id=None):
         """Gửi yêu cầu liên kết đồng bộ TOTP bước 1 tới esca/v2/third_party/request_link."""
+        tx_id = str(transaction_id or uuid.uuid4()).strip()
         url = f'{self.esca_base_url}/esca/v2/third_party/request_link'
         payload = {
             'sp_id': self.sp_id,
             'sp_password': self.sp_password,
             'user_id': str(user_id or '').strip(),
             'password': password,
+            'serial_number': str(serial_number or '').strip(),
+            'transaction_id': tx_id,
         }
-        return self._post_json(url, payload)
+        resp = self._post_json(url, payload)
+        data = resp.get('data') if isinstance(resp.get('data'), dict) else resp
+        return {
+            'transaction_id': str(data.get('tran_id') or data.get('transaction_id') or tx_id).strip(),
+            'tran_code': str(data.get('tran_code') or resp.get('tran_code') or '').strip(),
+            'raw': resp,
+        }
 
-    def sync_totp_linked(self, user_id, otp):
-        """Xác nhận OTP bước 2 qua esca/v2/third_party/sync_data_linked và giải mã bí mật TOTP."""
+    def sync_totp_linked(self, user_id, password, serial_number, transaction_id):
+        """Đồng bộ khóa bí mật TOTP bước 2 qua esca/v2/third_party/sync_data_linked và giải mã AES-CBC."""
         url = f'{self.esca_base_url}/esca/v2/third_party/sync_data_linked'
         payload = {
             'sp_id': self.sp_id,
             'sp_password': self.sp_password,
             'user_id': str(user_id or '').strip(),
-            'otp': str(otp or '').strip(),
+            'password': password,
+            'serial_number': str(serial_number or '').strip(),
+            'transaction_id': str(transaction_id or '').strip(),
         }
         resp = self._post_json(url, payload)
         data = resp.get('data') if isinstance(resp.get('data'), dict) else resp
         encrypted_totp = (
-            data.get('totp_secret_encrypted')
+            data.get('totp')
+            or resp.get('totp')
+            or data.get('totp_secret_encrypted')
             or data.get('secret_key')
             or data.get('totp_secret')
             or resp.get('totp_secret')

@@ -375,7 +375,12 @@ class ThCollaboratorSignTransaction(models.Model):
     def _th_enqueue_ctv_invite_mail_if_needed(self, config):
         """Đẩy job gửi email mời CTV ký số sau khi Bên A hoàn tất ký; bắt lỗi độc lập không ảnh hưởng trạng thái ký."""
         self.ensure_one()
-        if not config.th_auto_send_mail_after_company_sign or self.th_contract_id.state == 'cancel':
+        auto_send = self.env['th.collaborator.smartca.config']._get_automation_flag(
+            'th_collaborator_smartca.auto_send_mail_after_company_sign',
+            config=config,
+            fallback_field='th_auto_send_mail_after_company_sign',
+        )
+        if not auto_send or self.th_contract_id.state == 'cancel':
             return
         try:
             self.with_delay(
@@ -734,8 +739,14 @@ class ThCollaboratorSignTransaction(models.Model):
             )
         )
 
-        config = self.sudo().th_config_id or self.env['th.collaborator.smartca.config']._get_active_config()
-        if config and config.th_auto_close_after_ctv_sign and contract.state not in ('close', 'cancel'):
+        ConfigModel = self.env['th.collaborator.smartca.config']
+        config = self.sudo().th_config_id or ConfigModel._get_active_config()
+        auto_close = ConfigModel._get_automation_flag(
+            'th_collaborator_smartca.auto_close_after_ctv_sign',
+            config=config,
+            fallback_field='th_auto_close_after_ctv_sign',
+        )
+        if config and auto_close and contract.state not in ('close', 'cancel'):
             if contract.th_email and contract.th_final_attachment_id:
                 try:
                     with self.env.cr.savepoint():
