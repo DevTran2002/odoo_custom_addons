@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import ipaddress
 import json
+import uuid
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, urlparse
 
@@ -231,7 +232,15 @@ class ThSmartCAClient:
 
         if resp.status_code >= 400:
             err_code = str(data.get('code') or data.get('message_code') or resp.status_code)
-            err_msg = translate_vnpt_error(err_code, data.get('message') or f'Lỗi HTTP {resp.status_code}')
+            detail_msg = data.get('message') or data.get('title') or f'Lỗi HTTP {resp.status_code}'
+            if isinstance(data.get('errors'), dict):
+                err_parts = [
+                    f"{k}: {', '.join(str(x) for x in v) if isinstance(v, list) else v}"
+                    for k, v in data['errors'].items()
+                ]
+                if err_parts:
+                    detail_msg = f"{detail_msg} ({'; '.join(err_parts)})"
+            err_msg = translate_vnpt_error(err_code, detail_msg)
             if err_code in TRANSIENT_CODES:
                 raise SmartCATransientError(err_msg, code=err_code, http_status=resp.status_code, raw_response=data)
             raise SmartCAPermanentError(err_msg, code=err_code, http_status=resp.status_code, raw_response=data)
@@ -239,11 +248,15 @@ class ThSmartCAClient:
         if not allow_status_errors:
             status_val = data.get('status')
             code_val = str(data.get('code') or '')
+            status_code_val = str(data.get('status_code') if data.get('status_code') is not None else '')
             is_status_failed = (status_val is False) or (
                 isinstance(status_val, str) and status_val.lower() in ('error', 'failed')
             )
-            if is_status_failed or (code_val and code_val not in ('0', '200', 'SUCCESS', 'sig_wait_for_user_confirm')):
-                err_code = code_val or str(data.get('message_code') or 'VNPT_ERROR')
+            effective_code = code_val or (
+                status_code_val if status_code_val and status_code_val not in ('0', '200') else ''
+            )
+            if is_status_failed or (effective_code and effective_code not in ('0', '200', 'SUCCESS', 'sig_wait_for_user_confirm')):
+                err_code = effective_code or str(data.get('message_code') or 'VNPT_ERROR')
                 err_msg = translate_vnpt_error(err_code, data.get('message') or '')
                 if err_code in TRANSIENT_CODES or 'OTP' in err_code.upper():
                     raise SmartCATransientError(err_msg, code=err_code, http_status=resp.status_code, raw_response=data)
@@ -258,6 +271,7 @@ class ThSmartCAClient:
             'sp_id': self.sp_id,
             'sp_password': self.sp_password,
             'user_id': str(user_id or '').strip(),
+            'transaction_id': str(uuid.uuid4()),
         }
         data = self._post_json(url, payload)
         raw_certs = data.get('data')
@@ -271,35 +285,50 @@ class ThSmartCAClient:
         for item in raw_certs:
             if not isinstance(item, dict):
                 continue
-            chain_obj = item.get('cert_chain') or item.get('chain') or {}
-            cert_b64 = item.get('cert_b64') or item.get('certificate') or (
-                chain_obj.get('end_entity') if isinstance(chain_obj, dict) else ''
+            chain_obj = item.get('cert_chain') or item.get('chain') or item.get('chain_data') or {}
+            cert_b64 = (
+                item.get('cert_b64')
+                or item.get('cert_data')
+                or item.get('certificate')
+                or (chain_obj.get('end_entity') if isinstance(chain_obj, dict) else '')
             )
             cert_chain = []
             if isinstance(chain_obj, dict):
-                for key in ('ca', 'intermediate', 'root', 'sub_ca', 'root_ca'):
+                for key in ('ca', 'ca_cert', 'intermediate', 'root', 'root_cert', 'sub_ca', 'root_ca'):
                     if chain_obj.get(key):
                         cert_chain.append(chain_obj[key])
             elif isinstance(chain_obj, list):
                 cert_chain = [c for c in chain_obj if c]
 
-            raw_valid_from = item.get('valid_from') or item.get('not_before')
-            raw_valid_to = item.get('valid_to') or item.get('not_after')
+            raw_valid_from = item.get('valid_from') or item.get('cert_valid_from') or item.get('not_before')
+            raw_valid_to = item.get('valid_to') or item.get('cert_valid_to') or item.get('not_after')
             valid_from = _parse_iso_datetime(raw_valid_from)
             valid_to = _parse_iso_datetime(raw_valid_to)
-            raw_cert_status = _first_not_none(item.get('cert_status'), item.get('status'), 'valid')
-            status_str = str(raw_cert_status).lower()
-            is_active_status = status_str in ('valid', 'active', '0', 'good', 'issued')
+            raw_cert_status = _first_not_none(
+                item.get('cert_status_code'), item.get('cert_status'), item.get('status'), 'valid'
+            )
+            status_str = str(raw_cert_status).strip().lower()
+            is_active_status = status_str in ('valid', 'active', '0', 'good', 'issued', 'đang hoạt động')
             is_after_start = bool(valid_from and valid_from <= now) if raw_valid_from else True
             is_not_expired = bool(valid_to and valid_to >= now) if raw_valid_to else True
             certs.append({
                 'serial_number': str(item.get('serial_number') or item.get('serial') or '').strip(),
-                'subject': str(item.get('subject') or item.get('subject_dn') or item.get('common_name') or ''),
+                'subject': str(
+                    item.get('subject')
+                    or item.get('cert_subject')
+                    or item.get('subject_dn')
+                    or item.get('common_name')
+                    or ''
+                ),
                 'issuer': str(item.get('issuer') or item.get('issuer_dn') or 'VNPT Certification Authority'),
                 'valid_to': valid_to,
                 'is_valid': bool(is_active_status and is_after_start and is_not_expired),
                 'cert_b64': cert_b64 or '',
                 'cert_chain_b64': cert_chain,
+                'raw_status': str(_first_not_none(item.get('cert_status'), item.get('cert_status_code'), '')),
+                'raw_valid_from': str(raw_valid_from or ''),
+                'raw_valid_to': str(raw_valid_to or ''),
+                'raw_keys': sorted(item.keys()),
             })
         return certs
 

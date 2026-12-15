@@ -19,11 +19,11 @@ SECRET_FIELDS = (
 
 DEFAULT_URLS = {
     'sandbox': {
-        'base_url': 'https://rmgateway.vnptit.vn',
+        'base_url': 'https://rmgateway.vnptit.vn/sca/sp769',
         'esca_base_url': 'https://rmgateway.vnptit.vn',
     },
     'production': {
-        'base_url': 'https://gwsca.vnpt.vn',
+        'base_url': 'https://gwsca.vnpt.vn/sca/sp769',
         'esca_base_url': 'https://gwsca.vnpt.vn',
     },
 }
@@ -321,9 +321,24 @@ class ThCollaboratorSmartCAConfig(models.Model):
 
         valid_certs = [c for c in certs if c.get('is_valid') and c.get('cert_b64')]
         if not valid_certs:
+            if not certs:
+                raise UserError(_(
+                    'Kết nối thành công nhưng VNPT SmartCA trả về 0 chứng thư số cho tài khoản "%s" trên môi trường này.'
+                ) % self.th_eseal_user_id)
+            details = '; '.join([
+                (
+                    f"Serial={c.get('serial_number') or '?'}, "
+                    f"status={c.get('raw_status') or '?'}, "
+                    f"valid_from={c.get('raw_valid_from') or '?'}, "
+                    f"valid_to={c.get('raw_valid_to') or '?'}, "
+                    f"has_x509={bool(c.get('cert_b64'))}, "
+                    f"keys={','.join(c.get('raw_keys') or [])}"
+                )
+                for c in certs
+            ])
             raise UserError(_(
-                'Kết nối thành công nhưng không tìm thấy chứng thư số eSeal còn hiệu lực và đầy đủ X.509 cho tài khoản "%s".'
-            ) % self.th_eseal_user_id)
+                'Kết nối thành công (tìm thấy %s chứng thư số cho "%s") nhưng không có chứng thư nào còn hiệu lực và đầy đủ X.509.\nChi tiết: %s'
+            ) % (len(certs), self.th_eseal_user_id, details))
         target_cert = valid_certs[0]
         try:
             th_pdf_service._decode_cert_der(target_cert['cert_b64'])
