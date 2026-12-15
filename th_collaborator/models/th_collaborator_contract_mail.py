@@ -23,7 +23,7 @@ class ThCollaboratorContractMail(models.Model):
                 if template:
                     return template
             except (ValueError, TypeError):
-                _logger.warning('Giá trị tham số %s không phải số nguyên hợp lệ: %s', param_key, template_id_str)
+                _logger.warning('Giá trị tham số %s không phải số nguyên hợp lệ: %s', param_key, repr(template_id_str)[:100])
         return self.env.ref(fallback_xmlid, raise_if_not_found=False)
 
     @api.model
@@ -90,6 +90,9 @@ class ThCollaboratorContractMail(models.Model):
         if not template:
             return False, _('Không tìm thấy mẫu email gửi hợp đồng.')
 
+        if not self.env.su:
+            self.check_access_rights('write')
+            self.check_access_rule('write')
         try:
             attachment_commands, all_attachments = self._th_merge_mail_attachments(template, company_attachments)
             email_values = {
@@ -100,15 +103,17 @@ class ThCollaboratorContractMail(models.Model):
             email_cc = self._get_contract_mail_cc()
             if email_cc:
                 email_values['email_cc'] = email_cc
-            mail_id = template.send_mail(self.id, force_send=True, email_values=email_values)
+            mail_id = template.with_context(th_skip_mail_state_sync=True).send_mail(
+                self.id, force_send=True, email_values=email_values
+            )
             mail = self.env['mail.mail'].browse(mail_id)
             if mail.exists() and mail.state == 'exception':
                 err_detail = mail.failure_reason or _('Máy chủ gửi mail (SMTP) báo lỗi khi gửi thư.')
-                self.write({'state': 'mail_error', 'th_mail_error': err_detail})
-                self.message_post(body=_('Gửi email hợp đồng thất bại: %s') % err_detail)
+                self.sudo().write({'state': 'mail_error', 'th_mail_error': err_detail})
+                self.message_post(body=_('Gửi email hợp đồng thất bại: %s') % escape(err_detail))
                 return False, err_detail
 
-            self.write({
+            self.sudo().write({
                 'th_mail_sent_date': fields.Datetime.now(),
                 'th_reminder_date': False,
                 'th_mail_error': False,
@@ -116,14 +121,16 @@ class ThCollaboratorContractMail(models.Model):
             })
             attached_names = ', '.join(all_attachments.mapped('name'))
             self.message_post(
-                body=_('Đã phát hành email hợp đồng thành công cho CTV: %s (Đính kèm: %s)') % (self.th_email, attached_names)
+                body=_('Đã phát hành email hợp đồng thành công cho CTV: %s (Đính kèm: %s)') % (
+                    escape(self.th_email or ''), escape(attached_names)
+                )
             )
             return True, False
         except Exception as exc:
-            _logger.exception('Lỗi phát hành email hợp đồng %s', self.id)
+            _logger.warning('Lỗi phát hành email hợp đồng %s: %s', self.id, repr(exc)[:300])
             err_detail = _('Lỗi máy chủ khi gửi email hợp đồng. Vui lòng kiểm tra cấu hình SMTP.')
-            self.write({'state': 'mail_error', 'th_mail_error': str(exc)})
-            self.message_post(body=_('Gửi email hợp đồng thất bại: %s') % str(exc))
+            self.sudo().write({'state': 'mail_error', 'th_mail_error': err_detail})
+            self.message_post(body=err_detail)
             return False, err_detail
 
     def th_action_send_contract_mail(self):
@@ -226,10 +233,15 @@ class ThCollaboratorContractMail(models.Model):
         }
 
     def th_action_send_final_contract_mail(self):
-        """Gửi trả bản hợp đồng đã hoàn tất đủ 2 chữ ký cho CTV qua email (yêu cầu quyền Quản lý)."""
+        """Gửi trả bản hợp đồng đã hoàn tất đủ 2 chữ ký cho CTV qua email (yêu cầu quyền Quản lý và ghi nhận mail)."""
         self.ensure_one()
         if not (self.env.user.has_group('th_collaborator.th_role_collaborator_manager') or self.env.is_superuser()):
             raise UserError(_('Chỉ Quản lý hoặc Quản trị viên mới có quyền gửi trả bản hoàn tất và chốt Hoàn tất hợp đồng.'))
+        if not self.env.su:
+            self.check_access_rights('write')
+            self.check_access_rule('write')
+        if self.state not in ('submitted', 'pending_sign'):
+            raise UserError(_('Chỉ có thể gửi trả bản hoàn tất khi hợp đồng đang ở trạng thái "Kiểm tra" hoặc "Chờ ký".'))
 
         if not self.th_final_attachment_id:
             final_doc = self.th_document_ids.filtered(lambda d: d.th_document_type == 'final_signed')[:1]
@@ -242,6 +254,8 @@ class ThCollaboratorContractMail(models.Model):
             raise UserError(_('CTV chưa có địa chỉ email để gửi hợp đồng.'))
 
         mail_values = {
+            'model': self._name,
+            'res_id': self.id,
             'subject': _('[%s] HỢP ĐỒNG HOÀN TẤT ĐỦ CHỮ KÝ - %s') % (self.env.company.name, self.name),
             'body_html': _(
                 '<p>Kính gửi Anh/Chị <strong>%s</strong>,</p>'
@@ -263,12 +277,18 @@ class ThCollaboratorContractMail(models.Model):
             raise UserError(mail.failure_reason or _('Máy chủ SMTP báo lỗi khi gửi email hợp đồng hoàn tất.'))
 
         self.write({'state': 'close'})
-        self.message_post(body=_('Đã gửi trả hợp đồng hoàn tất "%s" cho CTV qua email và chuyển trạng thái sang Hoàn tất.') % self.th_final_attachment_id.name)
+        self.message_post(
+            body=_('Đã gửi trả hợp đồng hoàn tất "%s" cho CTV qua email và chuyển trạng thái sang Hoàn tất.')
+            % escape(self.th_final_attachment_id.name or '')
+        )
         return True
 
     def _th_send_reminder_mail_single(self, reminder_template, days_diff=None):
-        """Thực hiện gửi email nhắc nhở nộp bản ký cho một hợp đồng và ghi nhận nhật ký."""
+        """Thực hiện gửi email nhắc nhở nộp bản ký cho một hợp đồng và ghi nhận nhật ký (dùng sudo hẹp cập nhật ngày nhắc)."""
         self.ensure_one()
+        if not self.env.su:
+            self.check_access_rights('write')
+            self.check_access_rule('write')
         company_attachments = self._get_company_mail_attachments()
         if not company_attachments:
             raise UserError(_('Hợp đồng chưa có tài liệu công ty để đính kèm gửi thư nhắc nhở.'))
@@ -280,15 +300,19 @@ class ThCollaboratorContractMail(models.Model):
             'email_cc': self._get_contract_mail_cc(include_officer=True),
             'attachment_ids': attachment_commands,
         }
-        reminder_template.send_mail(self.id, force_send=True, email_values=email_values)
-        self.write({'th_reminder_date': fields.Datetime.now()})
+        reminder_template.with_context(th_skip_mail_state_sync=True).send_mail(
+            self.id, force_send=True, email_values=email_values
+        )
+        self.sudo().write({'th_reminder_date': fields.Datetime.now()})
         attached_names = ', '.join(all_attachments.mapped('name'))
         if days_diff is not None:
             body = _('Hệ thống đã tự động gửi email nhắc nhở CTV nộp bản ký hợp đồng sau %s ngày gửi thư lần đầu (Đính kèm: %s).') % (
-                days_diff, attached_names or _('Không có tệp')
+                days_diff, escape(attached_names or _('Không có tệp'))
             )
         else:
-            body = _('Đã gửi email nhắc nhở CTV nộp bản ký hợp đồng đến: %s (Đính kèm: %s)') % (self.th_email, attached_names)
+            body = _('Đã gửi email nhắc nhở CTV nộp bản ký hợp đồng đến: %s (Đính kèm: %s)') % (
+                escape(self.th_email or ''), escape(attached_names)
+            )
         self.message_post(body=body)
 
     def th_action_send_contract_reminder(self):
@@ -321,8 +345,8 @@ class ThCollaboratorContractMail(models.Model):
                 }
             }
         except Exception as exc:
-            _logger.exception('Lỗi gửi email nhắc nhở hợp đồng %s', self.id)
-            self.message_post(body=_('Gửi email nhắc nhở hợp đồng thất bại: %s') % str(exc))
+            _logger.warning('Lỗi gửi email nhắc nhở hợp đồng %s: %s', self.id, repr(exc)[:300])
+            self.message_post(body=_('Không thể gửi email nhắc nhở. Vui lòng kiểm tra cấu hình SMTP.'))
             return {
                 'type': 'ir.actions.client',
                 'tag': 'display_notification',
@@ -336,7 +360,7 @@ class ThCollaboratorContractMail(models.Model):
             }
 
     @api.model
-    def th_cron_send_contract_reminders(self):
+    def _th_cron_send_contract_reminders(self):
         """Cron job hằng ngày: Cập nhật hạn hợp đồng và tự động gửi email nhắc nhở sau 2 ngày nếu CTV chưa nộp bản ký."""
         tz_self = self.with_context(tz=self.env.company.partner_id.tz or 'Asia/Ho_Chi_Minh')
         today = fields.Date.context_today(tz_self)
@@ -371,7 +395,7 @@ class ThCollaboratorContractMail(models.Model):
                     contract._th_send_reminder_mail_single(reminder_template, days_diff=days_diff)
                     reminded_count += 1
                 except Exception as exc:
-                    _logger.error('Lỗi khi gửi mail nhắc nhở hợp đồng %s: %s', contract.id, str(exc))
+                    _logger.error('Lỗi khi gửi mail nhắc nhở hợp đồng %s: %s', contract.id, repr(exc)[:300])
 
-        _logger.info('Cron th_cron_send_contract_reminders hoàn thành: %s hợp đồng được nhắc nhở.', reminded_count)
+        _logger.info('Cron _th_cron_send_contract_reminders hoàn thành: %s hợp đồng được nhắc nhở.', reminded_count)
         return True

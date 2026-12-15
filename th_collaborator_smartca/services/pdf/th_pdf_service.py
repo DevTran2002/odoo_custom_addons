@@ -165,11 +165,14 @@ def prepare_signature_field(pdf_bytes, sign_box, cert_b64, signer_meta=None, vis
         FIELD_NAME_COMPANY if side == 'company' else FIELD_NAME_CTV
     )
 
-    cert_der_bytes, cert_obj = _decode_cert_der(cert_b64)
+    _cert_der_bytes, cert_obj = _decode_cert_der(cert_b64)
     page_idx_0 = max(0, int(sign_box.get('page', 1)) - 1)
     rect = tuple(float(v) for v in sign_box['rect'])
 
     writer = IncrementalPdfFileWriter(io.BytesIO(pdf_bytes), strict=False)
+    total_pages = len(writer.root['/Pages']['/Kids']) if '/Pages' in writer.root else 1
+    if page_idx_0 >= total_pages:
+        raise UserError(_('Số trang ký (%s) vượt quá tổng số trang của tệp PDF (%s).') % (page_idx_0 + 1, total_pages))
     field_spec = sig_fields.SigFieldSpec(
         sig_field_name=field_name,
         on_page=page_idx_0,
@@ -303,6 +306,8 @@ def embed_signature(
         'content_type': 'signed_data',
         'content': signed_data,
     })
+    if len(content_info.dump()) > RESERVED_CONTENTS_BYTES:
+        raise UserError(_('Kích thước gói chữ ký CMS vượt quá vùng dự trữ /Contents của tệp PDF.'))
 
     prepared_digest = pdf_byterange.PreparedByteRangeDigest(
         document_digest=base64.b64decode(sign_context['document_digest_b64']),
@@ -321,6 +326,15 @@ def verify_pdf_signatures(pdf_bytes):
     results = []
     for emb_sig in reader.embedded_signatures:
         signer_cert = emb_sig.signer_cert
+        if not signer_cert:
+            results.append({
+                'field_name': emb_sig.field_name,
+                'intact': False,
+                'valid': False,
+                'diff_ok': False,
+                'summary': _('Ô chữ ký không chứa chứng thư số hợp lệ.'),
+            })
+            continue
         vc = ValidationContext(trust_roots=[signer_cert], allow_fetching=False)
         status = validate_pdf_signature(emb_sig, vc)
         diff_ok = bool(

@@ -148,8 +148,8 @@ def _find_by_config_fallback(doc, side, fallback_config):
     page_num = max(1, min(page_num, total_pages))
 
     page_rect = doc[page_num - 1].rect
-    llx = _clamp(vals[0], 0.0, page_rect.width)
-    lly = _clamp(vals[1], 0.0, page_rect.height)
+    llx = _clamp(vals[0], 0.0, max(0.0, page_rect.width - 1.0))
+    lly = _clamp(vals[1], 0.0, max(0.0, page_rect.height - 1.0))
     urx = _clamp(vals[2], llx + 1.0, page_rect.width)
     ury = _clamp(vals[3], lly + 1.0, page_rect.height)
 

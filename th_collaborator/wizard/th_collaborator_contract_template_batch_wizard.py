@@ -105,6 +105,8 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
         self.ensure_one()
         if self.date_end < self.date_start:
             raise UserError(_('Ngày kết thúc hiệu lực không được nhỏ hơn ngày bắt đầu hiệu lực.'))
+        if not self.th_contract_template_id.th_contract_type_ids:
+            raise UserError(_('Mẫu hợp đồng "%s" chưa gắn Loại hợp đồng. Vui lòng cập nhật trước khi chạy hàng loạt.') % self.th_contract_template_id.name)
 
         success_count = 0
         skipped_records = []
@@ -148,7 +150,7 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
                         success_count += 1
                         created_draft_ids.append(draft.id)
                 except Exception as e:
-                    _logger.exception('Lỗi khi soạn hợp đồng hàng loạt cho CTV ID %s: %s', collab.id, str(e))
+                    _logger.warning('Lỗi khi soạn hợp đồng hàng loạt cho CTV ID %s: %s', collab.id, repr(e)[:300])
                     skipped_records.append((collab, str(e)))
 
         else:
@@ -180,7 +182,7 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
                         success_count += 1
                         created_draft_ids.append(draft.id)
                 except Exception as e:
-                    _logger.exception('Lỗi khi trộn lại phiếu soạn hợp đồng ID %s: %s', draft.id, str(e))
+                    _logger.warning('Lỗi khi trộn lại phiếu soạn hợp đồng ID %s: %s', draft.id, repr(e)[:300])
                     skipped_records.append((draft, str(e)))
 
         summary_lines = [
@@ -193,13 +195,26 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
                 summary_lines.append(f"- {item_name}: {reason}")
 
         if created_draft_ids:
-            return {
+            list_action = {
                 'name': _('Phiếu soạn hợp đồng vừa tạo / xử lý hàng loạt'),
                 'type': 'ir.actions.act_window',
                 'res_model': 'th.collaborator.contract.draft',
                 'view_mode': 'tree,form',
                 'domain': [('id', 'in', created_draft_ids)],
             }
+            if skipped_records:
+                return {
+                    'type': 'ir.actions.client',
+                    'tag': 'display_notification',
+                    'params': {
+                        'title': _('Hoàn tất một phần (%s bỏ qua)') % len(skipped_records),
+                        'message': '\n'.join(summary_lines),
+                        'type': 'warning',
+                        'sticky': True,
+                        'next': list_action,
+                    },
+                }
+            return list_action
 
         return {
             'type': 'ir.actions.client',

@@ -39,7 +39,7 @@
                 </div>
 
                 <!-- Biểu mẫu tải lên -->
-                <form t-if="not success and not error" t-attf-action="/th_collaborator/upload/#{token}/submit"
+                <form t-if="not success and not is_blocked" t-attf-action="/th_collaborator/upload/#{token}/submit"
                       method="post" enctype="multipart/form-data" class="card shadow-sm border-0 rounded-3 p-4 bg-white" id="th_upload_form">
                     <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
 
@@ -91,7 +91,7 @@
                         </label>
                         <div class="th-dropzone rounded-3 p-4 text-center" id="th_dropzone" style="cursor: pointer; background-color: #f8fafc; border: 1.5px dashed #cbd5e1; transition: all 0.2s;">
                             <input type="file" class="d-none" id="th_contract_files" name="th_contract_files"
-                                   multiple="multiple" required="required" t-att-accept="th_accept"/>
+                                   multiple="multiple" t-att-accept="th_accept"/>
                             <div id="th_dropzone_prompt">
                                 <div class="mb-2">
                                     <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="mx-auto">

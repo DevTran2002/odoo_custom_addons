@@ -136,9 +136,8 @@ class ThCollaboratorContractDocumentOps(models.Model):
 
     def _get_download_contract_action(self, contract_type):
         """Khởi tạo hành động tải tệp hợp đồng về máy người dùng theo phân loại."""
-        if not self:
-            raise UserError(_('Vui lòng chọn ít nhất 1 hợp đồng.'))
-        contract = self[0]
+        self.ensure_one()
+        contract = self
         if contract_type == 'company':
             attachments = contract._get_company_mail_attachments()
         elif contract_type == 'self':
@@ -183,7 +182,7 @@ class ThCollaboratorContractDocumentOps(models.Model):
         }
 
     @api.model
-    def th_extract_file_info(self, file_name):
+    def _th_extract_file_info(self, file_name):
         """Bóc tách số điện thoại, mã hợp đồng và tên CTV từ tên tệp theo quy chuẩn [Mã HĐ]-[SĐT]-[Tên CTV]."""
         Profile = self.env['th.collaborator.profile']
         base_name = os.path.splitext(os.path.basename(file_name or ''))[0].strip()
@@ -213,9 +212,9 @@ class ThCollaboratorContractDocumentOps(models.Model):
         return False, False, False
 
     @api.model
-    def th_match_contract_for_file(self, file_name, candidate_contracts=None):
+    def _th_match_contract_for_file(self, file_name, candidate_contracts=None):
         """Tìm kiếm và đối chiếu hợp đồng phù hợp từ tên tệp tin tải lên theo quy chuẩn [Mã HĐ]-[SĐT]-[Tên CTV]."""
-        phone, code, collaborator_name = self.th_extract_file_info(file_name)
+        phone, code, collaborator_name = self._th_extract_file_info(file_name)
         if not phone:
             return False, False, False, False, _(
                 '%s: Tên tệp thiếu Số điện thoại CTV hợp lệ. Bắt buộc theo quy chuẩn [Mã HĐ]-[SĐT]-[Tên CTV].'
@@ -274,12 +273,13 @@ class ThCollaboratorContractDocumentOps(models.Model):
         if self.th_is_readonly:
             raise UserError(_('Hợp đồng "%s" đã Hoàn tất hoặc Đã hủy, không thể cập nhật tệp tài liệu.') % self.name)
 
-    def th_attach_document_file(self, attachment, document_type='company_signed', notes=None, user_id=None):
+    def _th_attach_document_file(self, attachment, document_type='company_signed', notes=None, user_id=None):
         """Khởi tạo tài liệu hợp đồng và liên kết tệp đính kèm (kiểm tra quyền ghi trước khi dùng sudo)."""
         self.ensure_one()
         self._th_check_document_write_access()
         DocModel = self.env['th.collaborator.contract.document']
-        current_user = user_id or self.env.user.id
+        DocModel.check_access_rights('create')
+        current_user = (user_id or self.env.user.id) if self.env.su else self.env.user.id
         att, file_name, file_data = self._th_prepare_attachment_from_input(attachment)
         uploaded_by = 'ctv' if document_type in ('ctv_signed', 'ctv_digital_signed') else 'company'
 
@@ -300,27 +300,28 @@ class ThCollaboratorContractDocumentOps(models.Model):
             if att.id not in self.th_company_attachment_ids.ids:
                 self.write({'th_company_attachment_ids': [Command.link(att.id)]})
         elif document_type in ('ctv_signed', 'ctv_digital_signed'):
-            vals = {'th_last_upload_date': fields.Datetime.now()}
             if att.id not in self.th_self_attachment_ids.ids:
-                vals['th_self_attachment_ids'] = [Command.link(att.id)]
-            self.write(vals)
+                self.write({'th_self_attachment_ids': [Command.link(att.id)]})
+            self.sudo().write({'th_last_upload_date': fields.Datetime.now()})
         elif document_type == 'final_signed':
             self.write({'th_final_attachment_id': att.id})
 
         doc_type_label = dict(DocModel._fields['th_document_type'].selection).get(document_type, document_type)
-        self.message_post(body=_('Đã nạp tệp tài liệu mới "%s" (Phân loại: %s).') % (file_name, doc_type_label))
+        self.message_post(body=_('Đã nạp tệp tài liệu mới "%s" (Phân loại: %s).') % (escape(file_name or ''), escape(doc_type_label)))
         return new_doc
 
-    def th_replace_document_file(self, attachment, document_type='company_signed', notes=None, user_id=None):
+    def _th_replace_document_file(self, attachment, document_type='company_signed', notes=None, user_id=None):
         """Thay thế tệp tài liệu cũ trên hợp đồng bằng tệp mới và dọn dẹp liên kết tệp cũ (kiểm tra quyền ghi trước khi dùng sudo)."""
         self.ensure_one()
         self._th_check_document_write_access()
         DocModel = self.env['th.collaborator.contract.document']
-        current_user = user_id or self.env.user.id
+        DocModel.check_access_rights('write')
+        DocModel.check_access_rights('create')
+        current_user = (user_id or self.env.user.id) if self.env.su else self.env.user.id
         att, file_name, file_data = self._th_prepare_attachment_from_input(attachment)
 
         if document_type not in ('company_signed', 'company_raw'):
-            return self.th_attach_document_file(att, document_type=document_type, notes=notes, user_id=user_id)
+            return self._th_attach_document_file(att, document_type=document_type, notes=notes, user_id=current_user)
 
         old_file_names = self.th_company_attachment_ids.mapped('name')
         old_same_name_atts = self.th_company_attachment_ids.filtered(lambda a: a.name == file_name)
@@ -363,7 +364,7 @@ class ThCollaboratorContractDocumentOps(models.Model):
                 other_using_old = self.th_document_ids.filtered(
                     lambda d: d.id != target_doc.id and d.th_attachment_id.id == old_att.id
                 )
-                if not other_using_old:
+                if not other_using_old and old_att.res_model == self._name and old_att.res_id == self.id:
                     old_att.sudo().unlink()
         else:
             DocModel.sudo().create({
@@ -381,6 +382,7 @@ class ThCollaboratorContractDocumentOps(models.Model):
 
         self.message_post(
             body=_('Đã thay thế tệp hợp đồng công ty cũ [%s] bằng tệp mới [%s].') % (
-                ', '.join(old_file_names) if old_file_names else _('Chưa có'), file_name
+                escape(', '.join(old_file_names) if old_file_names else _('Chưa có')),
+                escape(file_name or ''),
             )
         )

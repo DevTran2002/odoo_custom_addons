@@ -37,7 +37,7 @@ class ThCollaboratorContractTemplate(models.Model):
         ('draft', 'Dự thảo'),
         ('approved', 'Đang áp dụng'),
         ('deprecated', 'Ngừng áp dụng'),
-    ], string='Trạng thái', default='draft', tracking=True)
+    ], string='Trạng thái', default='draft', readonly=True, tracking=True)
     active = fields.Boolean(string='Đang sử dụng', default=True, tracking=True)
 
     th_contract_ids = fields.One2many(
@@ -72,7 +72,11 @@ class ThCollaboratorContractTemplate(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        """Tự động quét danh sách chỗ trống ngay khi tạo mới mẫu kèm tệp Word."""
+        """Chặn gán trạng thái khác Dự thảo qua RPC và tự động quét chỗ trống khi tạo mới mẫu kèm tệp Word."""
+        if not self.env.su:
+            for vals in vals_list:
+                if vals.get('state') and vals.get('state') != 'draft':
+                    raise AccessError(_('Không được phép khởi tạo mẫu hợp đồng ở trạng thái khác Dự thảo.'))
         records = super().create(vals_list)
         for rec in records:
             if rec.th_docx_file:
@@ -80,7 +84,9 @@ class ThCollaboratorContractTemplate(models.Model):
         return records
 
     def write(self, vals):
-        """Tự động phân tích cấu trúc khi tải tệp Word mới và cập nhật tệp gắn thẻ khi thay đổi vị trí trường."""
+        """Chặn sửa trực tiếp trạng thái qua RPC; tự động phân tích cấu trúc và cập nhật tệp gắn thẻ."""
+        if not self.env.su and 'state' in vals:
+            raise AccessError(_('Vui lòng sử dụng các nút nghiệp vụ để thay đổi trạng thái mẫu hợp đồng.'))
         res = super().write(vals)
         if self.env.context.get('skip_docx_rescan'):
             return res
@@ -109,7 +115,7 @@ class ThCollaboratorContractTemplate(models.Model):
         try:
             placements = json.loads(self.th_docx_placements_json or '[]')
         except Exception as exc:
-            _logger.warning('Dữ liệu th_docx_placements_json của mẫu %s không hợp lệ: %s', self.id, str(exc))
+            _logger.warning('Dữ liệu th_docx_placements_json của mẫu %s không hợp lệ: %s', self.id, repr(exc)[:300])
             placements = []
 
         mapped_bytes = th_docx_helper.apply_placements_to_docx(
@@ -140,7 +146,7 @@ class ThCollaboratorContractTemplate(models.Model):
         try:
             placements = json.loads(self.th_docx_placements_json or '[]')
         except Exception as exc:
-            _logger.warning('Dữ liệu th_docx_placements_json của mẫu %s không hợp lệ: %s', self.id, str(exc))
+            _logger.warning('Dữ liệu th_docx_placements_json của mẫu %s không hợp lệ: %s', self.id, repr(exc)[:300])
             placements = []
         filtered_placements = [p for p in placements if p.get('para_key') != para_key]
 
@@ -219,14 +225,14 @@ class ThCollaboratorContractTemplate(models.Model):
         custom_lo = self.env['ir.config_parameter'].sudo().get_param('th_collaborator.libreoffice_path')
         if th_docx_helper.find_libreoffice_binary(custom_lo):
             pdf_bytes = th_docx_helper.convert_docx_to_pdf(rendered_bytes, custom_lo)
-            old_previews = self.env['ir.attachment'].search([
+            old_previews = self.env['ir.attachment'].sudo().search([
                 ('res_model', '=', self._name),
                 ('res_id', '=', self.id),
                 ('name', '=like', 'Xem_thu_%.pdf'),
             ])
             if old_previews:
                 old_previews.unlink()
-            att = self.env['ir.attachment'].create({
+            att = self.env['ir.attachment'].sudo().create({
                 'name': f'Xem_thu_{self.th_code or self.id}.pdf',
                 'type': 'binary',
                 'datas': base64.b64encode(pdf_bytes),
@@ -256,9 +262,9 @@ class ThCollaboratorContractTemplate(models.Model):
         }
 
     def _check_template_manage_rights(self):
-        """Kiểm tra quyền Pháp chế/Quản lý trước khi thay đổi trạng thái mẫu hợp đồng."""
-        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')):
-            raise AccessError(_('Chỉ Nhân viên pháp chế hoặc Quản lý mới có quyền thay đổi trạng thái mẫu hợp đồng.'))
+        """Kiểm tra quyền Quản lý trước khi thay đổi trạng thái mẫu hợp đồng (khớp với view XML)."""
+        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_manager')):
+            raise AccessError(_('Chỉ Quản lý hoặc Quản trị viên mới có quyền thay đổi trạng thái mẫu hợp đồng.'))
 
     def action_set_approved(self):
         """Phê duyệt ban hành mẫu hợp đồng đưa vào áp dụng."""
@@ -273,17 +279,17 @@ class ThCollaboratorContractTemplate(models.Model):
                     'Tệp Word của mẫu "%s" chưa có đủ thẻ vị trí chữ ký Bên A ({{ signature_company }}) '
                     'và Bên B ({{ signature_collaborator }}). Vui lòng kiểm tra lại dòng đại diện ký trong tệp Word trước khi duyệt.'
                 ) % rec.name)
-            rec.write({'state': 'approved'})
+            rec.sudo().write({'state': 'approved'})
             rec.message_post(body=_('Mẫu hợp đồng đã được phê duyệt đưa vào sử dụng chính thức.'))
 
     def action_set_draft(self):
         """Chuyển mẫu hợp đồng về trạng thái dự thảo để chỉnh sửa."""
         self._check_template_manage_rights()
-        self.write({'state': 'draft'})
+        self.sudo().write({'state': 'draft'})
 
     def action_set_deprecated(self):
         """Ngừng áp dụng mẫu hợp đồng khi hết hiệu lực."""
         self._check_template_manage_rights()
-        self.write({'state': 'deprecated'})
+        self.sudo().write({'state': 'deprecated'})
 
 

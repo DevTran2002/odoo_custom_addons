@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
+from copy import deepcopy
 from pathlib import Path
 
 from jinja2.sandbox import SandboxedEnvironment
@@ -80,6 +81,11 @@ def _validate_docx_bytes(docx_bytes):
             total_uncompressed = sum(info.file_size for info in zf.infolist())
             if total_uncompressed > MAX_DOCX_UNCOMPRESSED_BYTES:
                 raise UserError(_('Dung lượng nội dung giải nén của tệp Word vượt ngưỡng an toàn cho phép.'))
+            for info in zf.infolist():
+                if info.filename.lower().endswith('.xml'):
+                    chunk = zf.read(info.filename)[:4096].upper()
+                    if b'<!DOCTYPE' in chunk or b'<!ENTITY' in chunk:
+                        raise UserError(_('Tệp Word (.docx) chứa khai báo thực thể XML không an toàn.'))
     except zipfile.BadZipFile:
         raise UserError(_('Tệp Word (.docx) bị hỏng hoặc không phải tệp nén hợp lệ.'))
 
@@ -194,7 +200,6 @@ def _copy_run_rpr(src_run, dst_run):
     """Sao chép định dạng chữ w:rPr từ run gốc sang run mới tách."""
     rpr = src_run._r.find(qn('w:rPr'))
     if rpr is not None:
-        from copy import deepcopy
         dst_rpr = dst_run._r.find(qn('w:rPr'))
         if dst_rpr is not None:
             dst_run._r.remove(dst_rpr)
@@ -321,8 +326,8 @@ def convert_docx_to_pdf(docx_bytes, custom_soffice_path=None):
         pdf_path = os.path.join(tmp_dir, 'contract.pdf')
         if proc.returncode != 0 or not os.path.isfile(pdf_path):
             err_msg = (proc.stderr or proc.stdout or b'').decode('utf-8', errors='replace')
-            _logger.error('Lỗi LibreOffice khi chuyển PDF (mã %s): %s', proc.returncode, err_msg)
-            raise UserError(_('Không thể chuyển file Word sang PDF: %s') % (err_msg[:300] or 'Lỗi không xác định'))
+            _logger.error('Lỗi LibreOffice khi chuyển PDF (mã %s): %s', proc.returncode, repr(err_msg)[:300])
+            raise UserError(_('Không thể chuyển file Word sang PDF bằng LibreOffice. Vui lòng kiểm tra cấu hình hoặc định dạng tệp.'))
 
         with open(pdf_path, 'rb') as f:
             return f.read()
@@ -655,12 +660,17 @@ def apply_placements_to_docx(docx_bytes, placements, auto_sign_anchors=True):
 
     per_para = {}
     for item in (placements or []):
+        if not isinstance(item, dict):
+            continue
         p_key = item.get('para_key')
         code = item.get('code')
         if not p_key or not code or p_key not in para_map or code not in ALLOWED_PLACEHOLDER_CODES:
             continue
-        offset = int(item.get('offset') or 0)
-        length = int(item.get('length') or 0)
+        try:
+            offset = max(0, int(item.get('offset') or 0))
+            length = max(0, int(item.get('length') or 0))
+        except (ValueError, TypeError):
+            continue
         if code == 'th_space_4':
             per_para.setdefault(p_key, []).append((offset, length, '    ', False))
         else:

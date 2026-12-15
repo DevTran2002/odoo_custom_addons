@@ -31,7 +31,7 @@ class ThCollaboratorContractRejectWizard(models.TransientModel):
         return res
 
     def action_confirm_reject(self):
-        """Xác nhận từ chối phê duyệt sau khi kiểm tra đúng người duyệt đang ở lượt pending."""
+        """Xác nhận từ chối phê duyệt sau khi kiểm tra đúng người duyệt đang ở lượt pending (dùng sudo hẹp cập nhật các bước liên quan)."""
         self.ensure_one()
         current_user = self.env.user
         draft = self.th_draft_id
@@ -40,32 +40,33 @@ class ThCollaboratorContractRejectWizard(models.TransientModel):
         if draft.state != 'pending':
             raise UserError(_('Chỉ có thể từ chối khi phiếu soạn đang ở trạng thái "Chờ duyệt".'))
 
-        approver = draft.th_approver_ids.filtered(
+        all_approvers = draft.sudo().th_approver_ids
+        approver_su = all_approvers.filtered(
             lambda a: a.th_user_id == current_user and a.th_status == 'pending'
         )
-        if not approver and self.env.is_superuser():
-            approver = draft.th_approver_ids.filtered(lambda a: a.th_status == 'pending')
-        if not approver:
+        if not approver_su and self.env.is_superuser():
+            approver_su = all_approvers.filtered(lambda a: a.th_status == 'pending')
+        if not approver_su:
             raise UserError(_('Bạn không có lượt phê duyệt đang chờ trên phiếu soạn hợp đồng này.'))
 
-        target_approver = approver[:1]
+        target_approver = approver_su[:1]
         target_approver.write({
             'th_status': 'refused',
             'th_approved_date': fields.Datetime.now(),
             'th_note': self.th_reason,
         })
 
-        other_pending = draft.th_approver_ids.filtered(
+        other_pending = all_approvers.filtered(
             lambda a: a.th_status == 'pending' and a.id != target_approver.id
         )
         if other_pending:
             other_pending.write({'th_status': 'cancel'})
 
-        remaining = draft.th_approver_ids.filtered(lambda a: a.th_status in ('waiting', 'new'))
+        remaining = all_approvers.filtered(lambda a: a.th_status in ('waiting', 'new'))
         if remaining:
             remaining.write({'th_status': 'cancel'})
 
-        draft.write({
+        draft.sudo().write({
             'state': 'refused',
             'th_reject_reason': self.th_reason,
         })

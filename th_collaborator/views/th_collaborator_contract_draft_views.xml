@@ -154,7 +154,7 @@
 
                     <div class="o_contract_editor_full_wrapper mt-3" style="min-height: 650px;">
                         <field name="th_contract_html" widget="html" nolabel="1" readonly="1"
-                               options="{'collaborative': false, 'style-inline': true}"/>
+                               options="{'collaborative': false, 'style-inline': true, 'sandboxedPreview': true}"/>
                     </div>
                 </sheet>
                 <div class="oe_chatter">

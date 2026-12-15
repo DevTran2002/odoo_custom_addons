@@ -80,10 +80,12 @@ class ThCollaboratorMailStatMixin(models.AbstractModel):
 
     def th_action_view_sent_mails(self):
         """Mở danh sách toàn bộ email đã gửi gắn với bản ghi hiện tại."""
+        self.ensure_one()
         return self._th_open_mail_list_action(_('Email đã gửi - %s') % (self.name or ''))
 
     def th_action_view_delivered_mails(self):
         """Mở danh sách email đã gửi thành công gắn với bản ghi hiện tại."""
+        self.ensure_one()
         return self._th_open_mail_list_action(
             _('Email đã nhận - %s') % (self.name or ''),
             extra_domain=[('state', '=', 'sent')],
@@ -91,6 +93,7 @@ class ThCollaboratorMailStatMixin(models.AbstractModel):
 
     def th_action_view_failed_mails(self):
         """Mở danh sách email bị lỗi khi gửi gắn với bản ghi hiện tại."""
+        self.ensure_one()
         return self._th_open_mail_list_action(
             _('Email lỗi - %s') % (self.name or ''),
             extra_domain=[('state', '=', 'exception')],
@@ -150,13 +153,15 @@ class MailMail(models.Model):
     def write(self, vals):
         """Đồng bộ lỗi SMTP từ email hợp đồng sang trạng thái mail_error của Hợp đồng tương ứng."""
         res = super().write(vals)
+        if self.env.context.get('th_skip_mail_state_sync'):
+            return res
         new_state = vals.get('state')
         if new_state == 'exception':
             for mail in self:
                 contract = mail.th_contract_id
                 if contract and contract.state in ('approved', 'sent') and not contract.th_mail_sent_date:
                     err_msg = mail.failure_reason or _('Lỗi máy chủ khi gửi thư (SMTP).')
-                    contract.write({
+                    contract.sudo().write({
                         'state': 'mail_error',
                         'th_mail_error': err_msg,
                     })
@@ -165,7 +170,7 @@ class MailMail(models.Model):
             for mail in self:
                 contract = mail.th_contract_id
                 if contract and contract.state == 'mail_error' and contract.th_email and contract._get_company_mail_attachments():
-                    contract.write({
+                    contract.sudo().write({
                         'state': 'sent',
                         'th_mail_error': False,
                         'th_mail_sent_date': fields.Datetime.now(),

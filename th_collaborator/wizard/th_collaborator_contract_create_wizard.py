@@ -110,15 +110,18 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
 
         if self.th_contract_id:
             contract = self.th_contract_id
+            if contract.state != 'draft':
+                raise UserError(_('Chỉ được phép tạo phiếu soạn cho hợp đồng đang ở trạng thái Dự thảo.'))
+            if contract.th_draft_id:
+                raise UserError(_('Hợp đồng "%s" đã gắn với phiếu soạn thảo "%s".') % (contract.name, contract.th_draft_id.name))
             contract_code = contract.th_code or f"HDCTV-{collab.id}"
             draft_name = f"Soạn HĐ CTV {self.th_contract_template_id.name} - {collab.name} ({contract_code})"
-            if contract.state == 'draft':
-                contract.write({
-                    'th_contract_template_id': self.th_contract_template_id.id,
-                    'th_contract_type_ids': [(6, 0, self.th_contract_type_ids.ids)],
-                    'date_start': self.date_start,
-                    'date_end': self.date_end,
-                })
+            contract.write({
+                'th_contract_template_id': self.th_contract_template_id.id,
+                'th_contract_type_ids': [(6, 0, self.th_contract_type_ids.ids)],
+                'date_start': self.date_start,
+                'date_end': self.date_end,
+            })
         else:
             base_code = self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or f"HDCTV-{collab.id}"
             contract_code = base_code
@@ -154,7 +157,6 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
             'state': 'draft',
         }
         draft = self.env['th.collaborator.contract.draft'].create(draft_vals)
-        contract.write({'th_draft_id': draft.id})
         contract.message_post(
             body=_("Đã khởi tạo phiếu soạn thảo hợp đồng <b>%s</b> từ mẫu <b>%s</b>.") % (
                 escape(draft.name or ''), escape(self.th_contract_template_id.name or '')

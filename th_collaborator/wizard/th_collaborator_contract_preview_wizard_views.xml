@@ -9,7 +9,7 @@
                 <field name="th_preview_url" invisible="1"/>
 
                 <div class="th_contract_preview_scroll_area">
-                    <field name="th_preview_html" widget="html" readonly="1" nolabel="1"/>
+                    <field name="th_preview_html" widget="html" readonly="1" nolabel="1" options="{'sandboxedPreview': true}"/>
                 </div>
 
                 <footer>

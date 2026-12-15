@@ -3,8 +3,8 @@ import base64
 import re
 from markupsafe import escape
 
-from odoo import api, fields, models, _
-from odoo.exceptions import UserError
+from odoo import api, Command, fields, models, _
+from odoo.exceptions import AccessError, UserError
 
 from ..services import th_docx_helper
 
@@ -38,7 +38,7 @@ class ThCollaboratorContractDraft(models.Model):
         'th.collaborator.contract.template', string='Mẫu hợp đồng áp dụng',
         required=True, domain="[('state', '=', 'approved')]", tracking=True)
     th_docx_rendered_file = fields.Binary(
-        string='Tệp Word đã trộn (.docx)', attachment=True, copy=False)
+        string='Tệp Word đã trộn (.docx)', attachment=True, copy=False, readonly=True)
     th_contract_type_ids = fields.Many2many(
         'th.collaborator.contract.type', 'th_collaborator_contract_draft_type_rel',
         'th_draft_id', 'th_contract_type_id', string='Loại hợp đồng')
@@ -58,7 +58,7 @@ class ThCollaboratorContractDraft(models.Model):
         ('approved', 'Đã duyệt'),
         ('refused', 'Bị từ chối'),
         ('cancel', 'Đã hủy'),
-    ], string='Trạng thái', default='draft', tracking=True)
+    ], string='Trạng thái', default='draft', readonly=True, tracking=True)
 
     th_approval_stage = fields.Selection([
         ('draft', 'Dự thảo'),
@@ -157,18 +157,33 @@ class ThCollaboratorContractDraft(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        """Tự động sinh mã hợp đồng dự kiến, tạo hợp đồng liên kết 2 chiều, trộn văn bản và sinh người duyệt."""
+        """Tự động sinh mã hợp đồng dự kiến, chặn ghi trường hệ thống, tạo hợp đồng liên kết 2 chiều, trộn văn bản và sinh người duyệt."""
+        if not self.env.su:
+            for vals in vals_list:
+                if vals.get('state') and vals.get('state') != 'draft':
+                    raise AccessError(_('Không được phép khởi tạo phiếu soạn ở trạng thái khác Dự thảo.'))
+                if vals.get('th_docx_rendered_file'):
+                    raise AccessError(_('Không được phép tự gán tệp Word đã trộn khi tạo phiếu soạn.'))
+                if vals.get('th_contract_id'):
+                    target_contract = self.env['th.collaborator.contract'].browse(vals['th_contract_id']).exists()
+                    if not target_contract or target_contract.state != 'draft' or target_contract.th_draft_id:
+                        raise UserError(_('Chỉ được phép gắn phiếu soạn vào hợp đồng đang ở trạng thái Dự thảo và chưa có phiếu soạn.'))
         for vals in vals_list:
             if not vals.get('th_code'):
                 vals['th_code'] = self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or 'HDCTV-AUTO'
 
         records = super().create(vals_list)
         for rec in records:
+            if not rec.th_contract_type_ids and rec.th_contract_template_id and rec.th_contract_template_id.th_contract_type_ids:
+                rec.th_contract_type_ids = [Command.set(rec.th_contract_template_id.th_contract_type_ids.ids)]
+            if not rec.th_contract_type_ids:
+                raise UserError(_('Vui lòng chọn ít nhất một Loại hợp đồng cho phiếu soạn "%s".') % rec.name)
+
             if not rec.th_contract_id and rec.th_collaborator_id:
                 base_code = rec.th_code or (self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or f"HDCTV-{rec.th_collaborator_id.id}")
                 contract_code = base_code
                 suffix = 1
-                while self.env['th.collaborator.contract'].search_count([('th_code', '=', contract_code)]):
+                while self.env['th.collaborator.contract'].sudo().search_count([('th_code', '=', contract_code)]):
                     contract_code = f"{base_code}-{suffix}"
                     suffix += 1
 
@@ -176,18 +191,17 @@ class ThCollaboratorContractDraft(models.Model):
                     'name': f"HĐ CTV - {rec.th_collaborator_id.name}",
                     'th_code': contract_code,
                     'th_collaborator_id': rec.th_collaborator_id.id,
-                    'th_department_id': rec.th_department_id.id if rec.th_department_id else False,
                     'th_contract_template_id': rec.th_contract_template_id.id if rec.th_contract_template_id else False,
-                    'th_contract_type_ids': [(6, 0, rec.th_contract_type_ids.ids)],
+                    'th_contract_type_ids': [Command.set(rec.th_contract_type_ids.ids)],
                     'date_start': rec.date_start,
                     'date_end': rec.date_end,
                     'state': 'draft',
                     'th_draft_id': rec.id,
                 }
-                contract = self.env['th.collaborator.contract'].create(contract_vals)
-                rec.th_contract_id = contract.id
+                contract = self.env['th.collaborator.contract'].sudo().create(contract_vals)
+                rec.sudo().write({'th_contract_id': contract.id})
             elif rec.th_contract_id and rec.th_contract_id.th_draft_id != rec:
-                rec.th_contract_id.th_draft_id = rec.id
+                rec.th_contract_id.sudo().write({'th_draft_id': rec.id})
 
             if not rec.th_contract_html and not rec.th_docx_rendered_file and rec.th_contract_template_id:
                 rec.action_render_from_template()
@@ -196,7 +210,11 @@ class ThCollaboratorContractDraft(models.Model):
         return records
 
     def write(self, vals):
-        """Ghi nhận log note vào chatter khi nội dung văn bản hợp đồng bị thay đổi."""
+        """Chặn ghi trực tiếp trường hệ thống qua RPC và ghi nhận log note khi nội dung văn bản thay đổi."""
+        protected_fields = {'state', 'th_contract_id', 'th_docx_rendered_file'}
+        if not self.env.su and protected_fields.intersection(vals.keys()):
+            raise AccessError(_('Không được phép thay đổi trực tiếp trạng thái hoặc liên kết hệ thống của phiếu soạn.'))
+
         html_modified = 'th_contract_html' in vals
         old_contents = {rec.id: (rec.th_contract_html or '') for rec in self} if html_modified else {}
 
@@ -245,8 +263,11 @@ class ThCollaboratorContractDraft(models.Model):
         }
 
     def action_render_from_template(self):
-        """Trộn dữ liệu từ hồ sơ CTV vào mẫu Word (.docx)."""
+        """Trộn dữ liệu từ hồ sơ CTV vào mẫu Word (.docx) sau khi kiểm tra quyền ghi phiếu soạn."""
         self.ensure_one()
+        if not self.env.su:
+            self.check_access_rights('write')
+            self.check_access_rule('write')
         template = self.th_contract_template_id
         if not template:
             raise UserError(_('Vui lòng chọn mẫu hợp đồng trước khi thực hiện trộn dữ liệu.'))
@@ -259,7 +280,7 @@ class ThCollaboratorContractDraft(models.Model):
         rendered_bytes = th_docx_helper.render_docx_template(base64.b64decode(raw_b64), merge_ctx)
         preview_html = th_docx_helper.extract_docx_preview_html(rendered_bytes)
 
-        self.with_context(th_rendered_from_template=True).write({
+        self.sudo().with_context(th_rendered_from_template=True).write({
             'th_docx_rendered_file': base64.b64encode(rendered_bytes),
             'th_contract_html': preview_html,
         })
@@ -314,17 +335,20 @@ class ThCollaboratorContractDraft(models.Model):
                 acts.unlink()
 
     def action_generate_approvers(self):
-        """Tự động thiết lập danh sách 3 cấp phê duyệt theo phòng ban của CTV."""
+        """Tự động thiết lập danh sách 3 cấp phê duyệt theo phòng ban của CTV (dùng sudo hẹp cho bảng approver sau khi kiểm tra quyền ghi draft)."""
+        if not self.env.su:
+            self.check_access_rights('write')
+            self.check_access_rule('write')
         for draft in self:
             if draft.state not in ('draft', 'refused'):
                 raise UserError(_('Chỉ có thể sinh lại danh sách người duyệt khi phiếu đang ở trạng thái Dự thảo hoặc Bị từ chối.'))
             draft._clear_approval_activities()
-            draft.th_approver_ids.unlink()
+            draft.sudo().th_approver_ids.unlink()
             approver_vals = []
             dept = draft.th_department_id or draft.th_collaborator_id.th_department_id
 
             config_model = self.env['th.collaborator.approval.config']
-            config = config_model.get_approval_matrix(
+            config = config_model._th_get_approval_matrix(
                 department_id=dept.id if dept else False,
                 template_id=draft.th_contract_template_id.id if draft.th_contract_template_id else False
             )
@@ -345,34 +369,38 @@ class ThCollaboratorContractDraft(models.Model):
                         })
 
             if approver_vals:
-                self.env['th.collaborator.contract.draft.approver'].create(approver_vals)
+                self.env['th.collaborator.contract.draft.approver'].sudo().create(approver_vals)
 
     def action_submit_for_approval(self):
-        """Gửi phiếu soạn hợp đồng sang quy trình phê duyệt nội bộ theo cấp."""
+        """Gửi phiếu soạn hợp đồng sang quy trình phê duyệt nội bộ theo cấp (dùng sudo hẹp sau khi kiểm tra quyền ghi draft)."""
         self.ensure_one()
+        if not self.env.su:
+            self.check_access_rights('write')
+            self.check_access_rule('write')
         if self.state not in ('draft', 'refused'):
             raise UserError(_('Chỉ có thể gửi duyệt phiếu soạn đang ở trạng thái Dự thảo hoặc Bị từ chối.'))
         if not self.th_contract_html and not self.th_docx_rendered_file:
             self.action_render_from_template()
 
-        if not self.th_approver_ids:
+        if not self.sudo().th_approver_ids:
             self.action_generate_approvers()
 
-        if not self.th_approver_ids:
+        all_approvers = self.sudo().th_approver_ids
+        if not all_approvers:
             raise UserError(_('Không thể gửi duyệt vì chưa có người phê duyệt nào được chỉ định cho phòng ban này.'))
 
         self._clear_approval_activities()
-        sequences = sorted(set(self.th_approver_ids.mapped('th_sequence')))
+        sequences = sorted(set(all_approvers.mapped('th_sequence')))
         first_seq = sequences[0]
 
-        first_level_approvers = self.th_approver_ids.filtered(lambda a: a.th_sequence == first_seq)
-        other_approvers = self.th_approver_ids.filtered(lambda a: a.th_sequence > first_seq)
+        first_level_approvers = all_approvers.filtered(lambda a: a.th_sequence == first_seq)
+        other_approvers = all_approvers.filtered(lambda a: a.th_sequence > first_seq)
 
-        first_level_approvers.write({'th_status': 'pending'})
+        first_level_approvers.sudo().write({'th_status': 'pending'})
         if other_approvers:
-            other_approvers.write({'th_status': 'waiting'})
+            other_approvers.sudo().write({'th_status': 'waiting'})
 
-        self.write({
+        self.sudo().write({
             'state': 'pending',
             'th_reject_reason': False,
         })
@@ -391,36 +419,38 @@ class ThCollaboratorContractDraft(models.Model):
         )
 
     def action_approve(self, approver=None):
-        """Xử lý phê duyệt theo cấp: Khi 1 người trong cấp duyệt xong sẽ chuyển tiếp sang cấp tiếp theo."""
+        """Xử lý phê duyệt theo cấp: xác minh người duyệt hợp lệ rồi dùng sudo hẹp điều phối bước kế tiếp."""
         self.ensure_one()
         if self.state != 'pending':
             raise UserError(_('Phiếu soạn hợp đồng này không ở trạng thái Chờ duyệt.'))
 
+        all_approvers = self.sudo().th_approver_ids
         if approver:
-            if approver.th_draft_id != self or approver.th_status != 'pending':
+            approver_su = approver.sudo()
+            if approver_su.th_draft_id != self or approver_su.th_status != 'pending':
                 raise UserError(_('Bước phê duyệt được chỉ định không hợp lệ hoặc đã được xử lý.'))
-            if approver.th_user_id != self.env.user and not self.env.is_superuser():
+            if approver_su.th_user_id != self.env.user and not self.env.is_superuser():
                 raise UserError(_('Bạn không có quyền phê duyệt thay cho người dùng khác.'))
         else:
-            approver = self.th_approver_ids.filtered(lambda a: a.th_user_id == self.env.user and a.th_status == 'pending')
-            if not approver and self.env.is_superuser():
-                approver = self.th_approver_ids.filtered(lambda a: a.th_status == 'pending')[:1]
+            approver_su = all_approvers.filtered(lambda a: a.th_user_id == self.env.user and a.th_status == 'pending')
+            if not approver_su and self.env.is_superuser():
+                approver_su = all_approvers.filtered(lambda a: a.th_status == 'pending')[:1]
 
-        if not approver:
+        if not approver_su:
             raise UserError(_('Không tìm thấy lượt phê duyệt hợp lệ cho tài khoản của bạn.'))
 
-        approver = approver[:1]
-        current_seq = approver.th_sequence
+        approver_su = approver_su[:1]
+        current_seq = approver_su.th_sequence
         level_label = _LEVEL_LABELS.get(current_seq, f"Cấp độ {current_seq}")
         user_name = escape(self.env.user.name or '')
 
-        approver.write({
+        approver_su.write({
             'th_status': 'approved',
             'th_approved_date': fields.Datetime.now(),
         })
 
-        other_in_level = self.th_approver_ids.filtered(
-            lambda a: a.th_sequence == current_seq and a.id != approver.id and a.th_status == 'pending'
+        other_in_level = all_approvers.filtered(
+            lambda a: a.th_sequence == current_seq and a.id != approver_su.id and a.th_status == 'pending'
         )
         if other_in_level:
             other_in_level.write({
@@ -430,7 +460,7 @@ class ThCollaboratorContractDraft(models.Model):
             })
 
         self._clear_approval_activities(
-            user_ids=[approver.th_user_id.id],
+            user_ids=[approver_su.th_user_id.id],
             feedback=_("Đã phê duyệt %s bởi %s.") % (level_label, self.env.user.name or '')
         )
         if other_in_level:
@@ -445,7 +475,7 @@ class ThCollaboratorContractDraft(models.Model):
             subtype_xmlid='mail.mt_note'
         )
 
-        next_approvers = self.th_approver_ids.filtered(
+        next_approvers = all_approvers.filtered(
             lambda a: a.th_status in ['waiting', 'new'] and a.th_sequence > current_seq
         )
 
@@ -465,12 +495,12 @@ class ThCollaboratorContractDraft(models.Model):
                 subtype_xmlid='mail.mt_note'
             )
         else:
-            self.write({'state': 'approved'})
+            self.sudo().write({'state': 'approved'})
             self._clear_approval_activities()
             self._action_create_official_contract()
             self.message_post(
                 body=_("Đã hoàn tất toàn bộ quy trình phê duyệt! Hợp đồng chính thức <b>%s</b> đã được chuyển sang bộ phận Pháp chế.") % (
-                    escape(self.th_contract_id.name or self.th_code or '')
+                    escape(self.sudo().th_contract_id.name or self.th_code or '')
                 ),
                 message_type='comment',
                 subtype_xmlid='mail.mt_note'
@@ -543,7 +573,7 @@ class ThCollaboratorContractDraft(models.Model):
         if not contract.date_end and self.date_end:
             update_vals['date_end'] = self.date_end
         if not contract.th_contract_type_ids and self.th_contract_type_ids:
-            update_vals['th_contract_type_ids'] = [(6, 0, self.th_contract_type_ids.ids)]
+            update_vals['th_contract_type_ids'] = [Command.set(self.th_contract_type_ids.ids)]
 
         contract.write(update_vals)
 
@@ -553,9 +583,7 @@ class ThCollaboratorContractDraft(models.Model):
             subtype_xmlid='mail.mt_note'
         )
 
-        self.write({'th_contract_id': contract.id})
-        if contract.th_draft_id != self:
-            contract.write({'th_draft_id': self.id})
+        self.sudo().write({'th_contract_id': contract.id})
 
     def action_open_reject_wizard(self):
         """Mở popup nhập lý do từ chối phê duyệt phiếu soạn hợp đồng."""
@@ -572,17 +600,20 @@ class ThCollaboratorContractDraft(models.Model):
         }
 
     def action_reset_to_draft(self):
-        """Khôi phục phiếu soạn về Dự thảo khi bị từ chối để chỉnh sửa."""
+        """Khôi phục phiếu soạn về Dự thảo khi bị từ chối hoặc đã hủy (kiểm tra quyền ghi trước khi sudo hẹp)."""
         self.ensure_one()
+        if not self.env.su:
+            self.check_access_rights('write')
+            self.check_access_rule('write')
         if self.state not in ['refused', 'cancel']:
             raise UserError(_('Chỉ có thể sửa lại khi phiếu soạn ở trạng thái Bị từ chối hoặc Đã hủy.'))
         self._clear_approval_activities()
-        self.th_approver_ids.write({
+        self.sudo().th_approver_ids.write({
             'th_status': 'new',
             'th_approved_date': False,
             'th_note': False,
         })
-        self.write({
+        self.sudo().write({
             'state': 'draft',
             'th_reject_reason': False,
         })
@@ -621,14 +652,14 @@ class ThCollaboratorContractDraft(models.Model):
         custom_lo = self.env['ir.config_parameter'].sudo().get_param('th_collaborator.libreoffice_path')
         if not prefer_edited_html and active_docx_b64 and th_docx_helper.find_libreoffice_binary(custom_lo):
             pdf_bytes = th_docx_helper.convert_docx_to_pdf(base64.b64decode(active_docx_b64), custom_lo)
-            old_previews = self.env['ir.attachment'].search([
+            old_previews = self.env['ir.attachment'].sudo().search([
                 ('res_model', '=', self._name),
                 ('res_id', '=', self.id),
                 ('name', '=like', 'Xem_truoc_%.pdf'),
             ])
             if old_previews:
                 old_previews.unlink()
-            att = self.env['ir.attachment'].create({
+            att = self.env['ir.attachment'].sudo().create({
                 'name': f'Xem_truoc_{self.th_code or self.id}.pdf',
                 'type': 'binary',
                 'datas': base64.b64encode(pdf_bytes),

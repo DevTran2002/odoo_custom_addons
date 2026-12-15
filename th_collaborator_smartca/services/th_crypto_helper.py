@@ -4,10 +4,11 @@ import binascii
 import hashlib
 import hmac
 import os
+import re
 import struct
 import time
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import padding as sym_padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -40,25 +41,54 @@ SENSITIVE_KEYS = {
     'credential',
     'secret_key',
     'totp_secret_encrypted',
+    'signature',
+    'signature_value',
+    'timestamp_signature',
+    'api-key',
+    'webhook_token',
+    'x-smartca-webhook-secret',
 }
+_URL_CRED_PATTERN = re.compile(r'(https?://)([^:/\s]+):([^@/\s]+)@', re.IGNORECASE)
 
 
-def get_master_key():
-    """Đọc khóa mã hóa Fernet từ tham số smartca_encryption_key trong odoo.conf hoặc biến môi trường TH_SMARTCA_ENC_KEY."""
+def _get_fernet_instance():
+    """Khởi tạo đối tượng MultiFernet từ một hoặc nhiều khóa phân tách dấu phẩy phục vụ xoay vòng khóa."""
     raw_key = config.get('smartca_encryption_key') or os.environ.get('TH_SMARTCA_ENC_KEY')
     if not raw_key:
         raise UserError(_(
             'Chưa cấu hình khóa mã hóa SmartCA. Vui lòng sinh khóa Fernet và khai báo '
             '"smartca_encryption_key" trong odoo.conf hoặc biến môi trường "TH_SMARTCA_ENC_KEY".'
         ))
-    key_bytes = raw_key.strip().encode('utf-8')
+    keys = [k.strip().encode('utf-8') for k in str(raw_key).split(',') if k.strip()]
+    fernets = []
+    for key_bytes in keys:
+        try:
+            fernets.append(Fernet(key_bytes))
+        except Exception:
+            raise UserError(_(
+                'Khóa mã hóa SmartCA (smartca_encryption_key / TH_SMARTCA_ENC_KEY) không đúng định dạng Fernet hợp lệ.'
+            ))
+    if not fernets:
+        raise UserError(_('Khóa mã hóa SmartCA không được để trống.'))
+    return MultiFernet(fernets)
+
+
+def get_master_key():
+    """Đọc khóa mã hóa Fernet chính đầu tiên từ cấu hình máy chủ."""
+    raw_key = config.get('smartca_encryption_key') or os.environ.get('TH_SMARTCA_ENC_KEY')
+    if not raw_key:
+        raise UserError(_(
+            'Chưa cấu hình khóa mã hóa SmartCA. Vui lòng sinh khóa Fernet và khai báo '
+            '"smartca_encryption_key" trong odoo.conf hoặc biến môi trường "TH_SMARTCA_ENC_KEY".'
+        ))
+    first_key = str(raw_key).split(',')[0].strip().encode('utf-8')
     try:
-        Fernet(key_bytes)
+        Fernet(first_key)
     except Exception:
         raise UserError(_(
             'Khóa mã hóa SmartCA (smartca_encryption_key / TH_SMARTCA_ENC_KEY) không đúng định dạng Fernet hợp lệ.'
         ))
-    return key_bytes
+    return first_key
 
 
 def is_encrypted(value):
@@ -72,7 +102,7 @@ def encrypt_secret(value):
         return False
     if is_encrypted(value):
         return value
-    fernet = Fernet(get_master_key())
+    fernet = _get_fernet_instance()
     token = fernet.encrypt(str(value).encode('utf-8')).decode('utf-8')
     return f'{ENC_PREFIX}{token}'
 
@@ -83,7 +113,7 @@ def decrypt_secret(value):
         return ''
     if not is_encrypted(value):
         return str(value)
-    fernet = Fernet(get_master_key())
+    fernet = _get_fernet_instance()
     raw_token = value[len(ENC_PREFIX):].encode('utf-8')
     try:
         return fernet.decrypt(raw_token).decode('utf-8')
@@ -135,8 +165,9 @@ def decrypt_esca_totp_aes_cbc(encrypted_b64, sp_password):
     if not encrypted_b64 or not sp_password:
         raise UserError(_('Thiếu dữ liệu mã hóa TOTP hoặc mật khẩu đối tác SP để giải mã.'))
 
+    cleaned_b64 = ''.join(str(encrypted_b64).split())
     try:
-        raw_bytes = base64.b64decode(encrypted_b64.strip(), validate=True)
+        raw_bytes = base64.b64decode(cleaned_b64, validate=True)
     except (binascii.Error, ValueError):
         raise UserError(_('Dữ liệu mã hóa TOTP từ VNPT không đúng định dạng Base64.'))
     pwd_bytes = str(sp_password).encode('utf-8')
@@ -170,26 +201,45 @@ def decrypt_esca_totp_aes_cbc(encrypted_b64, sp_password):
     ))
 
 
-def mask_sensitive_payload(payload):
-    """Che toàn bộ giá trị nhạy cảm (mật khẩu, OTP, SAD, token) trước khi lưu nhật ký giao dịch."""
+def sanitize_log_text(raw_value, max_len=500):
+    """Làm sạch dữ liệu ngoài bằng repr(), che thông tin xác thực trong URL và cắt bớt độ dài trước khi ghi log."""
+    text = repr(raw_value)
+    text = _URL_CRED_PATTERN.sub(r'\1***:***@', text)
+    if len(text) > max_len:
+        return text[:max_len] + '...(truncated)'
+    return text
+
+
+def mask_sensitive_payload(payload, max_str_len=2000):
+    """Che toàn bộ giá trị nhạy cảm (mật khẩu, OTP, SAD, chữ ký, CCCD) và giới hạn độ dài trước khi lưu nhật ký."""
     if isinstance(payload, dict):
         masked = {}
         for k, v in payload.items():
             key_lower = str(k).lower()
-            if key_lower in SENSITIVE_KEYS or any(s in key_lower for s in ('password', 'secret', 'otp', 'sad')):
+            if key_lower in SENSITIVE_KEYS or any(
+                s in key_lower for s in ('password', 'secret', 'otp', 'sad', 'signature', 'token')
+            ):
                 masked[k] = '***' if v else ''
+            elif key_lower == 'user_id' and isinstance(v, str) and len(v.strip()) >= 6:
+                cleaned = v.strip()
+                masked[k] = '***' + cleaned[-4:]
             else:
-                masked[k] = mask_sensitive_payload(v)
+                masked[k] = mask_sensitive_payload(v, max_str_len=max_str_len)
         return masked
     if isinstance(payload, list):
-        return [mask_sensitive_payload(item) for item in payload]
+        return [mask_sensitive_payload(item, max_str_len=max_str_len) for item in payload]
+    if isinstance(payload, str):
+        cleaned = _URL_CRED_PATTERN.sub(r'\1***:***@', payload)
+        if len(cleaned) > max_str_len:
+            return cleaned[:max_str_len] + '...(truncated)'
+        return cleaned
     return payload
 
 
 def mask_raw_text(text, max_len=500):
     """Che các cặp khóa-giá trị nhạy cảm trong văn bản thô không phải JSON trước khi lưu log."""
-    content = str(text or '')[:max_len]
-    for key in ('password', 'secret', 'otp', 'sad', 'token', 'authorization'):
+    content = str(text or '')
+    for key in ('password', 'secret', 'otp', 'sad', 'token', 'authorization', 'signature', 'api-key'):
         if key in content.lower():
             return '[Nội dung phản hồi thô có chứa từ khóa nhạy cảm đã được ẩn]'
-    return content
+    return sanitize_log_text(content, max_len=max_len)

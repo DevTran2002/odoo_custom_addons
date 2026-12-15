@@ -5,7 +5,7 @@
             <field name="name">CTV: Quét hạn nộp và gửi email nhắc nhở hợp đồng</field>
             <field name="model_id" ref="model_th_collaborator_contract"/>
             <field name="state">code</field>
-            <field name="code">model.th_cron_send_contract_reminders()</field>
+            <field name="code">model._th_cron_send_contract_reminders()</field>
             <field name="user_id" ref="base.user_root"/>
             <field name="interval_number">1</field>
             <field name="interval_type">days</field>

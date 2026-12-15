@@ -1,18 +1,20 @@
 # -*- coding: utf-8 -*-
 import json
+import secrets
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 from ..services import th_crypto_helper
-from ..services.pdf import th_pdf_locator
-from ..services.th_smartca_client import SmartCAError, ThSmartCAClient
+from ..services.pdf import th_pdf_locator, th_pdf_service
+from ..services.th_smartca_client import SmartCAError, ThSmartCAClient, validate_smartca_url
 
 SECRET_FIELDS = (
     'th_sp_password',
     'th_eseal_password',
     'th_eseal_totp_secret',
     'th_tsa_password',
+    'th_webhook_token',
 )
 
 DEFAULT_URLS = {
@@ -48,23 +50,28 @@ class ThCollaboratorSmartCAConfig(models.Model):
     th_esca_base_url = fields.Char(
         string='URL đồng bộ TOTP',
         default=lambda self: DEFAULT_URLS['sandbox']['esca_base_url'], tracking=True)
+    th_webhook_token = fields.Char(
+        string='Token bảo mật Webhook', copy=False,
+        groups='base.group_system',
+        default=lambda self: secrets.token_urlsafe(32))
     th_webhook_url = fields.Char(
-        string='URL Webhook Odoo', compute='_compute_webhook_url')
+        string='URL Webhook Odoo', compute='_compute_webhook_url',
+        groups='base.group_system')
 
     th_sp_id = fields.Char(string='Mã đối tác (SP ID)', required=True, copy=False)
     th_eseal_totp_secret = fields.Char(
         string='Khóa bí mật TOTP eSeal', copy=False,
-        groups='th_collaborator.th_role_collaborator_admin')
+        groups='base.group_system')
     th_sp_password = fields.Char(
         string='Mật khẩu đối tác (SP Password)', copy=False,
-        groups='th_collaborator.th_role_collaborator_admin')
+        groups='base.group_system')
     th_eseal_user_id = fields.Char(string='Mã tài khoản eSeal (Bên A)', copy=False)
     th_eseal_password = fields.Char(
         string='Mật khẩu ký eSeal', copy=False,
-        groups='th_collaborator.th_role_collaborator_admin')
+        groups='base.group_system')
     th_tsa_password = fields.Char(
         string='Mật khẩu TSA', copy=False,
-        groups='th_collaborator.th_role_collaborator_admin')
+        groups='base.group_system')
 
     th_eseal_serial_number = fields.Char(
         string='Serial chứng thư eSeal', readonly=True, copy=False, tracking=True)
@@ -130,14 +137,24 @@ class ThCollaboratorSmartCAConfig(models.Model):
             if rec.th_max_retries < 0:
                 raise ValidationError(_('Số lần thử lại tối đa không được âm.'))
 
+    @api.model
+    def _get_allowed_hosts(self):
+        """Đọc danh sách tên miền VNPT SmartCA/TSA bổ sung từ tham số hệ thống (nếu admin khai báo)."""
+        raw = self.env['ir.config_parameter'].sudo().get_param('th_collaborator_smartca.allowed_hosts', '')
+        return [h.strip() for h in str(raw or '').split(',') if h.strip()]
+
     @api.constrains('th_base_url', 'th_esca_base_url', 'th_tsa_url')
     def _check_https_urls(self):
-        """Kiểm tra các URL kết nối cổng VNPT SmartCA và TSA phải dùng giao thức HTTPS hợp lệ."""
+        """Kiểm tra các URL kết nối cổng VNPT SmartCA và TSA dùng HTTPS hợp lệ, không trỏ nội bộ và thuộc allow-list."""
+        allowed_hosts = self._get_allowed_hosts()
         for rec in self:
             for fname in ('th_base_url', 'th_esca_base_url', 'th_tsa_url'):
                 val = (rec[fname] or '').strip()
-                if val and not val.lower().startswith('https://'):
-                    raise ValidationError(_('Các đường dẫn kết nối SmartCA/TSA bắt buộc phải sử dụng giao thức https://.'))
+                if val:
+                    try:
+                        validate_smartca_url(val, allowed_hosts=allowed_hosts)
+                    except SmartCAError as exc:
+                        raise ValidationError(exc.message)
 
     @api.constrains('th_default_sign_a_rect', 'th_default_sign_b_rect')
     def _check_default_sign_rects(self):
@@ -149,11 +166,18 @@ class ThCollaboratorSmartCAConfig(models.Model):
                     raise ValidationError(_('Tọa độ dự phòng phải đúng định dạng 4 số thực "llx,lly,urx,ury" với urx > llx và ury > lly.'))
 
     @api.depends_context('uid')
+    @api.depends('th_webhook_token')
     def _compute_webhook_url(self):
-        """Tính đường dẫn Webhook công khai của Odoo để khai báo với VNPT SmartCA."""
+        """Tính đường dẫn Webhook kèm token bảo mật của Odoo để khai báo với VNPT SmartCA."""
         base_url = self.get_base_url().rstrip('/')
         for rec in self:
-            rec.th_webhook_url = f'{base_url}/th_collaborator/smartca/webhook'
+            token = ''
+            if rec.th_webhook_token:
+                try:
+                    token = th_crypto_helper.decrypt_secret(rec.th_webhook_token)
+                except UserError:
+                    token = ''
+            rec.th_webhook_url = f'{base_url}/th_collaborator/smartca/webhook/{token}' if token else f'{base_url}/th_collaborator/smartca/webhook'
 
     @api.onchange('th_environment')
     def _onchange_environment(self):
@@ -174,10 +198,16 @@ class ThCollaboratorSmartCAConfig(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        """Mã hóa thông tin bí mật và đảm bảo tối đa một bản ghi được kích hoạt khi tạo mới hàng loạt."""
-        secured_list = [self._encrypt_secret_vals(vals) for vals in vals_list]
+        """Mã hóa thông tin bí mật và khóa tư vấn để đảm bảo tối đa một bản ghi được kích hoạt."""
+        secured_list = []
+        for vals in vals_list:
+            item = dict(vals)
+            if not item.get('th_webhook_token'):
+                item['th_webhook_token'] = secrets.token_urlsafe(32)
+            secured_list.append(self._encrypt_secret_vals(item))
         active_indices = [idx for idx, vals in enumerate(secured_list) if vals.get('th_is_active')]
         if active_indices:
+            self.env.cr.execute("SELECT pg_advisory_xact_lock(hashtext('th_smartca_config_activate'))")
             last_active_idx = active_indices[-1]
             for idx in active_indices[:-1]:
                 secured_list[idx]['th_is_active'] = False
@@ -186,14 +216,17 @@ class ThCollaboratorSmartCAConfig(models.Model):
         return super().create(secured_list)
 
     def write(self, vals):
-        """Mã hóa thông tin bí mật khi cập nhật và tắt cấu hình cũ nếu bật kích hoạt bản ghi hiện tại."""
+        """Mã hóa thông tin bí mật khi cập nhật và tuần tự hóa chuyển đổi cấu hình kích hoạt."""
         secured_vals = self._encrypt_secret_vals(vals)
         if secured_vals.get('th_is_active'):
             if len(self) > 1:
                 raise UserError(_('Chỉ được phép kích hoạt một cấu hình VNPT SmartCA tại một thời điểm.'))
+            self.env.cr.execute("SELECT pg_advisory_xact_lock(hashtext('th_smartca_config_activate'))")
             others = self.search([('th_is_active', '=', True), ('id', 'not in', self.ids)])
             if others:
                 others.write({'th_is_active': False})
+            if not self.th_webhook_token and 'th_webhook_token' not in secured_vals:
+                secured_vals['th_webhook_token'] = th_crypto_helper.encrypt_secret(secrets.token_urlsafe(32))
         return super().write(secured_vals)
 
     def _get_decrypted_secrets(self):
@@ -204,6 +237,7 @@ class ThCollaboratorSmartCAConfig(models.Model):
             'eseal_password': th_crypto_helper.decrypt_secret(self.th_eseal_password),
             'eseal_totp_secret': th_crypto_helper.decrypt_secret(self.th_eseal_totp_secret),
             'tsa_password': th_crypto_helper.decrypt_secret(self.th_tsa_password),
+            'webhook_token': th_crypto_helper.decrypt_secret(self.th_webhook_token),
         }
 
     def _build_client(self):
@@ -216,6 +250,7 @@ class ThCollaboratorSmartCAConfig(models.Model):
             sp_id=self.th_sp_id,
             sp_password=secrets_map['sp_password'],
             timeout=self.th_http_timeout_sec,
+            allowed_hosts=self._get_allowed_hosts(),
         )
 
     @api.model
@@ -229,9 +264,15 @@ class ThCollaboratorSmartCAConfig(models.Model):
             ))
         return config
 
+    def _check_system_admin_rights(self):
+        """Kiểm tra quyền Quản trị hệ thống (base.group_system) trước khi thao tác cấu hình tích hợp."""
+        if not (self.env.su or self.env.user.has_group('base.group_system')):
+            raise AccessError(_('Chỉ Quản trị viên hệ thống mới được phép thao tác cấu hình kết nối VNPT SmartCA.'))
+
     def action_activate_config(self):
         """Chuyển đổi trạng thái kích hoạt sang hồ sơ cấu hình này và tự động tắt hồ sơ đang chạy cũ."""
         self.ensure_one()
+        self._check_system_admin_rights()
         self.write({'th_is_active': True})
         self.message_post(body=_('Đã kích hoạt cấu hình kết nối VNPT SmartCA "%s" (%s).') % (
             self.name, dict(self._fields['th_environment'].selection).get(self.th_environment)
@@ -248,9 +289,28 @@ class ThCollaboratorSmartCAConfig(models.Model):
             }
         }
 
+    def action_regenerate_webhook_token(self):
+        """Xoay vòng token bảo mật trên đường dẫn Webhook VNPT SmartCA."""
+        self.ensure_one()
+        self._check_system_admin_rights()
+        self.write({'th_webhook_token': secrets.token_urlsafe(32)})
+        self.message_post(body=_('Đã tạo mới token bảo mật Webhook VNPT SmartCA. Vui lòng cập nhật URL mới với VNPT.'))
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Đã tạo mới Token Webhook'),
+                'message': _('URL Webhook mới đã được cập nhật. Link cũ không còn hiệu lực.'),
+                'type': 'success',
+                'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            }
+        }
+
     def action_test_connection_and_fetch_cert(self):
         """Kiểm tra kết nối cổng VNPT SmartCA và tự động lấy thông tin chứng thư số eSeal còn hiệu lực."""
         self.ensure_one()
+        self._check_system_admin_rights()
         if not self.th_eseal_user_id:
             raise UserError(_('Vui lòng nhập Mã tài khoản eSeal (Bên A) trước khi kiểm tra kết nối.'))
         try:
@@ -259,12 +319,16 @@ class ThCollaboratorSmartCAConfig(models.Model):
         except SmartCAError as exc:
             raise UserError(_('Kiểm tra kết nối VNPT SmartCA thất bại: %s') % exc.message)
 
-        valid_certs = [c for c in certs if c.get('is_valid')]
+        valid_certs = [c for c in certs if c.get('is_valid') and c.get('cert_b64')]
         if not valid_certs:
             raise UserError(_(
-                'Kết nối thành công nhưng không tìm thấy chứng thư số eSeal còn hiệu lực cho tài khoản "%s".'
+                'Kết nối thành công nhưng không tìm thấy chứng thư số eSeal còn hiệu lực và đầy đủ X.509 cho tài khoản "%s".'
             ) % self.th_eseal_user_id)
         target_cert = valid_certs[0]
+        try:
+            th_pdf_service._decode_cert_der(target_cert['cert_b64'])
+        except Exception:
+            raise UserError(_('Dữ liệu chứng thư số eSeal trả về từ VNPT không đúng chuẩn X.509.'))
 
         self.write({
             'th_eseal_serial_number': target_cert.get('serial_number') or False,
@@ -291,6 +355,7 @@ class ThCollaboratorSmartCAConfig(models.Model):
     def action_open_totp_sync_wizard(self):
         """Mở cửa sổ đồng bộ khóa bí mật TOTP 2 bước cho tài khoản eSeal."""
         self.ensure_one()
+        self._check_system_admin_rights()
         return {
             'name': _('Đồng bộ TOTP eSeal (2 bước)'),
             'type': 'ir.actions.act_window',

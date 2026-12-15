@@ -17,7 +17,7 @@ class ThCollaboratorContract(models.Model):
         ('signing', 'Đang gọi API'),
         ('signed', 'Đã ký Bên A'),
         ('error', 'Lỗi ký số'),
-    ], string='Trạng thái ký số Bên A', default='none', copy=False, tracking=True, index=True)
+    ], string='Trạng thái ký số Bên A', default='none', readonly=True, copy=False, tracking=True, index=True)
 
     th_ctv_sign_state = fields.Selection([
         ('none', 'Chưa gửi ký'),
@@ -26,10 +26,10 @@ class ThCollaboratorContract(models.Model):
         ('expired', 'Hết hạn 299s'),
         ('rejected', 'CTV từ chối trên App'),
         ('error', 'Lỗi kỹ thuật'),
-    ], string='Trạng thái ký số Bên B', default='none', copy=False, tracking=True, index=True)
+    ], string='Trạng thái ký số Bên B', default='none', readonly=True, copy=False, tracking=True, index=True)
 
-    th_last_sign_error = fields.Text(string='Lỗi ký số gần nhất', copy=False)
-    th_sign_positions_json = fields.Text(string='Tọa độ chữ ký PDF (JSON)', copy=False)
+    th_last_sign_error = fields.Text(string='Lỗi ký số gần nhất', readonly=True, copy=False)
+    th_sign_positions_json = fields.Text(string='Tọa độ chữ ký PDF (JSON)', readonly=True, copy=False)
 
     th_sign_transaction_ids = fields.One2many(
         'th.collaborator.sign.transaction', 'th_contract_id',
@@ -62,6 +62,16 @@ class ThCollaboratorContract(models.Model):
             return signed_atts
         return super()._get_company_mail_attachments()
 
+    def _get_contract_mail_template(self):
+        """Ưu tiên mẫu email kèm link ký số SmartCA khi hợp đồng đã hoàn tất chữ ký số Bên A."""
+        if len(self) == 1 and self.th_company_sign_state == 'signed':
+            config = self.env['th.collaborator.smartca.config']._get_active_config()
+            if config:
+                smartca_tpl = self.env.ref('th_collaborator_smartca.th_smartca_invite_mail_template', raise_if_not_found=False)
+                if smartca_tpl:
+                    return smartca_tpl
+        return super()._get_contract_mail_template()
+
     def _th_get_smartca_fallback_box_config(self, smartca_config=None):
         """Tổng hợp tọa độ dự phòng tầng 3 theo thứ tự ưu tiên từ mẫu hợp đồng đến cấu hình SmartCA chung."""
         self.ensure_one()
@@ -76,11 +86,11 @@ class ThCollaboratorContract(models.Model):
         if tpl:
             if getattr(tpl, 'th_sign_a_rect', False):
                 sign_a_rect = tpl.th_sign_a_rect
-            if getattr(tpl, 'th_sign_a_page', 0):
+            if getattr(tpl, 'th_sign_a_page', 0) != 0:
                 sign_a_page = tpl.th_sign_a_page
             if getattr(tpl, 'th_sign_b_rect', False):
                 sign_b_rect = tpl.th_sign_b_rect
-            if getattr(tpl, 'th_sign_b_page', 0):
+            if getattr(tpl, 'th_sign_b_page', 0) != 0:
                 sign_b_page = tpl.th_sign_b_page
 
         return {
@@ -90,8 +100,41 @@ class ThCollaboratorContract(models.Model):
             'th_sign_b_rect': sign_b_rect,
         }
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        """Chặn ghi trực tiếp các trường trạng thái ký số SmartCA qua RPC khi tạo mới hợp đồng."""
+        smartca_protected = {'th_company_sign_state', 'th_ctv_sign_state', 'th_last_sign_error', 'th_sign_positions_json'}
+        if not self.env.su:
+            for vals in vals_list:
+                if smartca_protected.intersection(vals.keys()):
+                    raise AccessError(_('Không được phép tự gán trạng thái hoặc dữ liệu kỹ thuật ký số SmartCA.'))
+        return super().create(vals_list)
+
+    def _th_cancel_active_sign_transactions(self, reason):
+        """Hủy các giao dịch ký số đang hoạt động và đặt lại trạng thái ký trên hợp đồng (dùng sudo hẹp cho bảng lịch sử)."""
+        active_txs = self.env['th.collaborator.sign.transaction'].sudo().search([
+            ('th_contract_id', 'in', self.ids),
+            ('state', 'in', ACTIVE_TX_STATES),
+        ])
+        if active_txs:
+            active_txs._th_cleanup_prepared_attachment()
+            active_txs.write({
+                'state': 'cancelled',
+                'th_completed_at': fields.Datetime.now(),
+                'th_error_message': reason,
+            })
+        self.sudo().write({
+            'th_company_sign_state': 'none',
+            'th_ctv_sign_state': 'none',
+            'th_last_sign_error': False,
+        })
+
     def write(self, vals):
-        """Tự động đẩy hợp đồng vào hàng đợi ký eSeal Bên A khi chuyển sang approved và hủy giao dịch chờ khi hủy hợp đồng."""
+        """Chặn ghi trực tiếp trường SmartCA, tự động đẩy lô ký eSeal khi duyệt và hủy giao dịch khi hủy/trả Dự thảo."""
+        smartca_protected = {'th_company_sign_state', 'th_ctv_sign_state', 'th_last_sign_error', 'th_sign_positions_json'}
+        if not self.env.su and smartca_protected.intersection(vals.keys()):
+            raise AccessError(_('Không được phép chỉnh sửa trực tiếp trạng thái hoặc dữ liệu kỹ thuật ký số SmartCA.'))
+
         old_states = {rec.id: rec.state for rec in self} if 'state' in vals else {}
         res = super().write(vals)
 
@@ -102,19 +145,11 @@ class ThCollaboratorContract(models.Model):
                 if config and config.th_auto_sign_on_approve:
                     newly_approved._th_enqueue_company_sign(raise_if_empty=False)
 
-        elif vals.get('state') == 'cancel':
-            # Cần dùng sudo vì nhân viên có quyền hủy hợp đồng nhưng không có quyền write trực tiếp bảng lịch sử giao dịch
-            active_txs = self.env['th.collaborator.sign.transaction'].sudo().search([
-                ('th_contract_id', 'in', self.ids),
-                ('state', 'in', ACTIVE_TX_STATES),
-            ])
-            if active_txs:
-                active_txs._th_cleanup_prepared_attachment()
-                active_txs.write({
-                    'state': 'cancelled',
-                    'th_completed_at': fields.Datetime.now(),
-                    'th_error_message': _('Hợp đồng đã bị hủy.'),
-                })
+        elif vals.get('state') in ('cancel', 'draft'):
+            if not (self.env.su or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')):
+                raise AccessError(_('Chỉ Nhân viên pháp chế hoặc Quản lý mới có quyền hủy hoặc trả hợp đồng về Dự thảo.'))
+            reason = _('Hợp đồng đã bị hủy.') if vals.get('state') == 'cancel' else _('Hợp đồng đã trả về Dự thảo.')
+            self._th_cancel_active_sign_transactions(reason)
         return res
 
     def _th_has_company_raw_pdf(self):

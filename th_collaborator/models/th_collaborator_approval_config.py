@@ -94,7 +94,7 @@ class ThCollaboratorApprovalConfig(models.Model):
                 )
 
     @api.model
-    def get_approval_matrix(self, department_id, template_id=None):
+    def _th_get_approval_matrix(self, department_id, template_id=None):
         """Tìm cấu hình ma trận phê duyệt phù hợp nhất theo phòng ban và mẫu hợp đồng."""
         if not department_id:
             return self.browse()

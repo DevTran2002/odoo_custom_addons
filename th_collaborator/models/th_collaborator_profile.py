@@ -47,27 +47,47 @@ class ThCollaboratorProfile(models.Model):
         ('L4', 'L4'),
     ], string='Cấp độ hồ sơ', default='L0', tracking=True, index=True)
 
-    th_identification_id = fields.Char(string='Số CCCD', index=True, tracking=True)
-    th_id_issue_date = fields.Date(string='Ngày cấp CCCD', tracking=True)
-    th_id_issue_place = fields.Char(string='Nơi cấp CCCD', tracking=True)
+    th_identification_id = fields.Char(
+        string='Số CCCD', index=True, tracking=True,
+        groups='th_collaborator.th_access_collaborator_user')
+    th_id_issue_date = fields.Date(
+        string='Ngày cấp CCCD', tracking=True,
+        groups='th_collaborator.th_access_collaborator_user')
+    th_id_issue_place = fields.Char(
+        string='Nơi cấp CCCD', tracking=True,
+        groups='th_collaborator.th_access_collaborator_user')
     th_permanent_address = fields.Char(
         string='Địa chỉ thường trú', tracking=True,
+        groups='th_collaborator.th_access_collaborator_user',
         help='Lấy theo thông tin trên VNeID hoặc eTax mobile')
-    th_tax_code = fields.Char(string='Mã số thuế', tracking=True)
+    th_tax_code = fields.Char(
+        string='Mã số thuế', tracking=True,
+        groups='th_collaborator.th_access_collaborator_user')
 
-    th_bank_account_number = fields.Char(string='Số tài khoản ngân hàng', tracking=True)
-    th_bank_name = fields.Char(string='Tại ngân hàng', tracking=True)
-    th_bank_branch = fields.Char(string='Chi nhánh ngân hàng', tracking=True)
+    th_bank_account_number = fields.Char(
+        string='Số tài khoản ngân hàng', tracking=True,
+        groups='th_collaborator.th_access_collaborator_user')
+    th_bank_name = fields.Char(
+        string='Tại ngân hàng', tracking=True,
+        groups='th_collaborator.th_access_collaborator_user')
+    th_bank_branch = fields.Char(
+        string='Chi nhánh ngân hàng', tracking=True,
+        groups='th_collaborator.th_access_collaborator_user')
 
     th_id_front_image = fields.Binary(
-        string='Ảnh mặt trước CCCD', attachment=True)
+        string='Ảnh mặt trước CCCD', attachment=True,
+        groups='th_collaborator.th_access_collaborator_user')
     th_id_back_image = fields.Binary(
-        string='Ảnh mặt sau CCCD', attachment=True)
+        string='Ảnh mặt sau CCCD', attachment=True,
+        groups='th_collaborator.th_access_collaborator_user')
     th_portrait_image = fields.Binary(
-        string='Ảnh chân dung 3x4 (ảnh chụp trong vòng 6 tháng)', attachment=True)
+        string='Ảnh chân dung 3x4 (ảnh chụp trong vòng 6 tháng)', attachment=True,
+        groups='th_collaborator.th_access_collaborator_user')
 
     th_contract_ids = fields.One2many(
         'th.collaborator.contract', 'th_collaborator_id', string='Danh sách hợp đồng')
+    th_draft_ids = fields.One2many(
+        'th.collaborator.contract.draft', 'th_collaborator_id', string='Phiếu soạn hợp đồng')
     th_completed_contract_ids = fields.One2many(
         'th.collaborator.contract', 'th_collaborator_id', string='Hợp đồng đã hoàn tất',
         domain=[('state', '=', 'close')])
@@ -134,20 +154,20 @@ class ThCollaboratorProfile(models.Model):
         return bool(mimetype) and mimetype in allowed_mimes
 
     @api.depends('th_phone')
-    def th_compute_phone_normalized(self):
+    def _th_compute_phone_normalized(self):
         """Tính số điện thoại chuẩn hoá từ dữ liệu người dùng nhập."""
         for rec in self:
             rec.th_phone_normalized = self._normalize_phone(rec.th_phone) or False
 
     @api.constrains('th_email')
-    def th_check_email(self):
+    def _th_check_email(self):
         """Kiểm tra tính hợp lệ của địa chỉ email CTV."""
         for rec in self:
             if rec.th_email and not email_normalize(rec.th_email):
                 raise ValidationError(_('Email "%s" không hợp lệ.') % rec.th_email)
 
     @api.constrains('th_phone')
-    def th_check_phone(self):
+    def _th_check_phone(self):
         """Kiểm tra độ dài tối thiểu của số điện thoại CTV."""
         for rec in self:
             if rec.th_phone and len(rec.th_phone_normalized or '') < 9:

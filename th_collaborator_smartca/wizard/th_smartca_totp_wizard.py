@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from odoo import _, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 
 from ..services.th_smartca_client import SmartCAError
 
@@ -19,17 +19,23 @@ class ThSmartCATotpWizard(models.TransientModel):
     th_otp_code = fields.Char(string='Mã OTP nhận từ VNPT')
     th_info_message = fields.Text(string='Thông báo', readonly=True)
 
+    def _check_system_admin_rights(self):
+        """Kiểm tra quyền Quản trị hệ thống (base.group_system) trước khi đồng bộ TOTP."""
+        if not (self.env.su or self.env.user.has_group('base.group_system')):
+            raise AccessError(_('Chỉ Quản trị viên hệ thống mới được phép đồng bộ khóa TOTP SmartCA.'))
+
     def action_request_totp_link(self):
         """Gọi API esca/v2/third_party/request_link để VNPT gửi mã OTP xác thực liên kết."""
         self.ensure_one()
+        self._check_system_admin_rights()
         config = self.th_config_id
         if not config.th_eseal_user_id or not config.th_eseal_password:
             raise UserError(_('Vui lòng nhập đầy đủ Mã tài khoản eSeal và Mật khẩu ký eSeal trên cấu hình trước.'))
 
         secrets_map = config._get_decrypted_secrets()
-        client = config._build_client()
         try:
-            client.request_totp_link(config.th_eseal_user_id, secrets_map['eseal_password'])
+            with config._build_client() as client:
+                client.request_totp_link(config.th_eseal_user_id, secrets_map['eseal_password'])
         except SmartCAError as exc:
             raise UserError(_('Không thể gửi yêu cầu liên kết TOTP: %s') % exc.message)
 
@@ -49,17 +55,22 @@ class ThSmartCATotpWizard(models.TransientModel):
     def action_confirm_totp_sync(self):
         """Gọi API esca/v2/third_party/sync_data_linked, giải mã AES-CBC và lưu khóa TOTP đã mã hóa vào cấu hình."""
         self.ensure_one()
-        if not self.th_otp_code:
+        self._check_system_admin_rights()
+        otp_code = (self.th_otp_code or '').strip()
+        if not otp_code:
             raise UserError(_('Vui lòng nhập mã OTP nhận được từ VNPT.'))
 
         config = self.th_config_id
-        client = config._build_client()
+        if not config.th_eseal_user_id:
+            raise UserError(_('Cấu hình thiếu Mã tài khoản eSeal (Bên A).'))
         try:
-            totp_secret_b32 = client.sync_totp_linked(config.th_eseal_user_id, self.th_otp_code)
+            with config._build_client() as client:
+                totp_secret_b32 = client.sync_totp_linked(config.th_eseal_user_id, otp_code)
         except SmartCAError as exc:
             raise UserError(_('Đồng bộ khóa bí mật TOTP thất bại: %s') % exc.message)
 
         config.write({'th_eseal_totp_secret': totp_secret_b32})
+        self.write({'th_otp_code': False})
         config.message_post(body=_('Đã đồng bộ và mã hóa khóa bí mật TOTP eSeal thành công.'))
         return {
             'type': 'ir.actions.client',

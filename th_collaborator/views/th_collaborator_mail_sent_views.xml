@@ -49,7 +49,7 @@
                     </group>
                     <notebook>
                         <page string="Nội dung Email" name="th_mail_body">
-                            <field name="body_html" widget="html" nolabel="1"/>
+                            <field name="body_html" widget="html" nolabel="1" options="{'sandboxedPreview': true}"/>
                         </page>
                         <page string="Lý do thất bại" name="th_mail_failure" attrs="{'invisible': [('state', '!=', 'exception')]}">
                             <field name="failure_reason" nolabel="1"/>

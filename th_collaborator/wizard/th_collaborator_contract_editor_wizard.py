@@ -16,7 +16,7 @@ class ThCollaboratorContractEditorWizard(models.TransientModel):
     th_contract_template_id = fields.Many2one(
         'th.collaborator.contract.template',
         string='Mẫu hợp đồng',
-        domain="[('active', '=', True)]",
+        domain="[('state', '=', 'approved')]",
     )
     th_contract_html = fields.Html(string='Nội dung văn bản hợp đồng')
     th_is_locked = fields.Boolean(string='Đã khóa nội dung', default=False)
@@ -35,7 +35,7 @@ class ThCollaboratorContractEditorWizard(models.TransientModel):
                 res['th_draft_id'] = draft.id
                 res['th_contract_template_id'] = draft.th_contract_template_id.id if draft.th_contract_template_id else False
                 res['th_contract_html'] = draft.th_contract_html or ''
-                res['th_is_locked'] = draft.state in ('approved', 'cancel')
+                res['th_is_locked'] = draft.state not in ('draft', 'refused')
         return res
 
     def _save_to_draft(self):
@@ -43,8 +43,8 @@ class ThCollaboratorContractEditorWizard(models.TransientModel):
         self.ensure_one()
         if not self.th_draft_id:
             raise UserError(_('Không tìm thấy phiếu soạn hợp đồng để lưu nội dung.'))
-        if self.th_draft_id.state in ('approved', 'cancel'):
-            raise UserError(_('Phiếu soạn hợp đồng đã duyệt hoặc đã hủy, không thể lưu thay đổi.'))
+        if self.th_draft_id.state not in ('draft', 'refused'):
+            raise UserError(_('Chỉ có thể chỉnh sửa nội dung khi phiếu soạn đang ở trạng thái Dự thảo hoặc Bị từ chối.'))
         self.th_draft_id.write({
             'th_contract_template_id': self.th_contract_template_id.id if self.th_contract_template_id else False,
             'th_contract_html': self.th_contract_html,

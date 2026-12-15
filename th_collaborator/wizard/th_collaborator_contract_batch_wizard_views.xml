@@ -5,47 +5,6 @@
         <field name="model">th.collaborator.contract.batch.wizard</field>
         <field name="arch" type="xml">
             <form string="Thao tác hợp đồng hàng loạt">
-                <style>
-                    .th_batch_upload_grid .o_attachments {
-                        display: grid !important;
-                        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)) !important;
-                        gap: 10px !important;
-                        margin-bottom: 12px !important;
-                    }
-                    .th_batch_upload_grid .o_attachment {
-                        width: 100% !important;
-                        max-width: 100% !important;
-                        float: none !important;
-                        margin: 0 !important;
-                        background-color: #ffffff !important;
-                        border: 1px solid #e2e8f0 !important;
-                        border-radius: 6px !important;
-                        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-                    }
-                    .th_batch_upload_scroll_container {
-                        max-height: 280px;
-                        overflow-y: auto;
-                        overflow-x: hidden;
-                        border: 1px solid #e2e8f0;
-                        border-radius: 8px;
-                        padding: 12px;
-                        background-color: #f8fafc;
-                    }
-                    .th_batch_upload_scroll_container > div {
-                        width: 100%;
-                    }
-                    .th_batch_contract_list {
-                        max-height: 220px;
-                        overflow-y: auto;
-                        border: 1px solid #e2e8f0;
-                        border-radius: 6px;
-                    }
-                    .th_batch_settings_table .o_td_label {
-                        min-width: 140px !important;
-                        white-space: nowrap !important;
-                    }
-                </style>
-
                 <field name="th_is_done" invisible="1"/>
 
                 <div attrs="{'invisible': [('th_is_done', '=', True)]}">
@@ -61,8 +20,8 @@
                                 <field name="th_total_selected" readonly="1"/>
                                 <field name="th_total_has_file" readonly="1"/>
                                 <field name="th_company_sign_type" widget="radio" string="Chữ ký số"
-                                       attrs="{'invisible': ['|', ('th_contract_type', '!=', 'company'), ('th_action_type', '=', 'download')],
-                                               'required': [('th_contract_type', '=', 'company'), ('th_action_type', '!=', 'download')]}"/>
+                                       attrs="{'invisible': [('th_contract_type', '!=', 'company')],
+                                               'required': [('th_contract_type', '=', 'company')]}"/>
                             </group>
                         </div>
                     </div>

@@ -97,7 +97,7 @@ class ThCollaboratorUploadWizard(models.TransientModel):
         target_doc_type = 'company_signed' if self.th_company_sign_type == 'signed' else 'company_raw'
 
         for att in self.th_attachment_ids:
-            existing_contract, phone, code, collaborator_name, err_msg = Contract.th_match_contract_for_file(att.name)
+            existing_contract, phone, code, collaborator_name, err_msg = Contract._th_match_contract_for_file(att.name)
             if err_msg:
                 unmatched_errors.append(err_msg)
                 continue
@@ -115,50 +115,59 @@ class ThCollaboratorUploadWizard(models.TransientModel):
                 )
                 continue
 
-            if self.th_mode == 'add':
-                if existing_contract:
-                    state_err = self._validate_target_contract_editable(existing_contract, att.name, code, _('nạp thêm'))
-                    if state_err:
-                        unmatched_errors.append(state_err)
-                        continue
-                    existing_contract.th_attach_document_file(
-                        att, document_type=target_doc_type, notes=_('Bổ sung tệp qua wizard nạp hợp đồng')
-                    )
-                    updated_contracts |= existing_contract
-                    continue
+            try:
+                with self.env.cr.savepoint():
+                    if self.th_mode == 'add':
+                        if existing_contract:
+                            state_err = self._validate_target_contract_editable(existing_contract, att.name, code, _('nạp thêm'))
+                            if state_err:
+                                unmatched_errors.append(state_err)
+                                continue
+                            existing_contract._th_attach_document_file(
+                                att, document_type=target_doc_type, notes=_('Bổ sung tệp qua wizard nạp hợp đồng')
+                            )
+                            updated_contracts |= existing_contract
+                            continue
 
-                contract_name = f"Hợp đồng {code} - {collaborator_name or profile.name}"
-                new_contract = Contract.create({
-                    'name': contract_name,
-                    'th_code': code,
-                    'th_collaborator_id': profile.id,
-                    'user_id': profile.user_id.id if profile.user_id else self.env.user.id,
-                    'th_batch_date': self.th_batch_date or fields.Date.context_today(self),
-                    'th_contract_type_ids': [Command.set(self.th_contract_type_ids.ids)] if self.th_contract_type_ids else False,
-                    'date_start': self.date_start or fields.Date.context_today(self),
-                    'date_end': self.date_end,
-                    'state': 'draft',
-                })
-                new_contract.th_attach_document_file(
-                    att, document_type=target_doc_type, notes=_('Nạp từ wizard tải hàng loạt')
-                )
-                created_contracts |= new_contract
-            else:
-                if not existing_contract:
-                    unmatched_errors.append(
-                        _('%s: Không tìm thấy hợp đồng có mã "%s" của CTV %s (SĐT: %s) để thay thế.') % (
-                            att.name, code, profile.name, phone
+                        if Contract.sudo().search_count([('th_code', '=', code)]):
+                            unmatched_errors.append(
+                                _('%s: Mã HĐ "%s" đã tồn tại trên hệ thống (thuộc phạm vi phụ trách khác).') % (att.name, code)
+                            )
+                            continue
+
+                        contract_name = f"Hợp đồng {code} - {collaborator_name or profile.name}"
+                        new_contract = Contract.create({
+                            'name': contract_name,
+                            'th_code': code,
+                            'th_collaborator_id': profile.id,
+                            'th_batch_date': self.th_batch_date or fields.Date.context_today(self),
+                            'th_contract_type_ids': [Command.set(self.th_contract_type_ids.ids)] if self.th_contract_type_ids else False,
+                            'date_start': self.date_start or fields.Date.context_today(self),
+                            'date_end': self.date_end,
+                            'state': 'draft',
+                        })
+                        new_contract._th_attach_document_file(
+                            att, document_type=target_doc_type, notes=_('Nạp từ wizard tải hàng loạt')
                         )
-                    )
-                    continue
-                state_err = self._validate_target_contract_editable(existing_contract, att.name, code, _('thay thế'))
-                if state_err:
-                    unmatched_errors.append(state_err)
-                    continue
-                existing_contract.th_replace_document_file(
-                    att, document_type=target_doc_type, notes=_('Thay thế file qua nạp hàng loạt')
-                )
-                updated_contracts |= existing_contract
+                        created_contracts |= new_contract
+                    else:
+                        if not existing_contract:
+                            unmatched_errors.append(
+                                _('%s: Không tìm thấy hợp đồng có mã "%s" của CTV %s (SĐT: %s) để thay thế.') % (
+                                    att.name, code, profile.name, phone
+                                )
+                            )
+                            continue
+                        state_err = self._validate_target_contract_editable(existing_contract, att.name, code, _('thay thế'))
+                        if state_err:
+                            unmatched_errors.append(state_err)
+                            continue
+                        existing_contract._th_replace_document_file(
+                            att, document_type=target_doc_type, notes=_('Thay thế file qua nạp hàng loạt')
+                        )
+                        updated_contracts |= existing_contract
+            except Exception as exc:
+                unmatched_errors.append(f'{att.name}: {str(exc)}')
 
         self.th_attachment_ids.filtered(lambda a: a.res_model == self._name).unlink()
 

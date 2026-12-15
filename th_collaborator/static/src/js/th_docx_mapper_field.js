@@ -121,7 +121,6 @@ export class ThDocxMapperField extends Component {
             .filter((p) => p.para_key === para.para_key)
             .sort((a, b) => a.offset - b.offset);
 
-        // Chuyển danh sách runs sang mảng ký tự có định dạng để cắt ghép chính xác theo vị trí chip
         const charStyles = [];
         for (const r of runs) {
             const rText = r.text || "";
@@ -225,7 +224,6 @@ export class ThDocxMapperField extends Component {
     }
 
     _detectBlankReplacement(text, offset) {
-        // Ưu tiên thay thế cụm dấu chấm (...., …) hoặc gạch dưới (____); nếu không có thì thu gọn cụm khoảng trắng/tab thừa (từ 2 ký tự trở lên)
         const dotRegex = /(…+\.*|\.{2,}|_{2,})/g;
         let match;
         while ((match = dotRegex.exec(text)) !== null) {
@@ -282,6 +280,7 @@ export class ThDocxMapperField extends Component {
             return;
         }
         const unsavedPlacements = this.placements.filter((p) => p.para_key !== paraKey);
+        const hadPlacementChanges = JSON.stringify(unsavedPlacements) !== JSON.stringify(this.placements);
         this.state.isSavingPara = true;
         try {
             await this.orm.call(
@@ -293,7 +292,8 @@ export class ThDocxMapperField extends Component {
             this.state.editingText = "";
             this.state.activeCursor = null;
             await this.props.record.load();
-            if (unsavedPlacements.length) {
+            const reloadedRaw = this.props.value || "[]";
+            if (hadPlacementChanges || JSON.stringify(unsavedPlacements) !== reloadedRaw) {
                 this.props.update(JSON.stringify(unsavedPlacements));
             }
         } finally {

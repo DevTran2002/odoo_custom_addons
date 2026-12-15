@@ -36,7 +36,7 @@ class ThCollaboratorContractDocumentWizard(models.TransientModel):
     def _validate_filename_against_contract(self):
         """Đối chiếu mã hợp đồng và SĐT trích xuất từ tên tệp với hợp đồng mục tiêu."""
         self.ensure_one()
-        phone, code, _custom = self.env['th.collaborator.contract'].th_extract_file_info(self.th_file_name)
+        phone, code, _custom = self.env['th.collaborator.contract']._th_extract_file_info(self.th_file_name)
         contract = self.th_contract_id
         contract_code = (contract.th_code or '').strip()
         Profile = self.env['th.collaborator.profile']
@@ -118,7 +118,7 @@ class ThCollaboratorContractDocumentWizard(models.TransientModel):
             ))
 
         display_name = self.name or self.th_file_name or _('Tài liệu hợp đồng')
-        contract.th_attach_document_file(
+        contract._th_attach_document_file(
             (display_name, self.th_file),
             document_type=self.th_document_type,
             notes=self.th_notes

@@ -2,7 +2,7 @@
 import logging
 import secrets
 
-from odoo import _, api, fields, models
+from odoo import _, api, Command, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 _logger = logging.getLogger(__name__)
@@ -16,16 +16,19 @@ class ThCollaboratorContract(models.Model):
     _order = 'id desc'
     _mail_stat_field = 'th_contract_id'
 
-    def th_default_access_token(self):
+    def _th_default_access_token(self):
         """Sinh token ngẫu nhiên cho link upload công khai của Hợp đồng."""
         return secrets.token_urlsafe(32)
 
     name = fields.Char(string='Tên hợp đồng', required=True, tracking=True)
     th_code = fields.Char(string='Mã hợp đồng', required=True, index=True, copy=False, tracking=True)
     th_access_token = fields.Char(
-        string='Token upload', copy=False, default=lambda self: self.th_default_access_token())
+        string='Token upload', copy=False, readonly=True,
+        groups='th_collaborator.th_access_collaborator_user',
+        default=lambda self: self._th_default_access_token())
     th_upload_url = fields.Char(
-        string='Link upload hợp đồng', compute='_compute_upload_url')
+        string='Link upload hợp đồng', compute='_compute_upload_url',
+        groups='th_collaborator.th_access_collaborator_user')
     th_collaborator_id = fields.Many2one(
         'th.collaborator.profile', string='Cộng tác viên',
         required=True, index=True, ondelete='restrict', tracking=True)
@@ -86,7 +89,7 @@ class ThCollaboratorContract(models.Model):
 
     th_is_signed = fields.Boolean(
         string='Đã ký/nộp', compute='_compute_is_signed', store=True, tracking=True)
-    th_mail_error = fields.Text(string='Lỗi gửi mail', copy=False, tracking=True)
+    th_mail_error = fields.Text(string='Lỗi gửi mail', copy=False, readonly=True, tracking=True)
 
     th_document_ids = fields.One2many(
         'th.collaborator.contract.document', 'th_contract_id',
@@ -99,10 +102,10 @@ class ThCollaboratorContract(models.Model):
         'th_contract_id', 'th_attachment_id', string='Hợp đồng CTV tải lên')
     th_final_attachment_id = fields.Many2one(
         'ir.attachment', string='Hợp đồng hoàn tất đủ 2 chữ ký', copy=False)
-    th_mail_sent_date = fields.Datetime(string='Ngày gửi mail', copy=False)
+    th_mail_sent_date = fields.Datetime(string='Ngày gửi mail', copy=False, readonly=True)
     th_reminder_date = fields.Datetime(
-        string='Ngày gửi mail nhắc nhở', copy=False, tracking=True)
-    th_last_upload_date = fields.Datetime(string='Ngày CTV tải lên', copy=False)
+        string='Ngày gửi mail nhắc nhở', copy=False, readonly=True, tracking=True)
+    th_last_upload_date = fields.Datetime(string='Ngày CTV tải lên', copy=False, readonly=True)
 
     th_company_file_name = fields.Char(
         string='HĐ công ty cung cấp', compute='_compute_contract_file_info', store=True)
@@ -173,7 +176,7 @@ class ThCollaboratorContract(models.Model):
         raise UserError(_('Chỉ Nhân viên pháp chế hoặc Quản trị viên module Hợp đồng CTV mới có quyền kiểm duyệt hợp đồng.'))
 
     def _add_sql_constraints(self):
-        """Khởi tạo token upload ngẫu nhiên duy nhất cho các bản ghi cũ trước khi gán ràng buộc unique."""
+        """Khởi tạo token upload ngẫu nhiên duy nhất cho các bản ghi cũ trước khi gán ràng buộc unique (dùng SQL thô trong giai đoạn init schema trước khi ORM sẵn sàng)."""
         self.env.cr.execute("""
             SELECT id FROM th_collaborator_contract
             WHERE th_access_token IS NULL OR th_access_token IN (
@@ -290,7 +293,18 @@ class ThCollaboratorContract(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        """Tạo hợp đồng mới, tự động khởi tạo token upload, gắn file đính kèm và chốt thông tin liên hệ ban đầu."""
+        """Tạo hợp đồng mới, chặn ghi trường hệ thống khi chưa dùng sudo và khởi tạo token upload."""
+        protected_fields = {
+            'th_access_token', 'th_mail_sent_date', 'th_reminder_date',
+            'th_last_upload_date', 'th_mail_error', 'th_draft_id',
+        }
+        if not self.env.su:
+            for vals in vals_list:
+                if vals.get('state') and vals.get('state') != 'draft':
+                    raise AccessError(_('Không được phép khởi tạo hợp đồng ở trạng thái khác Dự thảo.'))
+                if protected_fields.intersection(vals.keys()):
+                    raise AccessError(_('Không được phép tự gán các trường hệ thống quản lý của hợp đồng.'))
+
         collab_ids = list({vals['th_collaborator_id'] for vals in vals_list if vals.get('th_collaborator_id')})
         profiles_by_id = {
             p.id: p for p in self.env['th.collaborator.profile'].browse(collab_ids).exists()
@@ -298,7 +312,7 @@ class ThCollaboratorContract(models.Model):
 
         for vals in vals_list:
             if not vals.get('th_access_token'):
-                vals['th_access_token'] = self.th_default_access_token()
+                vals['th_access_token'] = self._th_default_access_token()
             profile = profiles_by_id.get(vals.get('th_collaborator_id'))
             if profile:
                 vals.setdefault('th_phone', profile.th_phone)
@@ -317,7 +331,13 @@ class ThCollaboratorContract(models.Model):
             if current_state == 'close':
                 raise UserError(_('Hợp đồng "%s" đã ở trạng thái Hoàn tất, không thể thay đổi trạng thái.') % rec.name)
 
-            if new_state == 'legal_review':
+            if new_state == 'draft':
+                if not self.env.su:
+                    self._check_legal_approval_rights()
+            elif new_state == 'cancel':
+                if not (self.env.su or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')):
+                    raise AccessError(_('Chỉ Nhân viên pháp chế hoặc Quản lý mới có quyền hủy hợp đồng.'))
+            elif new_state == 'legal_review':
                 if current_state != 'draft':
                     raise UserError(_('Hợp đồng "%s" phải ở trạng thái "Dự thảo" trước khi chuyển sang "Chờ duyệt".') % rec.name)
                 if not rec._has_company_contract_file():
@@ -349,13 +369,22 @@ class ThCollaboratorContract(models.Model):
                 if not rec._has_ctv_submitted_file():
                     raise UserError(_('Không thể chuyển sang trạng thái "Chờ ký": Hợp đồng "%s" chưa có tệp bản ký do CTV nộp.') % rec.name)
             elif new_state == 'close':
-                if not (self.env.user.has_group('th_collaborator.th_role_collaborator_manager') or self.env.is_superuser()):
+                if not (self.env.su or self.env.user.has_group('th_collaborator.th_role_collaborator_manager')):
                     raise UserError(_('Chỉ Quản lý hoặc Quản trị viên mới có quyền phê duyệt Hoàn tất hợp đồng.'))
+                if not self.env.su and current_state not in ('submitted', 'pending_sign'):
+                    raise UserError(_('Hợp đồng "%s" phải ở trạng thái "Kiểm tra" hoặc "Chờ ký" trước khi chuyển sang Hoàn tất.') % rec.name)
                 if not rec._has_final_or_ctv_file():
                     raise UserError(_('Không thể chuyển sang trạng thái "Hoàn tất": Hợp đồng "%s" chưa có bản hợp đồng do CTV nộp.') % rec.name)
 
     def write(self, vals):
         """Cập nhật hợp đồng và kiểm soát các ràng buộc điều kiện khi chuyển trạng thái."""
+        protected_fields = {
+            'th_access_token', 'th_mail_sent_date', 'th_reminder_date',
+            'th_last_upload_date', 'th_mail_error', 'th_draft_id',
+        }
+        if not self.env.su and protected_fields.intersection(vals.keys()):
+            raise AccessError(_('Không được phép tự chỉnh sửa các trường hệ thống quản lý của hợp đồng.'))
+
         contact_fields = {'th_phone', 'th_email', 'th_email_cc'}
         business_fields = {
             'name', 'th_code', 'th_collaborator_id', 'user_id',
@@ -372,8 +401,7 @@ class ThCollaboratorContract(models.Model):
         new_state = vals.get('state')
         if contact_fields.intersection(vals.keys()) and not self.env.is_superuser():
             for rec in self:
-                allow_snapshot_on_approve = (rec.state == 'legal_review' and new_state == 'approved')
-                if rec.state not in ('draft', 'legal_review') or (not allow_snapshot_on_approve and rec.state != 'draft' and rec.state != 'legal_review'):
+                if rec.state not in ('draft', 'legal_review'):
                     for f in contact_fields.intersection(vals.keys()):
                         if vals[f] != getattr(rec, f):
                             state_label = dict(rec._fields['state'].selection).get(rec.state, rec.state)
@@ -392,7 +420,7 @@ class ThCollaboratorContract(models.Model):
             new_collab = self.env['th.collaborator.profile'].browse(vals['th_collaborator_id'])
             if new_collab.exists():
                 for rec in self:
-                    if rec.state in ('draft', 'legal_review'):
+                    if rec.state == 'draft':
                         sync_vals = {}
                         if 'th_phone' not in vals:
                             sync_vals['th_phone'] = new_collab.th_phone
@@ -513,8 +541,10 @@ class ThCollaboratorContract(models.Model):
         }
 
     def th_action_create_draft(self):
-        """Mở wizard khởi tạo phiếu soạn thảo hợp đồng từ mẫu khi chưa có phiếu soạn."""
+        """Mở wizard khởi tạo phiếu soạn thảo hợp đồng từ mẫu khi hợp đồng ở Dự thảo và chưa có phiếu soạn."""
         self.ensure_one()
+        if self.state != 'draft':
+            raise UserError(_('Chỉ có thể tạo phiếu soạn từ hợp đồng đang ở trạng thái Dự thảo.'))
         if self.th_draft_id:
             raise UserError(_('Hợp đồng này đã có phiếu soạn thảo "%s".') % (self.th_draft_id.name or self.th_draft_id.id))
 
@@ -535,7 +565,7 @@ class ThCollaboratorContract(models.Model):
                 'default_th_collaborator_id': collab.id,
                 'default_th_contract_id': self.id,
                 'default_th_contract_template_id': self.th_contract_template_id.id if self.th_contract_template_id else False,
-                'default_th_contract_type_ids': [(6, 0, self.th_contract_type_ids.ids)],
+                'default_th_contract_type_ids': [Command.set(self.th_contract_type_ids.ids)],
                 'default_date_start': self.date_start,
                 'default_date_end': self.date_end,
             }
@@ -553,9 +583,6 @@ class ThCollaboratorContract(models.Model):
         html_content = self.th_contract_html or (self.th_draft_id.th_contract_html if self.th_draft_id else False)
         if not html_content:
             raise UserError(_('Hợp đồng "%s" chưa có nội dung văn bản để xem trước.') % (self.name or self.th_code))
-
-        if not self.th_contract_html and html_content:
-            self.th_contract_html = html_content
 
         preview_url = f'/report/html/th_collaborator.report_contract_document/{self.id}'
         wrapped_html = self.env['th.collaborator.contract.preview.wizard']._wrap_in_a4_paper(html_content, self.name)
@@ -636,8 +663,8 @@ class ThCollaboratorContract(models.Model):
             summary_lines.append(self._format_batch_skip_lines(skipped_records))
 
         _logger.info(
-            'Gửi duyệt pháp chế hàng loạt: thành công %s, bỏ qua %s (người thực hiện: %s)',
-            len(valid_contracts), len(skipped_records), self.env.user.login
+            'Gửi duyệt pháp chế hàng loạt: thành công %s, bỏ qua %s (uid: %s)',
+            len(valid_contracts), len(skipped_records), self.env.user.id
         )
 
         return {
@@ -745,9 +772,14 @@ class ThCollaboratorContract(models.Model):
                 rec.get_base_url(), rec.th_access_token) or False
 
     def th_action_regenerate_token(self):
-        """Tạo mới token upload và làm mất hiệu lực đường dẫn upload cũ."""
+        """Tạo mới token upload sau khi kiểm tra quyền ghi và hợp đồng chưa khóa (dùng sudo hẹp ghi trường hệ thống)."""
         self.ensure_one()
-        self.th_access_token = self.th_default_access_token()
+        if not self.env.su:
+            self.check_access_rights('write')
+            self.check_access_rule('write')
+        if self.th_is_readonly:
+            raise UserError(_('Hợp đồng "%s" đã Hoàn tất hoặc Đã hủy, không thể tạo lại link upload.') % self.name)
+        self.sudo().write({'th_access_token': self._th_default_access_token()})
         self.message_post(body=_('Đã tạo lại link upload cho hợp đồng này, link cũ không còn hiệu lực.'))
         return True
 

@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
+import ipaddress
 import json
-from datetime import datetime, timezone
-from urllib.parse import quote
+from datetime import datetime, timedelta, timezone
+from urllib.parse import quote, urlparse
 
 import requests
 
@@ -23,6 +24,61 @@ VNPT_ERROR_MESSAGES = {
 }
 
 TRANSIENT_CODES = {'OTP_INVALID', 'INVALID_OTP', '429', '500', '502', '503', '504', 'TIMEOUT', 'CONNECTION_ERROR'}
+DEFAULT_ALLOWED_HOSTS = {
+    'rmgateway.vnptit.vn',
+    'gwsca.vnpt.vn',
+    'smartca.vnpt.vn',
+    'demorms.vnptit.vn',
+}
+_VN_TZ = timezone(timedelta(hours=7))
+
+
+def _first_not_none(*values):
+    """Trả về giá trị đầu tiên khác None và khác chuỗi rỗng (giữ nguyên số 0 và False)."""
+    for val in values:
+        if val is not None and val != '':
+            return val
+    return None
+
+
+def validate_smartca_url(url, allowed_hosts=None):
+    """Kiểm tra URL kết nối VNPT SmartCA dùng HTTPS, không chứa mật khẩu, không trỏ IP nội bộ và thuộc allow-list."""
+    cleaned = (url or '').strip()
+    if not cleaned:
+        return ''
+    parsed = urlparse(cleaned)
+    if parsed.scheme.lower() != 'https' or not parsed.hostname:
+        raise SmartCAPermanentError(
+            'Đường dẫn kết nối SmartCA/TSA bắt buộc phải sử dụng giao thức https:// và tên miền hợp lệ.',
+            code='INVALID_URL',
+        )
+    if parsed.username or parsed.password:
+        raise SmartCAPermanentError(
+            'Đường dẫn kết nối SmartCA/TSA không được phép chứa thông tin tài khoản/mật khẩu.',
+            code='INVALID_URL',
+        )
+    host = parsed.hostname.lower().strip('.')
+    if host in ('localhost', 'localhost.localdomain'):
+        raise SmartCAPermanentError('Không cho phép kết nối tới máy chủ nội bộ (localhost).', code='INVALID_HOST')
+    try:
+        ip_obj = ipaddress.ip_address(host)
+        if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_multicast:
+            raise SmartCAPermanentError('Không cho phép kết nối trực tiếp tới địa chỉ IP nội bộ hoặc bảo lưu.', code='INVALID_HOST')
+    except ValueError:
+        pass
+
+    whitelist = set(DEFAULT_ALLOWED_HOSTS)
+    if allowed_hosts:
+        for extra in allowed_hosts:
+            item = str(extra or '').lower().strip().strip('.')
+            if item:
+                whitelist.add(item)
+    if host not in whitelist and not any(host.endswith('.' + w) for w in whitelist):
+        raise SmartCAPermanentError(
+            f'Tên miền "{host}" không nằm trong danh sách tên miền VNPT SmartCA được phép kết nối.',
+            code='HOST_NOT_ALLOWED',
+        )
+    return cleaned
 
 
 class SmartCAError(Exception):
@@ -57,7 +113,7 @@ def translate_vnpt_error(code, default_message=''):
 
 
 def _parse_iso_datetime(value):
-    """Chuyển chuỗi thời gian ISO từ phản hồi chứng thư VNPT sang đối tượng datetime naive UTC."""
+    """Chuyển chuỗi thời gian từ phản hồi chứng thư VNPT sang đối tượng datetime naive UTC."""
     if not value:
         return False
     text = str(value).strip()
@@ -65,19 +121,26 @@ def _parse_iso_datetime(value):
         iso_text = text[:-1] + '+00:00' if text.endswith('Z') else text
         dt = datetime.fromisoformat(iso_text)
         if dt.tzinfo is not None:
-            dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
-        return dt
+            return dt.astimezone(timezone.utc).replace(tzinfo=None)
+        return dt.replace(tzinfo=_VN_TZ).astimezone(timezone.utc).replace(tzinfo=None)
     except ValueError:
         pass
     for fmt in (
         '%Y-%m-%dT%H:%M:%S.%fZ',
         '%Y-%m-%dT%H:%M:%SZ',
+    ):
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+    for fmt in (
         '%Y-%m-%dT%H:%M:%S',
         '%Y-%m-%d %H:%M:%S',
         '%d/%m/%Y %H:%M:%S',
     ):
         try:
-            return datetime.strptime(text, fmt)
+            dt = datetime.strptime(text, fmt)
+            return dt.replace(tzinfo=_VN_TZ).astimezone(timezone.utc).replace(tzinfo=None)
         except ValueError:
             continue
     return False
@@ -86,9 +149,9 @@ def _parse_iso_datetime(value):
 class ThSmartCAClient:
     """Lớp gọi API VNPT SmartCA chuẩn 769 v3.0 cho cả luồng eSeal (Bên A) và App (Bên B)."""
 
-    def __init__(self, base_url, esca_base_url, sp_id, sp_password, timeout=30):
-        self.base_url = (base_url or '').rstrip('/')
-        self.esca_base_url = (esca_base_url or base_url or '').rstrip('/')
+    def __init__(self, base_url, esca_base_url, sp_id, sp_password, timeout=30, allowed_hosts=None):
+        self.base_url = validate_smartca_url(base_url, allowed_hosts=allowed_hosts).rstrip('/')
+        self.esca_base_url = validate_smartca_url(esca_base_url or base_url, allowed_hosts=allowed_hosts).rstrip('/')
         self.sp_id = sp_id
         self.sp_password = sp_password
         self.timeout = int(timeout or 30)
@@ -127,7 +190,10 @@ class ThSmartCAClient:
         req_headers = {'Content-Type': 'application/json', 'Accept': 'application/json'}
         self.last_request_masked = json.dumps(mask_sensitive_payload(payload), ensure_ascii=False)
         try:
-            resp = self.session.post(url, json=payload, headers=req_headers, timeout=self.timeout)
+            resp = self.session.post(
+                url, json=payload, headers=req_headers,
+                timeout=self.timeout, verify=True, allow_redirects=False,
+            )
         except (requests.Timeout, requests.ConnectionError):
             self.last_response_masked = json.dumps({'error': 'connection_or_timeout'}, ensure_ascii=False)
             raise SmartCATransientError(
@@ -217,16 +283,21 @@ class ThSmartCAClient:
             elif isinstance(chain_obj, list):
                 cert_chain = [c for c in chain_obj if c]
 
-            valid_to = _parse_iso_datetime(item.get('valid_to') or item.get('not_after'))
-            status_str = str(item.get('cert_status') or item.get('status') or 'valid').lower()
+            raw_valid_from = item.get('valid_from') or item.get('not_before')
+            raw_valid_to = item.get('valid_to') or item.get('not_after')
+            valid_from = _parse_iso_datetime(raw_valid_from)
+            valid_to = _parse_iso_datetime(raw_valid_to)
+            raw_cert_status = _first_not_none(item.get('cert_status'), item.get('status'), 'valid')
+            status_str = str(raw_cert_status).lower()
             is_active_status = status_str in ('valid', 'active', '0', 'good', 'issued')
-            is_not_expired = bool(valid_to and valid_to >= now) if (item.get('valid_to') or item.get('not_after')) else True
+            is_after_start = bool(valid_from and valid_from <= now) if raw_valid_from else True
+            is_not_expired = bool(valid_to and valid_to >= now) if raw_valid_to else True
             certs.append({
                 'serial_number': str(item.get('serial_number') or item.get('serial') or '').strip(),
                 'subject': str(item.get('subject') or item.get('subject_dn') or item.get('common_name') or ''),
                 'issuer': str(item.get('issuer') or item.get('issuer_dn') or 'VNPT Certification Authority'),
                 'valid_to': valid_to,
-                'is_valid': bool(is_active_status and is_not_expired),
+                'is_valid': bool(is_active_status and is_after_start and is_not_expired),
                 'cert_b64': cert_b64 or '',
                 'cert_chain_b64': cert_chain,
             })
@@ -320,19 +391,28 @@ class ThSmartCAClient:
         }
         resp = self._post_json(url, payload, allow_status_errors=True)
         data = resp.get('data') if isinstance(resp.get('data'), dict) else resp
-        raw_status = str(data.get('tran_status') or data.get('status') or resp.get('status') or '').lower()
-        err_code = str(data.get('error_code') or data.get('code') or resp.get('code') or '')
+        raw_status_val = _first_not_none(data.get('tran_status'), data.get('status'), resp.get('status'), '')
+        raw_status = str(raw_status_val).strip().lower()
+        raw_msg = str(_first_not_none(data.get('message'), resp.get('message'), '')).strip().lower()
+        err_code_val = _first_not_none(data.get('error_code'), data.get('code'), resp.get('code'), '')
+        err_code = str(err_code_val).strip()
+        status_code_val = _first_not_none(resp.get('status_code'), data.get('status_code'))
 
         sig_list = data.get('signatures') or resp.get('signatures') or []
         signatures_by_doc = self._extract_signatures_map(sig_list)
 
-        if raw_status in ('success', 'signed', 'completed', '1', 'done') or signatures_by_doc:
+        if raw_status in ('success', 'signed', 'completed', '1', 'done') or signatures_by_doc or raw_msg == 'success':
             norm_status = 'signed'
         elif raw_status in ('rejected', 'user_rejected', 'cancel', '4002') or err_code in ('4002', 'USER_REJECTED'):
             norm_status = 'rejected'
         elif raw_status in ('expired', 'timeout', '4003') or err_code in ('4003', 'EXPIRED'):
             norm_status = 'expired'
-        elif raw_status in ('waiting', 'sig_wait_for_user_confirm', 'pending', 'processing', '0') or err_code == 'sig_wait_for_user_confirm':
+        elif (
+            raw_status in ('waiting', 'sig_wait_for_user_confirm', 'pending', 'processing', '0')
+            or err_code == 'sig_wait_for_user_confirm'
+            or raw_msg == 'sig_wait_for_user_confirm'
+            or (str(status_code_val) == '200' and not err_code)
+        ):
             norm_status = 'waiting'
         else:
             norm_status = 'failed'

@@ -62,8 +62,6 @@ class ThCollaboratorContractBatchWizard(models.TransientModel):
     def _contract_has_target_file(self, contract):
         """Kiểm tra hợp đồng đã có tệp đúng phân loại đang chọn trên wizard hay chưa."""
         if self.th_contract_type == 'company':
-            if self.th_action_type == 'download':
-                return bool(contract._get_company_mail_attachments())
             if self.th_company_sign_type == 'signed':
                 return bool(
                     contract.th_document_ids.filtered(lambda d: d.th_document_type == 'company_signed')
@@ -156,7 +154,7 @@ class ThCollaboratorContractBatchWizard(models.TransientModel):
             if existing_docs:
                 target_doc = existing_docs.sorted(key=lambda d: (d.th_upload_date or now, d.id), reverse=True)[0]
                 old_att = target_doc.th_attachment_id
-                target_doc.write({
+                target_doc.sudo().write({
                     'name': att.name,
                     'th_file': att.datas,
                     'th_file_name': att.name,
@@ -182,7 +180,9 @@ class ThCollaboratorContractBatchWizard(models.TransientModel):
                     'th_user_id': self.env.user.id,
                     'th_notes': _('Thay thế bản HĐ đủ 2 chữ ký qua thao tác hàng loạt'),
                 })
-                if old_final and old_final.id != att.id:
+                if old_final and old_final.id != att.id and not contract.th_document_ids.filtered(
+                    lambda d: d.th_attachment_id.id == old_final.id
+                ):
                     old_final.sudo().unlink()
             contract.message_post(body=_('Đã thay thế bản HĐ đủ 2 chữ ký [%s] qua thao tác hàng loạt.') % att.name)
             return False
@@ -193,7 +193,8 @@ class ThCollaboratorContractBatchWizard(models.TransientModel):
         att.write({'res_model': contract._name, 'res_id': contract.id})
         old_same = contract.th_self_attachment_ids.filtered(lambda a: a.name == att.name)
         cmds = [Command.link(att.id)] + [Command.unlink(a.id) for a in old_same if a.id != att.id]
-        contract.write({'th_self_attachment_ids': cmds, 'th_last_upload_date': now})
+        contract.write({'th_self_attachment_ids': cmds})
+        contract.sudo().write({'th_last_upload_date': now})
         same_doc = self_docs.filtered(lambda d: d.name == att.name or d.th_file_name == att.name)[:1]
         if same_doc:
             old_att = same_doc.th_attachment_id
@@ -261,7 +262,7 @@ class ThCollaboratorContractBatchWizard(models.TransientModel):
         unmatched_errors = []
 
         for att in self.th_attachment_ids:
-            phone, code, _collab = Contract.th_extract_file_info(att.name)
+            phone, code, _collab = Contract._th_extract_file_info(att.name)
             if not phone or not code:
                 unmatched_errors.append(_('%s: Tên tệp thiếu Mã HĐ hoặc SĐT hợp lệ theo quy chuẩn [Mã HĐ]-[SĐT]-[Tên CTV].') % att.name)
                 continue
@@ -283,13 +284,13 @@ class ThCollaboratorContractBatchWizard(models.TransientModel):
                 continue
 
             if self.th_action_type == 'upload':
-                contract.th_attach_document_file(att, document_type=doc_type, notes=_('Nạp tệp qua thao tác hàng loạt'))
+                contract._th_attach_document_file(att, document_type=doc_type, notes=_('Nạp tệp qua thao tác hàng loạt'))
                 updated_contracts |= contract
             elif self.th_contract_type == 'company':
                 if not contract._has_company_contract_file():
                     unmatched_errors.append(_('%s: Hợp đồng "%s" chưa có tệp công ty để thay thế.') % (att.name, contract.name))
                     continue
-                contract.th_replace_document_file(att, document_type=doc_type, notes=_('Thay thế tệp qua thao tác hàng loạt'))
+                contract._th_replace_document_file(att, document_type=doc_type, notes=_('Thay thế tệp qua thao tác hàng loạt'))
                 updated_contracts |= contract
             else:
                 err = self._replace_non_company_document(contract, att, doc_type)

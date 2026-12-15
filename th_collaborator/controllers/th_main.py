@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import hmac
 import io
 import logging
 import os
@@ -22,11 +23,17 @@ class ThCollaboratorController(http.Controller):
     """Điều phối cổng nộp hợp đồng trực tuyến công khai và tải tệp hợp đồng nội bộ."""
 
     def _get_contract_by_token(self, token):
-        """Tìm bản ghi hợp đồng theo token upload công khai (dùng sudo cho cổng public)."""
+        """Tìm bản ghi hợp đồng theo token upload công khai (dùng sudo cho cổng public và đối chiếu hằng thời gian)."""
         Contract = request.env['th.collaborator.contract']
         if not token or len(token) < 20:
             return Contract.browse()
-        return Contract.sudo().search([('th_access_token', '=', token)], limit=1)
+        contract = Contract.sudo().search([('th_access_token', '=', token)], limit=1)
+        if not contract or not hmac.compare_digest(
+            str(contract.th_access_token or '').encode('utf-8'),
+            str(token).encode('utf-8'),
+        ):
+            return Contract.browse()
+        return contract
 
     def _render_upload_page(self, values):
         """Hiển thị giao diện trang tải lên hợp đồng công khai."""
@@ -43,9 +50,13 @@ class ThCollaboratorController(http.Controller):
             return _('Hợp đồng này đã hoàn tất hoặc đã hủy, cổng tiếp nhận tệp đã đóng.')
         if contract.state in ('submitted', 'pending_sign'):
             return _('Hợp đồng đã được nộp và đang trong quá trình kiểm duyệt, cổng tiếp nhận tệp đã khóa.')
-        if contract.state in ('draft', 'legal_review', 'refused'):
-            return _('Hợp đồng đang trong quá trình soạn thảo hoặc kiểm duyệt nội bộ, cổng tiếp nhận tệp chưa mở.')
+        if contract.state != 'sent':
+            return _('Hợp đồng đang trong quá trình soạn thảo, kiểm duyệt nội bộ hoặc chưa phát hành email, cổng tiếp nhận tệp chưa mở.')
         return False
+
+    def _th_save_uploaded_files(self, contract, files, upload_type, ctv_notes):
+        """Lưu tệp CTV tải lên từ cổng công khai bằng sudo sau khi đã xác thực token và trạng thái hợp đồng."""
+        return contract.sudo()._add_self_contracts(files, upload_type=upload_type, ctv_notes=ctv_notes)
 
     def _read_uploaded_files(self):
         """Đọc và kiểm tra tính hợp lệ của danh sách tệp người dùng gửi lên."""
@@ -102,6 +113,7 @@ class ThCollaboratorController(http.Controller):
         block_reason = self._get_upload_block_reason(contract)
         if block_reason:
             values['error'] = block_reason
+            values['is_blocked'] = True
         return self._render_upload_page(values)
 
     @http.route('/th_collaborator/upload/<string:token>/submit', type='http', auth='public', website=True, methods=['POST'])
@@ -135,6 +147,7 @@ class ThCollaboratorController(http.Controller):
         block_reason = self._get_upload_block_reason(contract)
         if block_reason:
             values['error'] = block_reason
+            values['is_blocked'] = True
             return self._render_upload_page(values)
 
         files, error = self._read_uploaded_files()
@@ -146,7 +159,7 @@ class ThCollaboratorController(http.Controller):
         if upload_type not in ('signed_template', 'raw_template'):
             upload_type = 'signed_template'
         ctv_notes = (kwargs.get('th_notes') or '').strip()[:1000]
-        contract.sudo()._add_self_contracts(files, upload_type=upload_type, ctv_notes=ctv_notes)
+        self._th_save_uploaded_files(contract, files, upload_type, ctv_notes)
 
         values['success'] = _('Xin chào %s, hệ thống đã nhận %s file cho hợp đồng "%s" (Mã: %s). Cảm ơn bạn!') % (
             profile.name, len(files), contract.name, contract.th_code)
@@ -219,7 +232,9 @@ class ThCollaboratorController(http.Controller):
         with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
             for contract in contracts:
                 if contract_type == 'company':
-                    if company_sign_type == 'signed':
+                    if company_sign_type == 'all':
+                        attachments = contract._get_company_mail_attachments()
+                    elif company_sign_type == 'signed':
                         docs = contract.th_document_ids.filtered(lambda d: d.th_document_type == 'company_signed')
                         attachments = docs.mapped('th_attachment_id')
                         if not attachments and contract.th_company_attachment_ids:
