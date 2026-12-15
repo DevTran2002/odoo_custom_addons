@@ -201,7 +201,7 @@ class ThCollaboratorProfile(models.Model):
         if changed_contacts and self.ids:
             unapproved_contracts = self.env['th.collaborator.contract'].search([
                 ('th_collaborator_id', 'in', self.ids),
-                ('state', 'in', ('draft', 'legal_review')),
+                ('state', '=', 'draft'),
             ])
             for contract in unapproved_contracts:
                 profile = contract.th_collaborator_id

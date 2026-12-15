@@ -77,8 +77,8 @@ class ThCollaboratorContractMail(models.Model):
         self.ensure_one()
         if not self.th_completion_deadline:
             return False, _('Hợp đồng chưa có Hạn hoàn thiện hợp đồng.')
-        if self.state not in ('approved', 'sent', 'mail_error'):
-            return False, _('Hợp đồng chưa được Bộ phận Pháp chế phê duyệt (Cần ở trạng thái "Đã duyệt" trước khi gửi email).')
+        if self.state not in ('draft', 'sent', 'mail_error'):
+            return False, _('Hợp đồng chưa ở trạng thái "Dự thảo" hoặc "Gửi mail" để phát hành email.')
         if not self.th_email:
             return False, _('CTV chưa có địa chỉ email để gửi hợp đồng.')
         if not self.user_id.email:
@@ -138,8 +138,8 @@ class ThCollaboratorContractMail(models.Model):
         self.ensure_one()
         if not self.th_completion_deadline:
             raise UserError(_('Vui lòng nhập "Hạn hoàn thiện hợp đồng" trước khi gửi email cho CTV.'))
-        if self.state not in ('approved', 'sent', 'mail_error'):
-            raise UserError(_('Hợp đồng chưa được Bộ phận Pháp chế phê duyệt (Cần ở trạng thái "Đã duyệt" trước khi gửi email).'))
+        if self.state not in ('draft', 'sent', 'mail_error'):
+            raise UserError(_('Hợp đồng không ở trạng thái hợp lệ để gửi email (Cần ở trạng thái "Dự thảo").'))
 
         default_template = self._get_contract_mail_template()
         ok, error_msg = self._th_send_invite_mail_single(default_template)
@@ -188,8 +188,8 @@ class ThCollaboratorContractMail(models.Model):
                 skipped_records.append((rec, _('CTV đã nộp bản ký / đang xử lý duyệt')))
             elif rec.state == 'sent':
                 skipped_records.append((rec, _('Đã gửi mail trước đó')))
-            elif rec.state not in ('approved', 'mail_error'):
-                skipped_records.append((rec, _('Chưa được Pháp chế phê duyệt')))
+            elif rec.state not in ('draft', 'mail_error'):
+                skipped_records.append((rec, _('Không ở trạng thái Dự thảo / Gửi mail lỗi')))
             else:
                 processable_records |= rec
 

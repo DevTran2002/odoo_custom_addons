@@ -138,14 +138,14 @@ class ThCollaboratorContract(models.Model):
         old_states = {rec.id: rec.state for rec in self} if 'state' in vals else {}
         res = super().write(vals)
 
-        if vals.get('state') == 'approved':
-            newly_approved = self.filtered(lambda c: old_states.get(c.id) != 'approved')
-            if newly_approved:
+        if vals.get('th_draft_id'):
+            newly_linked = self.filtered(lambda c: c.state == 'draft' and c.th_company_sign_state != 'signed')
+            if newly_linked:
                 config = self.env['th.collaborator.smartca.config']._get_active_config()
                 if config and config.th_auto_sign_on_approve:
-                    newly_approved._th_enqueue_company_sign(raise_if_empty=False)
+                    newly_linked._th_enqueue_company_sign(raise_if_empty=False)
 
-        elif vals.get('state') in ('cancel', 'draft'):
+        if vals.get('state') in ('cancel', 'draft') and not vals.get('th_draft_id'):
             if not (self.env.su or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')):
                 raise AccessError(_('Chỉ Nhân viên pháp chế hoặc Quản lý mới có quyền hủy hoặc trả hợp đồng về Dự thảo.'))
             reason = _('Hợp đồng đã bị hủy.') if vals.get('state') == 'cancel' else _('Hợp đồng đã trả về Dự thảo.')
@@ -176,8 +176,8 @@ class ThCollaboratorContract(models.Model):
             if rec.state in ('close', 'cancel'):
                 skipped.append((rec, _('Hợp đồng đã hoàn tất hoặc đã hủy')))
                 continue
-            if rec.state != 'approved':
-                skipped.append((rec, _('Hợp đồng chưa ở trạng thái Đã duyệt')))
+            if rec.state != 'draft':
+                skipped.append((rec, _('Hợp đồng không ở trạng thái Dự thảo')))
                 continue
             if rec.th_company_sign_state == 'signed':
                 skipped.append((rec, _('Hợp đồng đã ký số Bên A trước đó')))

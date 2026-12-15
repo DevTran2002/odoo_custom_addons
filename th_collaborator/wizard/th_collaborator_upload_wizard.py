@@ -50,9 +50,9 @@ class ThCollaboratorUploadWizard(models.TransientModel):
             return _('%s: Hợp đồng "%s" (Mã: %s) đã ở trạng thái Hoàn tất hoặc Đã hủy, không thể %s tệp.') % (
                 file_name, contract.name, code, mode_label
             )
-        if contract.state not in ('draft', 'legal_review'):
+        if contract.state != 'draft':
             state_label = dict(contract._fields['state'].selection).get(contract.state, contract.state)
-            return _('%s: Hợp đồng "%s" (Mã: %s) đang ở trạng thái "%s". Chỉ được %s tệp khi ở trạng thái Dự thảo hoặc Chờ pháp chế duyệt.') % (
+            return _('%s: Hợp đồng "%s" (Mã: %s) đang ở trạng thái "%s". Chỉ được %s tệp khi ở trạng thái Dự thảo.') % (
                 file_name, contract.name, code, state_label, mode_label
             )
         return False

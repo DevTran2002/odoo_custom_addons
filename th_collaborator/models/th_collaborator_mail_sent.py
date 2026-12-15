@@ -159,7 +159,7 @@ class MailMail(models.Model):
         if new_state == 'exception':
             for mail in self:
                 contract = mail.th_contract_id
-                if contract and contract.state in ('approved', 'sent') and not contract.th_mail_sent_date:
+                if contract and contract.state in ('draft', 'sent') and not contract.th_mail_sent_date:
                     err_msg = mail.failure_reason or _('Lỗi máy chủ khi gửi thư (SMTP).')
                     contract.sudo().write({
                         'state': 'mail_error',

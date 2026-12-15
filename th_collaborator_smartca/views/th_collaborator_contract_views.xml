@@ -34,11 +34,11 @@
                 <button name="action_smartca_sign_company" type="object"
                         string="Ký số Bên A (eSeal)" class="oe_highlight"
                         groups="th_collaborator.th_role_collaborator_legal"
-                        attrs="{'invisible': ['|', ('state', '!=', 'approved'), ('th_company_sign_state', 'in', ('queued', 'signing', 'signed', 'error'))]}"/>
+                        attrs="{'invisible': ['|', ('state', '!=', 'draft'), ('th_company_sign_state', 'in', ('queued', 'signing', 'signed', 'error'))]}"/>
                 <button name="action_smartca_sign_company" type="object"
                         string="Ký lại Bên A" class="btn-warning"
                         groups="th_collaborator.th_role_collaborator_legal"
-                        attrs="{'invisible': ['|', ('state', '!=', 'approved'), ('th_company_sign_state', '!=', 'error')]}"/>
+                        attrs="{'invisible': ['|', ('state', '!=', 'draft'), ('th_company_sign_state', '!=', 'error')]}"/>
             </xpath>
             <xpath expr="//div[@name='button_box']" position="inside">
                 <button name="action_view_sign_transactions" type="object"

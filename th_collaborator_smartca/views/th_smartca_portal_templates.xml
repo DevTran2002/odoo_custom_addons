@@ -3,7 +3,7 @@
     <template id="th_smartca_upload_page_inherit" inherit_id="th_collaborator.th_collaborator_upload_page_template" name="Gợi ý ký số SmartCA trên trang upload">
         <xpath expr="//form[@id='th_upload_form']" position="before">
             <t t-set="smartca_cfg" t-value="request.env['th.collaborator.smartca.config']._get_active_config()"/>
-            <t t-if="smartca_cfg and contract.state not in ('close', 'cancel', 'draft', 'legal_review', 'submitted', 'pending_sign') and contract.th_company_sign_state == 'signed' and contract.th_ctv_sign_state != 'signed'">
+            <t t-if="smartca_cfg and contract.state not in ('close', 'cancel', 'draft', 'submitted', 'pending_sign') and contract.th_company_sign_state == 'signed' and contract.th_ctv_sign_state != 'signed'">
                 <div class="alert alert-info border-0 rounded-3 mb-4 shadow-sm d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2" role="alert">
                     <div style="font-size: 0.875rem;">
                         <div style="font-weight: 600;">Ký số trực tuyến qua VNPT SmartCA</div>

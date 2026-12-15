@@ -68,8 +68,6 @@ class ThCollaboratorContract(models.Model):
     ], string='Thời hạn hợp đồng', compute='_compute_expiration_status', store=True, index=True)
     state = fields.Selection([
         ('draft', 'Dự thảo'),
-        ('legal_review', 'Chờ pháp chế duyệt'),
-        ('approved', 'Đã duyệt'),
         ('sent', 'Gửi mail'),
         ('submitted', 'Kiểm tra'),
         ('pending_sign', 'Chờ ký'),
@@ -286,7 +284,7 @@ class ThCollaboratorContract(models.Model):
     @api.onchange('th_collaborator_id')
     def _onchange_collaborator_id_sync_contact(self):
         """Hiển thị tức thì SĐT, Email, Email CC từ hồ sơ CTV khi chọn CTV trên giao diện hợp đồng."""
-        if self.th_collaborator_id and self.state in ('draft', 'legal_review'):
+        if self.th_collaborator_id and self.state == 'draft':
             self.th_phone = self.th_collaborator_id.th_phone
             self.th_email = self.th_collaborator_id.th_email
             self.th_email_cc = self.th_collaborator_id.th_email_cc
@@ -337,21 +335,12 @@ class ThCollaboratorContract(models.Model):
             elif new_state == 'cancel':
                 if not (self.env.su or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')):
                     raise AccessError(_('Chỉ Nhân viên pháp chế hoặc Quản lý mới có quyền hủy hợp đồng.'))
-            elif new_state == 'legal_review':
-                if current_state != 'draft':
-                    raise UserError(_('Hợp đồng "%s" phải ở trạng thái "Dự thảo" trước khi chuyển sang "Chờ duyệt".') % rec.name)
-                if not rec._has_company_contract_file():
-                    raise UserError(_('Không thể chuyển sang trạng thái "Chờ duyệt": Hợp đồng "%s" chưa có tệp hợp đồng do công ty tải lên.') % rec.name)
-            elif new_state == 'approved':
-                if current_state != 'legal_review':
-                    raise UserError(_('Hợp đồng "%s" phải ở trạng thái "Chờ duyệt" trước khi được phê duyệt.') % rec.name)
-                self._check_legal_approval_rights()
             elif new_state == 'mail_error':
-                if current_state not in ('approved', 'sent', 'mail_error'):
-                    raise UserError(_('Hợp đồng "%s" chưa được Bộ phận Pháp chế phê duyệt trước khi phát hành email.') % rec.name)
+                if current_state not in ('draft', 'sent', 'mail_error'):
+                    raise UserError(_('Hợp đồng "%s" không ở trạng thái hợp lệ để chuyển sang Gửi mail lỗi.') % rec.name)
             elif new_state == 'sent':
-                if current_state not in ('approved', 'mail_error'):
-                    raise UserError(_('Hợp đồng "%s" phải được Bộ phận Pháp chế phê duyệt (ở trạng thái "Đã duyệt") trước khi chuyển sang "Gửi mail".') % rec.name)
+                if current_state not in ('draft', 'mail_error'):
+                    raise UserError(_('Hợp đồng "%s" phải ở trạng thái "Dự thảo" trước khi chuyển sang "Gửi mail".') % rec.name)
                 if not rec._has_company_contract_file():
                     raise UserError(_('Không thể chuyển sang trạng thái "Gửi mail": Hợp đồng "%s" chưa có tệp hợp đồng do công ty tải lên.') % rec.name)
                 if not rec.th_email:
@@ -401,12 +390,12 @@ class ThCollaboratorContract(models.Model):
         new_state = vals.get('state')
         if contact_fields.intersection(vals.keys()) and not self.env.is_superuser():
             for rec in self:
-                if rec.state not in ('draft', 'legal_review'):
+                if rec.state != 'draft':
                     for f in contact_fields.intersection(vals.keys()):
                         if vals[f] != getattr(rec, f):
                             state_label = dict(rec._fields['state'].selection).get(rec.state, rec.state)
                             raise UserError(
-                                _('Hợp đồng "%s" đã được phê duyệt pháp chế (trạng thái: %s). Thông tin liên hệ đã được chốt cố định.')
+                                _('Hợp đồng "%s" đã được duyệt (trạng thái: %s). Thông tin liên hệ đã được chốt cố định.')
                                 % (rec.name, state_label)
                             )
 
@@ -431,13 +420,7 @@ class ThCollaboratorContract(models.Model):
                         if sync_vals:
                             super(ThCollaboratorContract, rec).write(sync_vals)
 
-        if new_state == 'approved':
-            for rec in self:
-                if old_states.get(rec.id) != 'approved':
-                    snap_vals = rec._th_prepare_contact_snapshot_vals()
-                    if snap_vals:
-                        super(ThCollaboratorContract, rec).write(snap_vals)
-        elif new_state == 'close':
+        if new_state == 'close':
             for rec in self:
                 if not rec.th_final_attachment_id:
                     final_doc = rec._th_find_final_or_ctv_doc()
@@ -451,8 +434,11 @@ class ThCollaboratorContract(models.Model):
                             body=_('Nhân sự %s đã xác nhận chuyển trạng thái sang "Gửi mail" thủ công.')
                             % (self.env.user.name or '')
                         )
-                    if rec.th_mail_error:
-                        super(ThCollaboratorContract, rec).write({'th_mail_error': False})
+                        if rec.th_mail_error:
+                            super(ThCollaboratorContract, rec).write({'th_mail_error': False})
+                        snap_vals = rec._th_prepare_contact_snapshot_vals()
+                        if snap_vals:
+                            super(ThCollaboratorContract, rec).write(snap_vals)
 
         if 'th_company_attachment_ids' in vals or 'th_self_attachment_ids' in vals or 'th_final_attachment_id' in vals:
             self._link_contract_attachments()
@@ -603,127 +589,6 @@ class ThCollaboratorContract(models.Model):
             'target': 'new',
             'context': {'dialog_size': 'extra-large'},
         }
-
-    def action_submit_legal_review(self):
-        """Chuyển hợp đồng sang trạng thái Chờ duyệt (pháp chế duyệt)."""
-        state_selection = dict(self._fields['state'].selection)
-        for rec in self:
-            if rec.th_is_readonly:
-                raise UserError(_('Hợp đồng "%s" đã khóa, không thể gửi kiểm duyệt.') % rec.name)
-            if rec.state != 'draft':
-                state_label = state_selection.get(rec.state, rec.state)
-                raise UserError(
-                    _('Hợp đồng "%s" đang ở trạng thái "%s". Chỉ hợp đồng ở trạng thái "Dự thảo" mới có thể gửi duyệt pháp chế.')
-                    % (rec.name, state_label)
-                )
-            if not rec._has_company_contract_file():
-                raise UserError(_('Không thể gửi kiểm duyệt: Hợp đồng "%s" chưa có tệp hợp đồng do công ty tải lên.') % rec.name)
-            rec.write({'state': 'legal_review'})
-            rec.message_post(body=_('Hồ sơ hợp đồng đã được chuyển sang Bộ phận Pháp chế để kiểm duyệt trước khi gửi email.'))
-
-    def action_submit_legal_review_batch(self):
-        """Gửi duyệt pháp chế hàng loạt cho các hợp đồng đang ở trạng thái Dự thảo và đã có tệp công ty."""
-        if not self:
-            raise UserError(_('Vui lòng chọn ít nhất một hợp đồng để gửi duyệt pháp chế.'))
-
-        valid_contracts = self.env['th.collaborator.contract']
-        skipped_records = []
-        state_selection = dict(self._fields['state'].selection)
-
-        for rec in self:
-            if rec.th_is_readonly:
-                skipped_records.append((rec, _('Hợp đồng đã hoàn tất hoặc đã hủy')))
-            elif rec.state != 'draft':
-                state_label = state_selection.get(rec.state, rec.state)
-                skipped_records.append((rec, _('Đang ở trạng thái "%s" (chỉ gửi duyệt từ Dự thảo)') % state_label))
-            elif not rec._has_company_contract_file():
-                skipped_records.append((rec, _('Chưa có tệp hợp đồng do công ty tải lên')))
-            else:
-                valid_contracts |= rec
-
-        if not valid_contracts:
-            skip_details = self._format_batch_skip_lines(skipped_records)
-            raise UserError(
-                _('Không có hợp đồng nào đủ điều kiện gửi duyệt pháp chế trong các bản ghi đã chọn.\n\nChi tiết các hợp đồng bị bỏ qua:\n%s')
-                % skip_details
-            )
-
-        valid_contracts.write({'state': 'legal_review'})
-        for rec in valid_contracts:
-            rec.message_post(
-                body=_('Hồ sơ hợp đồng đã được %s chuyển sang Bộ phận Pháp chế để kiểm duyệt hàng loạt trước khi gửi email.')
-                % self.env.user.name
-            )
-
-        summary_lines = [
-            _('Đã gửi duyệt pháp chế thành công %s/%s hợp đồng đã chọn.') % (len(valid_contracts), len(self))
-        ]
-        if skipped_records:
-            summary_lines.append(_('\nDanh sách hợp đồng bị bỏ qua (%s):') % len(skipped_records))
-            summary_lines.append(self._format_batch_skip_lines(skipped_records))
-
-        _logger.info(
-            'Gửi duyệt pháp chế hàng loạt: thành công %s, bỏ qua %s (uid: %s)',
-            len(valid_contracts), len(skipped_records), self.env.user.id
-        )
-
-        return {
-            'type': 'ir.actions.client',
-            'tag': 'display_notification',
-            'params': {
-                'title': _('Gửi duyệt pháp chế hàng loạt'),
-                'message': '\n'.join(summary_lines),
-                'type': 'warning' if skipped_records else 'success',
-                'sticky': bool(skipped_records),
-                'next': {'type': 'ir.actions.act_window_close'},
-            }
-        }
-
-    def action_legal_approve(self):
-        """Pháp chế chấp nhận duyệt hợp đồng đạt yêu cầu."""
-        self._check_legal_approval_rights()
-        for rec in self:
-            if rec.th_is_readonly:
-                raise UserError(_('Hợp đồng "%s" đã khóa, không thể phê duyệt.') % rec.name)
-            if rec.state != 'legal_review':
-                raise UserError(_('Hợp đồng "%s" không ở trạng thái "Chờ duyệt".') % rec.name)
-            approve_vals = {'state': 'approved'}
-            approve_vals.update(rec._th_prepare_contact_snapshot_vals())
-            rec.write(approve_vals)
-            rec.message_post(body=_(
-                'Bộ phận Pháp chế (%s) đã chấp nhận duyệt hợp đồng. Thông tin liên hệ (SĐT: %s, Email: %s, Email CC: %s) đã được chốt cố định.'
-            ) % (self.env.user.name, rec.th_phone or '', rec.th_email or '', rec.th_email_cc or _('Không có')))
-
-    def action_legal_approve_batch(self):
-        """Duyệt hàng loạt hợp đồng đang ở trạng thái Chờ duyệt và gom lô ký số Bên A hiệu quả."""
-        self._check_legal_approval_rights()
-        valid_contracts = self.filtered(lambda c: c.state == 'legal_review' and not c.th_is_readonly)
-        if not valid_contracts:
-            raise UserError(_('Không có hợp đồng nào ở trạng thái "Chờ duyệt" hợp lệ để phê duyệt.'))
-        valid_contracts.write({'state': 'approved'})
-        for rec in valid_contracts:
-            rec.message_post(body=_('Bộ phận Pháp chế (%s) đã chấp nhận duyệt hàng loạt hợp đồng đạt yêu cầu.') % self.env.user.name)
-        return {
-            'type': 'ir.actions.client',
-            'tag': 'display_notification',
-            'params': {
-                'title': _('Pháp chế duyệt hàng loạt thành công'),
-                'message': _('Đã phê duyệt chấp nhận thành công %s hợp đồng.') % len(valid_contracts),
-                'type': 'success',
-                'sticky': False,
-            }
-        }
-
-    def action_legal_reject(self):
-        """Pháp chế không chấp nhận và trả về trạng thái Dự thảo để nhân viên chỉnh sửa."""
-        self._check_legal_approval_rights()
-        for rec in self:
-            if rec.th_is_readonly:
-                raise UserError(_('Hợp đồng "%s" đã khóa, không thể thao tác.') % rec.name)
-            if rec.state != 'legal_review':
-                raise UserError(_('Hợp đồng "%s" không ở trạng thái "Chờ duyệt".') % rec.name)
-            rec.write({'state': 'draft'})
-            rec.message_post(body=_('Bộ phận Pháp chế (%s) không chấp nhận duyệt và trả về Dự thảo để nhân viên cập nhật lại.') % self.env.user.name)
 
     def action_set_close(self):
         """Quản lý chuyển hợp đồng từ Kiểm tra/Chờ ký sang trạng thái hoàn tất."""

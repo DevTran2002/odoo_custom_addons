@@ -210,7 +210,7 @@ class ThCollaboratorContractTemplate(models.Model):
         }
 
     def action_preview_docx_template(self):
-        """Trộn thử dữ liệu mẫu vào tệp Word và mở xem trước PDF hoặc HTML (dùng sudo đọc tham số LibreOffice)."""
+        """Trộn thử dữ liệu mẫu vào tệp Word và mở xem trước dạng HTML khổ A4."""
         self.ensure_one()
         self.check_access_rights('read')
         self.check_access_rule('read')
@@ -221,33 +221,9 @@ class ThCollaboratorContractTemplate(models.Model):
         rendered_bytes = th_docx_helper.render_docx_template(
             base64.b64decode(raw_b64), self._get_sample_render_context()
         )
-        custom_lo = self.env['ir.config_parameter'].sudo().get_param('th_collaborator.libreoffice_path')
-        if th_docx_helper.find_libreoffice_binary(custom_lo):
-            pdf_bytes = th_docx_helper.convert_docx_to_pdf(rendered_bytes, custom_lo)
-            old_previews = self.env['ir.attachment'].sudo().search([
-                ('res_model', '=', self._name),
-                ('res_id', '=', self.id),
-                ('name', '=like', 'Xem_thu_%.pdf'),
-            ])
-            if old_previews:
-                old_previews.unlink()
-            att = self.env['ir.attachment'].sudo().create({
-                'name': f'Xem_thu_{self.th_code or self.id}.pdf',
-                'type': 'binary',
-                'datas': base64.b64encode(pdf_bytes),
-                'mimetype': 'application/pdf',
-                'res_model': self._name,
-                'res_id': self.id,
-            })
-            return {
-                'type': 'ir.actions.act_url',
-                'url': f'/web/content/{att.id}?download=false',
-                'target': 'new',
-            }
-
         preview_html = th_docx_helper.extract_docx_preview_html(rendered_bytes)
         wizard = self.env['th.collaborator.contract.preview.wizard'].create({
-            'th_title': _('Xem thử mẫu: %s (chế độ HTML do máy chủ chưa cài LibreOffice)') % self.name,
+            'th_title': _('Xem thử mẫu: %s') % self.name,
             'th_preview_html': self.env['th.collaborator.contract.preview.wizard']._wrap_in_a4_paper(preview_html, self.name),
         })
         return {

@@ -602,7 +602,7 @@ class ThCollaboratorSignTransaction(models.Model):
     def _job_send_ctv_invite_mail(self, contract_id):
         """Job tách riêng gửi email mời CTV ký số VNPT SmartCA sau khi Bên A ký xong (dùng sudo cho worker)."""
         contract = self.env['th.collaborator.contract'].sudo().browse(contract_id).exists()
-        if not contract or contract.state not in ('approved', 'mail_error'):
+        if not contract or contract.state not in ('draft', 'mail_error'):
             return
         if contract.th_company_sign_state != 'signed':
             return

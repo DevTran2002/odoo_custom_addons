@@ -276,9 +276,9 @@ class ThCollaboratorContractBatchWizard(models.TransientModel):
                 unmatched_errors.append(_('%s: Hợp đồng "%s" đã Hoàn tất hoặc Đã hủy, không thể thao tác tệp.') % (att.name, contract.name))
                 continue
 
-            if self.th_contract_type == 'company' and contract.state not in ('draft', 'legal_review'):
+            if self.th_contract_type == 'company' and contract.state != 'draft':
                 state_label = dict(contract._fields['state'].selection).get(contract.state, contract.state)
-                unmatched_errors.append(_('%s: Hợp đồng "%s" đang ở trạng thái "%s". Chỉ được thao tác tệp công ty khi ở Dự thảo hoặc Chờ pháp chế duyệt.') % (
+                unmatched_errors.append(_('%s: Hợp đồng "%s" đang ở trạng thái "%s". Chỉ được thao tác tệp công ty khi ở Dự thảo.') % (
                     att.name, contract.name, state_label
                 ))
                 continue

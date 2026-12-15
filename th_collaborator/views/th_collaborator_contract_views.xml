@@ -33,8 +33,7 @@
                 <field name="th_has_self_file" invisible="1"/>
                 <field name="th_has_final_file" invisible="1"/>
                 <field name="state" widget="badge"
-                       decoration-info="state == 'legal_review'"
-                       decoration-primary="state in ('approved', 'sent')"
+                       decoration-primary="state == 'sent'"
                        decoration-warning="state in ('submitted', 'pending_sign')"
                        decoration-success="state == 'close'"
                        decoration-danger="state in ('cancel', 'mail_error')"/>
@@ -103,7 +102,7 @@
                                 <div class="o_kanban_record_bottom mt-2">
                                     <div class="oe_kanban_bottom_left">
                                         <field name="state" widget="label_selection"
-                                               options="{'classes': {'draft': 'default', 'legal_review': 'info', 'approved': 'primary', 'sent': 'primary', 'submitted': 'warning', 'pending_sign': 'warning', 'close': 'success', 'cancel': 'danger', 'mail_error': 'danger'}}"/>
+                                               options="{'classes': {'draft': 'default', 'sent': 'primary', 'submitted': 'warning', 'pending_sign': 'warning', 'close': 'success', 'cancel': 'danger', 'mail_error': 'danger'}}"/>
                                     </div>
                                     <div class="oe_kanban_bottom_right">
                                         <field name="user_id" widget="many2one_avatar_user"/>
@@ -137,10 +136,10 @@
                             attrs="{'invisible': [('th_can_preview', '=', False)]}"/>
                     <button name="action_open_upload_document_wizard" type="object"
                             string="Upload hợp đồng" class="oe_highlight" icon="fa-upload"
-                            attrs="{'invisible': ['|', ('state', 'not in', ('draft', 'legal_review')), '|', ('th_is_readonly', '=', True), ('th_has_company_file', '=', True)]}"/>
+                            attrs="{'invisible': ['|', ('state', '!=', 'draft'), '|', ('th_is_readonly', '=', True), ('th_has_company_file', '=', True)]}"/>
                     <button name="action_open_upload_document_wizard" type="object"
                             string="Upload bổ sung" class="btn-secondary" icon="fa-upload"
-                            attrs="{'invisible': ['|', ('state', 'not in', ('draft', 'legal_review')), '|', ('th_is_readonly', '=', True), ('th_has_company_file', '=', False)]}"/>
+                            attrs="{'invisible': ['|', ('state', '!=', 'draft'), '|', ('th_is_readonly', '=', True), ('th_has_company_file', '=', False)]}"/>
                     <button name="action_open_upload_document_wizard" type="object"
                             string="Upload bản 2 chữ ký" class="oe_highlight" icon="fa-upload"
                             attrs="{'invisible': ['|', ('state', 'not in', ('submitted', 'pending_sign')), '|', ('th_is_readonly', '=', True), ('th_has_final_file', '=', True)]}"/>
@@ -148,19 +147,8 @@
                             string="Upload bản 2 chữ ký" class="btn-secondary" icon="fa-upload"
                             attrs="{'invisible': ['|', ('state', 'not in', ('submitted', 'pending_sign')), '|', ('th_is_readonly', '=', True), ('th_has_final_file', '=', False)]}"/>
 
-                    <button name="action_submit_legal_review" type="object" string="Gửi duyệt" class="oe_highlight" icon="fa-paper-plane"
-                            attrs="{'invisible': ['|', ('state', '!=', 'draft'), '|', ('th_is_readonly', '=', True), ('th_has_company_file', '=', False)]}"/>
-
-                    <field name="th_can_legal_approve" invisible="1"/>
-
-                    <button name="action_legal_approve" type="object" string="Pháp chế duyệt" class="oe_highlight" icon="fa-check"
-                            attrs="{'invisible': ['|', ('state', '!=', 'legal_review'), '|', ('th_is_readonly', '=', True), ('th_can_legal_approve', '=', False)]}"/>
-
-                    <button name="action_legal_reject" type="object" string="Từ chối" class="btn-secondary" icon="fa-times"
-                            attrs="{'invisible': ['|', ('state', '!=', 'legal_review'), '|', ('th_is_readonly', '=', True), ('th_can_legal_approve', '=', False)]}"/>
-
                     <button name="th_action_send_contract_mail" type="object" string="Gửi mail hợp đồng" class="oe_highlight" icon="fa-envelope"
-                            attrs="{'invisible': ['|', ('state', '!=', 'approved'), '|', ('th_is_readonly', '=', True), ('th_has_company_file', '=', False)]}"/>
+                            attrs="{'invisible': ['|', ('state', '!=', 'draft'), '|', ('th_is_readonly', '=', True), ('th_has_company_file', '=', False)]}"/>
 
                     <button name="th_action_send_contract_mail" type="object" string="Gửi lại mail" class="oe_highlight" icon="fa-envelope"
                             attrs="{'invisible': ['|', ('state', '!=', 'mail_error'), ('th_is_readonly', '=', True)]}"/>
@@ -187,7 +175,7 @@
                             attrs="{'invisible': [('state', '!=', 'mail_error')]}"/>
 
                     <field name="state" widget="statusbar"
-                           statusbar_visible="draft,legal_review,approved,sent,submitted,pending_sign,close"
+                           statusbar_visible="draft,sent,submitted,pending_sign,close"
                            readonly="1"/>
                 </header>
                 <sheet>
@@ -260,7 +248,7 @@
                             <field name="date_end" required="1"
                                    attrs="{'readonly': [('th_is_info_readonly', '=', True)]}"/>
                             <field name="th_completion_deadline"
-                                   attrs="{'readonly': [('th_is_readonly', '=', True)], 'required': [('state', '=', 'approved')]}"/>
+                                   attrs="{'readonly': [('th_is_readonly', '=', True)]}"/>
                             <field name="th_expiration_status"/>
                             <field name="th_is_signed" readonly="1"/>
                             <field name="th_mail_sent_date" readonly="1"/>
@@ -321,8 +309,6 @@
                 <field name="user_id"/>
                 <field name="th_batch_date"/>
                 <filter name="filter_state_draft" string="Dự thảo" domain="[('state', '=', 'draft')]"/>
-                <filter name="filter_state_legal_review" string="Chờ duyệt (Pháp chế)" domain="[('state', '=', 'legal_review')]"/>
-                <filter name="filter_state_approved" string="Đã duyệt" domain="[('state', '=', 'approved')]"/>
                 <filter name="filter_state_sent" string="Gửi mail (Đã gửi)" domain="[('state', '=', 'sent')]"/>
                 <filter name="filter_state_submitted" string="Chờ duyệt (CTV nộp)" domain="[('state', '=', 'submitted')]"/>
                 <filter name="filter_state_pending_sign" string="Chờ ký" domain="[('state', '=', 'pending_sign')]"/>
@@ -330,7 +316,7 @@
                 <filter name="filter_state_mail_error" string="Gửi mail lỗi" domain="[('state', '=', 'mail_error')]"/>
                 <filter name="filter_state_cancel" string="Đã hủy" domain="[('state', '=', 'cancel')]"/>
                 <separator/>
-                <filter name="filter_not_sent" string="Chưa gửi mail" domain="[('state', 'in', ('draft', 'legal_review', 'approved'))]"/>
+                <filter name="filter_not_sent" string="Chưa gửi mail" domain="[('state', '=', 'draft')]"/>
                 <filter name="filter_mail_sent" string="Đã gửi mail" domain="[('state', '=', 'sent')]"/>
                 <filter name="filter_mail_error" string="Lỗi gửi mail" domain="['|', ('state', '=', 'mail_error'), ('th_mail_error', '!=', False)]"/>
                 <separator/>
@@ -382,31 +368,6 @@
         <field name="state">code</field>
         <field name="code">
 records.action_set_cancel()
-        </field>
-    </record>
-
-    <!-- Server Action: Gửi duyệt pháp chế hàng loạt -->
-    <record id="action_th_collaborator_contract_submit_legal_review_batch" model="ir.actions.server">
-        <field name="name">Gửi duyệt pháp chế hàng loạt</field>
-        <field name="model_id" ref="model_th_collaborator_contract"/>
-        <field name="binding_model_id" ref="model_th_collaborator_contract"/>
-        <field name="binding_view_types">list</field>
-        <field name="state">code</field>
-        <field name="code">
-action = records.action_submit_legal_review_batch()
-        </field>
-    </record>
-
-    <!-- Server Action: Pháp chế duyệt hàng loạt -->
-    <record id="action_th_collaborator_contract_legal_approve_batch" model="ir.actions.server">
-        <field name="name">Pháp chế duyệt hàng loạt</field>
-        <field name="model_id" ref="model_th_collaborator_contract"/>
-        <field name="binding_model_id" ref="model_th_collaborator_contract"/>
-        <field name="binding_view_types">list</field>
-        <field name="groups_id" eval="[(4, ref('th_collaborator.th_role_collaborator_legal'))]"/>
-        <field name="state">code</field>
-        <field name="code">
-action = records.action_legal_approve_batch()
         </field>
     </record>
 

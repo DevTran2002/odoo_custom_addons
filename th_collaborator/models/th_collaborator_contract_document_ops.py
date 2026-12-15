@@ -116,7 +116,7 @@ class ThCollaboratorContractDocumentOps(models.Model):
         if self.th_is_readonly:
             raise UserError(_('Hợp đồng đã ở trạng thái Hoàn tất hoặc Đã hủy, không thể tải lên thêm tệp.'))
         default_doc_type = 'final_signed' if self.state in ('submitted', 'pending_sign') else False
-        if not default_doc_type and self.state in ('draft', 'legal_review'):
+        if not default_doc_type and self.state == 'draft':
             type_names = ' '.join(self.th_contract_type_ids.mapped('name') or []).lower()
             if any(k in type_names for k in ('chưa ký', 'chua ky')) or self.th_contract_flow == 'raw_template':
                 default_doc_type = 'company_raw'

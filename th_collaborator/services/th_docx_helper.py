@@ -2,14 +2,9 @@
 import html
 import io
 import logging
-import os
 import re
-import shutil
-import subprocess
-import tempfile
 import zipfile
 from copy import deepcopy
-from pathlib import Path
 
 from jinja2.sandbox import SandboxedEnvironment
 from odoo import _
@@ -259,78 +254,6 @@ def render_docx_template(docx_bytes, context_vals):
     out = io.BytesIO()
     doc.save(out)
     return out.getvalue()
-
-
-def find_libreoffice_binary(custom_path=None):
-    """Tìm đường dẫn tệp thực thi soffice của LibreOffice trên Windows hoặc Linux (kiểm tra tên tệp hợp lệ)."""
-    candidates = []
-    if custom_path:
-        base_name = os.path.basename(str(custom_path).strip()).lower()
-        if base_name in ('soffice', 'soffice.exe', 'libreoffice', 'libreoffice.exe'):
-            candidates.append(custom_path)
-    for cmd in ('soffice', 'libreoffice'):
-        found = shutil.which(cmd)
-        if found:
-            candidates.append(found)
-    candidates.extend([
-        r'C:\Program Files\LibreOffice\program\soffice.exe',
-        r'C:\Program Files (x86)\LibreOffice\program\soffice.exe',
-        '/usr/bin/soffice',
-        '/usr/bin/libreoffice',
-    ])
-    for path in candidates:
-        if path and os.path.isfile(path):
-            return path
-    return False
-
-
-def convert_docx_to_pdf(docx_bytes, custom_soffice_path=None):
-    """Chuyển đổi tệp .docx sang PDF thông qua LibreOffice Headless với profile cô lập cho đa tiến trình."""
-    _validate_docx_bytes(docx_bytes)
-    soffice_bin = find_libreoffice_binary(custom_soffice_path)
-    if not soffice_bin:
-        raise UserError(_(
-            'Không tìm thấy phần mềm LibreOffice (soffice) trên máy chủ để kết xuất PDF từ file Word. '
-            'Vui lòng cài đặt LibreOffice hoặc cấu hình tham số hệ thống "th_collaborator.libreoffice_path".'
-        ))
-
-    with tempfile.TemporaryDirectory(prefix='th_docx2pdf_') as tmp_dir:
-        in_path = os.path.join(tmp_dir, 'contract.docx')
-        profile_dir = os.path.join(tmp_dir, 'lo_profile')
-        os.makedirs(profile_dir, exist_ok=True)
-        with open(in_path, 'wb') as f:
-            f.write(docx_bytes)
-
-        profile_uri = Path(profile_dir).resolve().as_uri()
-        cmd = [
-            soffice_bin,
-            f'-env:UserInstallation={profile_uri}',
-            '--headless',
-            '--norestore',
-            '--nolockcheck',
-            '--convert-to', 'pdf',
-            '--outdir', tmp_dir,
-            in_path,
-        ]
-        try:
-            proc = subprocess.run(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=60,
-                check=False,
-            )
-        except subprocess.TimeoutExpired:
-            raise UserError(_('Quá thời gian chuyển đổi tệp Word sang PDF qua LibreOffice (60 giây).'))
-
-        pdf_path = os.path.join(tmp_dir, 'contract.pdf')
-        if proc.returncode != 0 or not os.path.isfile(pdf_path):
-            err_msg = (proc.stderr or proc.stdout or b'').decode('utf-8', errors='replace')
-            _logger.error('Lỗi LibreOffice khi chuyển PDF (mã %s): %s', proc.returncode, repr(err_msg)[:300])
-            raise UserError(_('Không thể chuyển file Word sang PDF bằng LibreOffice. Vui lòng kiểm tra cấu hình hoặc định dạng tệp.'))
-
-        with open(pdf_path, 'rb') as f:
-            return f.read()
 
 
 def _render_paragraph_html(paragraph):

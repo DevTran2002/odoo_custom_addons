@@ -507,17 +507,27 @@ class ThCollaboratorContractDraft(models.Model):
             )
 
     def _action_create_official_contract(self):
-        """Kết xuất PDF chính thức và đồng bộ sang Hợp đồng CTV bằng sudo (dùng cho người duyệt cuối không có quyền ghi hợp đồng)."""
+        """Kết xuất PDF chính thức từ nội dung HTML qua QWeb/wkhtmltopdf và đồng bộ sang Hợp đồng CTV bằng sudo (dùng cho người duyệt cuối không có quyền ghi hợp đồng)."""
         self.ensure_one()
         collab = self.th_collaborator_id
 
-        if not self.th_docx_rendered_file:
-            self.action_render_from_template()
-        active_docx_b64 = self.th_docx_rendered_file
-        if not active_docx_b64:
-            raise UserError(_('Phiếu soạn "%s" chưa có tệp Word để kết xuất PDF.') % (self.name or self.th_code))
-        custom_lo = self.env['ir.config_parameter'].sudo().get_param('th_collaborator.libreoffice_path')
-        pdf_content = th_docx_helper.convert_docx_to_pdf(base64.b64decode(active_docx_b64), custom_lo)
+        if not self.th_contract_html:
+            if self.th_docx_rendered_file:
+                self.sudo().with_context(th_rendered_from_template=True).write({
+                    'th_contract_html': th_docx_helper.extract_docx_preview_html(
+                        base64.b64decode(self.th_docx_rendered_file)
+                    )
+                })
+            elif self.th_contract_template_id:
+                self.action_render_from_template()
+
+        if not self.th_contract_html:
+            raise UserError(_('Phiếu soạn "%s" chưa có nội dung HTML để kết xuất PDF.') % (self.name or self.th_code))
+
+        pdf_content, _report_format = self.env['ir.actions.report'].sudo()._render_qweb_pdf(
+            'th_collaborator.action_report_th_collaborator_contract_draft',
+            res_ids=self.ids,
+        )
         pdf_base64 = base64.b64encode(pdf_content)
 
         clean_collab_name = re.sub(r'[^\w\s-]', '', collab.name or '').strip().replace(' ', '_')
@@ -562,10 +572,11 @@ class ThCollaboratorContractDraft(models.Model):
             })
 
         update_vals = {
-            'state': 'legal_review',
+            'state': 'draft',
             'th_contract_html': self.th_contract_html,
             'th_draft_id': self.id,
         }
+        update_vals.update(contract._th_prepare_contact_snapshot_vals())
         if not contract.th_contract_template_id and self.th_contract_template_id:
             update_vals['th_contract_template_id'] = self.th_contract_template_id.id
         if not contract.date_start and self.date_start:
@@ -578,7 +589,7 @@ class ThCollaboratorContractDraft(models.Model):
         contract.write(update_vals)
 
         contract.message_post(
-            body=_("Đã hoàn tất phê duyệt nội bộ từ phiếu soạn thảo <b>%s</b>. Hợp đồng được chuyển sang Pháp chế xem xét.") % escape(self.name or ''),
+            body=_("Đã hoàn tất phê duyệt nội bộ từ phiếu soạn thảo <b>%s</b>. Hợp đồng đã được duyệt và sẵn sàng gửi email.") % escape(self.name or ''),
             message_type='comment',
             subtype_xmlid='mail.mt_note'
         )
@@ -640,7 +651,7 @@ class ThCollaboratorContractDraft(models.Model):
         }
 
     def action_preview_contract_pdf(self):
-        """Mở cửa sổ xem trước hợp đồng dạng PDF hoặc modal A4 (dùng sudo đọc tham số LibreOffice)."""
+        """Mở cửa sổ xem trước hợp đồng dạng modal A4 từ nội dung HTML."""
         self.ensure_one()
         self.check_access_rights('read')
         self.check_access_rule('read')
@@ -648,31 +659,6 @@ class ThCollaboratorContractDraft(models.Model):
             self.action_render_from_template()
 
         active_docx_b64 = self.th_docx_rendered_file
-        prefer_edited_html = bool(self.env.context.get('prefer_edited_html'))
-        custom_lo = self.env['ir.config_parameter'].sudo().get_param('th_collaborator.libreoffice_path')
-        if not prefer_edited_html and active_docx_b64 and th_docx_helper.find_libreoffice_binary(custom_lo):
-            pdf_bytes = th_docx_helper.convert_docx_to_pdf(base64.b64decode(active_docx_b64), custom_lo)
-            old_previews = self.env['ir.attachment'].sudo().search([
-                ('res_model', '=', self._name),
-                ('res_id', '=', self.id),
-                ('name', '=like', 'Xem_truoc_%.pdf'),
-            ])
-            if old_previews:
-                old_previews.unlink()
-            att = self.env['ir.attachment'].sudo().create({
-                'name': f'Xem_truoc_{self.th_code or self.id}.pdf',
-                'type': 'binary',
-                'datas': base64.b64encode(pdf_bytes),
-                'mimetype': 'application/pdf',
-                'res_model': self._name,
-                'res_id': self.id,
-            })
-            return {
-                'type': 'ir.actions.act_url',
-                'url': f'/web/content/{att.id}?download=false',
-                'target': 'new',
-            }
-
         html_content = self.th_contract_html or (
             th_docx_helper.extract_docx_preview_html(base64.b64decode(active_docx_b64)) if active_docx_b64 else ''
         )

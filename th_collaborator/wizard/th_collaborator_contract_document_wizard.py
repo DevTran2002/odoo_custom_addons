@@ -95,9 +95,9 @@ class ThCollaboratorContractDocumentWizard(models.TransientModel):
         if contract.th_is_readonly or contract.state in ('close', 'cancel'):
             raise UserError(_('Hợp đồng "%s" đã ở trạng thái Hoàn tất hoặc Đã hủy, không thể tải lên thêm tệp.') % contract.name)
 
-        if self.th_document_type in ('company_raw', 'company_signed') and contract.state not in ('draft', 'legal_review'):
+        if self.th_document_type in ('company_raw', 'company_signed') and contract.state != 'draft':
             state_label = dict(contract._fields['state'].selection).get(contract.state, contract.state)
-            raise UserError(_('Hợp đồng "%s" đang ở trạng thái "%s". Chỉ được upload tệp hợp đồng khi hợp đồng ở trạng thái Dự thảo hoặc Chờ pháp chế duyệt!') % (
+            raise UserError(_('Hợp đồng "%s" đang ở trạng thái "%s". Chỉ được upload tệp hợp đồng khi hợp đồng ở trạng thái Dự thảo!') % (
                 contract.name, state_label
             ))
 

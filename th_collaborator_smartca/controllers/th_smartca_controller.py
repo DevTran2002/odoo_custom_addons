@@ -119,7 +119,7 @@ class ThSmartCAController(http.Controller):
         has_company_signed = bool(self._get_company_signed_pdf_bytes(contract))
         is_cancelled = contract.state == 'cancel'
         is_completed = (contract.state == 'close') or (not is_cancelled and contract.th_ctv_sign_state == 'signed')
-        is_blocked_state = contract.state in ('draft', 'legal_review', 'submitted', 'pending_sign')
+        is_blocked_state = contract.state in ('draft', 'submitted', 'pending_sign')
 
         values = {
             'token': token,
@@ -140,7 +140,7 @@ class ThSmartCAController(http.Controller):
     def stream_contract_pdf(self, token, **kwargs):
         """Truyền tệp PDF hợp đồng (ưu tiên bản hoàn tất, sau đó bản công ty đã ký) để hiển thị xem trước."""
         contract = self._get_contract_by_token(token)
-        if not contract or contract.state in ('draft', 'legal_review', 'cancel'):
+        if not contract or contract.state in ('draft', 'cancel'):
             return request.not_found()
 
         pdf_bytes = False
@@ -176,7 +176,7 @@ class ThSmartCAController(http.Controller):
             return {'ok': False, 'error': _('Hợp đồng này đã bị hủy.')}
         if contract.state == 'close' or contract.th_ctv_sign_state == 'signed':
             return {'ok': False, 'error': _('Hợp đồng này đã hoàn tất ký số trước đó.')}
-        if contract.state in ('draft', 'legal_review', 'submitted', 'pending_sign'):
+        if contract.state in ('draft', 'submitted', 'pending_sign'):
             return {'ok': False, 'error': _('Hợp đồng hiện không ở trạng thái cho phép ký số.')}
         if not self._get_company_signed_pdf_bytes(contract):
             return {'ok': False, 'error': _('Hợp đồng chưa hoàn tất chữ ký số Bên A (Công ty).')}
@@ -279,7 +279,7 @@ class ThSmartCAController(http.Controller):
             return {'ok': False, 'error': _('Hợp đồng này đã bị hủy.')}
         if contract.state == 'close' or contract.th_ctv_sign_state == 'signed':
             return {'ok': False, 'error': _('Hợp đồng này đã hoàn tất ký số trước đó.')}
-        if contract.state in ('draft', 'legal_review', 'submitted', 'pending_sign'):
+        if contract.state in ('draft', 'submitted', 'pending_sign'):
             return {'ok': False, 'error': _('Hợp đồng hiện không ở trạng thái cho phép ký số.')}
 
         config = request.env['th.collaborator.smartca.config']._get_active_config()
