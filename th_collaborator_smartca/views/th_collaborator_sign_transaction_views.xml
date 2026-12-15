@@ -5,6 +5,12 @@
         <field name="model">th.collaborator.sign.transaction</field>
         <field name="arch" type="xml">
             <tree string="Lịch sử giao dịch ký số" create="false" edit="false" delete="false">
+                <header>
+                    <button name="action_manual_retry_company_sign_batch" type="object"
+                            string="Ký lại Bên A hàng loạt"
+                            groups="th_collaborator.th_role_collaborator_legal"
+                            confirm="Bạn có chắc chắn muốn xếp hàng đợi ký lại Bên A cho các hợp đồng tương ứng đã chọn không?"/>
+                </header>
                 <field name="th_requested_at"/>
                 <field name="th_doc_id"/>
                 <field name="th_contract_id"/>

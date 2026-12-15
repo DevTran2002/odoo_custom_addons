@@ -375,6 +375,18 @@ class ThCollaboratorSignTransaction(models.Model):
             raise UserError(_('Chức năng này chỉ áp dụng cho giao dịch ký số Bên A (eSeal).'))
         return self.th_contract_id.action_smartca_sign_company()
 
+    def action_manual_retry_company_sign_batch(self):
+        """Ký lại Bên A hàng loạt cho các hợp đồng tương ứng với những dòng lịch sử giao dịch đã chọn."""
+        if not self:
+            raise UserError(_('Vui lòng chọn ít nhất một giao dịch ký số để ký lại Bên A.'))
+        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')):
+            raise AccessError(_('Chỉ Nhân viên pháp chế, Quản lý hoặc Quản trị viên mới được phép ký lại Bên A.'))
+        company_txs = self.filtered(lambda tx: tx.th_sign_side == 'company' and tx.th_contract_id)
+        if not company_txs:
+            raise UserError(_('Không có giao dịch ký số Bên A (eSeal) nào trong các dòng đã chọn.'))
+        contracts = company_txs.mapped('th_contract_id')
+        return contracts.action_smartca_sign_company_batch()
+
     def _th_notify_sign_error(self, error_message):
         """Gửi activity nhắc nhở người phụ trách hợp đồng khi giao dịch ký số gặp lỗi cố định (dùng sudo cho job nền)."""
         self.ensure_one()
@@ -627,6 +639,36 @@ class ThCollaboratorSignTransaction(models.Model):
         if not pending_txs:
             return
 
+        try:
+            secrets_map = config._get_decrypted_secrets()
+        except Exception as exc:
+            pending_txs._th_mark_tx_terminal_state('failed', 'TOTP_PREPARE_ERROR', str(exc), notify=True)
+            return
+
+        ready_to_embed = self.env['th.collaborator.sign.transaction'].sudo()
+        with config._build_client() as client:
+            ready_to_embed = self._th_sign_eseal_group_with_fallback(
+                client, config, secrets_map, pending_txs, batch_uid
+            )
+
+        for tx in ready_to_embed:
+            try:
+                with self.env.cr.savepoint():
+                    tx._th_finalize_company_signed_pdf()
+                self.env.cr.commit()
+            except Exception as exc:
+                err_msg = _('Lỗi khi nhúng chữ ký Bên A vào PDF (lô %s): %s') % (batch_uid, str(exc))
+                tx._th_mark_tx_terminal_state('failed', 'PDF_EMBED_ERROR', err_msg, notify=True)
+                self.env.cr.commit()
+                continue
+            tx._th_enqueue_ctv_invite_mail_if_needed(config)
+
+    def _th_sign_eseal_group_with_fallback(self, client, config, secrets_map, tx_group, batch_uid):
+        """Gọi API ký lô eSeal và tự động chia đôi đệ quy khi gặp lỗi để cô lập đúng giao dịch lỗi, bảo toàn các giao dịch hợp lệ."""
+        ready_to_embed = self.env['th.collaborator.sign.transaction'].sudo()
+        if not tx_group:
+            return ready_to_embed
+
         sign_files = [
             {
                 'doc_id': tx.th_doc_id,
@@ -634,44 +676,56 @@ class ThCollaboratorSignTransaction(models.Model):
                 'file_type': 'pdf',
                 'sign_type': 'hash',
             }
-            for tx in pending_txs
+            for tx in tx_group
         ]
 
         try:
-            secrets_map = config._get_decrypted_secrets()
             otp_code = th_crypto_helper.generate_totp(secrets_map['eseal_totp_secret'])
         except Exception as exc:
-            pending_txs._th_mark_tx_terminal_state('failed', 'TOTP_PREPARE_ERROR', str(exc), notify=True)
-            return
+            tx_group._th_mark_tx_terminal_state('failed', 'TOTP_PREPARE_ERROR', str(exc), notify=True)
+            self.env.cr.commit()
+            return ready_to_embed
 
         batch_tx_uuid = str(uuid.uuid4())
         req_masked = ''
         resp_masked = ''
-
         try:
-            with config._build_client() as client:
-                try:
-                    res = client.sign_eseal_batch(
-                        user_id=config.th_eseal_user_id,
-                        password=secrets_map['eseal_password'],
-                        cert_serial=config.th_eseal_serial_number,
-                        sign_files=sign_files,
-                        otp=otp_code,
-                        transaction_id=batch_tx_uuid,
-                    )
-                finally:
-                    req_masked = client.last_request_masked
-                    resp_masked = client.last_response_masked
+            try:
+                res = client.sign_eseal_batch(
+                    user_id=config.th_eseal_user_id,
+                    password=secrets_map['eseal_password'],
+                    cert_serial=config.th_eseal_serial_number,
+                    sign_files=sign_files,
+                    otp=otp_code,
+                    transaction_id=batch_tx_uuid,
+                )
+            finally:
+                req_masked = client.last_request_masked
+                resp_masked = client.last_response_masked
         except SmartCAError as exc:
-            pending_txs._th_mark_tx_terminal_state(
+            if len(tx_group) > 1:
+                _logger.warning(
+                    'Lô eSeal %s (%s tài liệu) gặp lỗi [%s], tự động chia đôi để cô lập giao dịch lỗi.',
+                    batch_uid, len(tx_group), exc.code,
+                )
+                mid = len(tx_group) // 2
+                ready_to_embed |= self._th_sign_eseal_group_with_fallback(
+                    client, config, secrets_map, tx_group[:mid], batch_uid
+                )
+                ready_to_embed |= self._th_sign_eseal_group_with_fallback(
+                    client, config, secrets_map, tx_group[mid:], batch_uid
+                )
+                return ready_to_embed
+
+            tx_group._th_mark_tx_terminal_state(
                 'failed', exc.code, exc.message,
                 request_payload=req_masked, response_payload=resp_masked, notify=True,
             )
-            return
+            self.env.cr.commit()
+            return ready_to_embed
 
         signatures_map = res.get('signatures') or {}
-        ready_to_embed = self.env['th.collaborator.sign.transaction'].sudo()
-        for tx in pending_txs:
+        for tx in tx_group:
             sig_info = signatures_map.get(tx.th_doc_id)
             if not sig_info or not sig_info.get('signature_value'):
                 err_msg = _('Phản hồi lô eSeal %s từ VNPT không có chữ ký cho tài liệu %s.') % (batch_uid, tx.th_doc_id)
@@ -691,18 +745,7 @@ class ThCollaboratorSignTransaction(models.Model):
             })
             ready_to_embed |= tx
         self.env.cr.commit()
-
-        for tx in ready_to_embed:
-            try:
-                with self.env.cr.savepoint():
-                    tx._th_finalize_company_signed_pdf()
-                self.env.cr.commit()
-            except Exception as exc:
-                err_msg = _('Lỗi khi nhúng chữ ký Bên A vào PDF (lô %s): %s') % (batch_uid, str(exc))
-                tx._th_mark_tx_terminal_state('failed', 'PDF_EMBED_ERROR', err_msg, notify=True)
-                self.env.cr.commit()
-                continue
-            tx._th_enqueue_ctv_invite_mail_if_needed(config)
+        return ready_to_embed
 
     @api.model
     def _job_watchdog_company_batch(self, batch_uid):
@@ -782,12 +825,32 @@ class ThCollaboratorSignTransaction(models.Model):
             contract.message_post(body=err_detail)
 
     @api.model
-    def _job_check_ctv_sign_timeout(self, tx_id):
-        """Job hẹn giờ chạy một lần sau 315 giây để đối soát mất Webhook hoặc chốt hết hạn phiên 299 giây."""
+    def _job_check_ctv_sign_timeout(self, tx_id, attempt=1):
+        """Job hẹn giờ chạy sau 315 giây để đối soát mất Webhook, tự hẹn lại bằng queue job nếu gặp lỗi mạng tạm thời."""
         tx = self.sudo().browse(tx_id).exists()
         if not tx or tx.state != 'waiting_confirm':
             return
-        tx._th_verify_and_finalize_ctv_tx(confirm_method='cron')
+        result_state = tx._th_verify_and_finalize_ctv_tx(confirm_method='cron')
+        if result_state != 'waiting_confirm':
+            return
+
+        if attempt < 3:
+            delay_seconds = 60 * attempt
+            tx.with_delay(
+                channel='root.smartca',
+                eta=delay_seconds,
+                max_retries=1,
+                description=_('Đối soát lại giao dịch ký số Bên B %s (lần %s)') % (tx.th_doc_id, attempt + 1),
+            )._job_check_ctv_sign_timeout(tx.id, attempt=attempt + 1)
+            return
+
+        if tx.th_expired_at and fields.Datetime.now() >= tx.th_expired_at:
+            tx._th_mark_tx_terminal_state(
+                'expired',
+                'STATUS_CHECK_TIMEOUT',
+                _('Phiên chờ xác nhận ký đã hết hạn và không thể đối soát trạng thái từ VNPT do lỗi kết nối.'),
+                confirm_method='cron',
+            )
 
     def _th_finalize_ctv_signed_pdf(self, confirm_method):
         """Nhúng chữ ký Bên B theo Incremental Update, xác minh đủ 2 chữ ký trên PDF và chốt hoàn tất hợp đồng."""
