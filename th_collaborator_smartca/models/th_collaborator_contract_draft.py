@@ -22,7 +22,7 @@ class ThCollaboratorContractDraft(models.Model):
     )
     th_approval_stage = fields.Selection(
         selection_add=[('company_signed', 'Đã ký số')],
-        ondelete={'company_signed': 'set default'},
+        ondelete={'company_signed': 'set null'},
     )
 
     th_company_sign_state = fields.Selection([
