@@ -33,7 +33,7 @@ class ThCollaboratorProfile(models.Model):
     th_email_cc = fields.Char(string='Email CC', tracking=True)
     th_phone = fields.Char(string='Số điện thoại', required=True, tracking=True)
     th_phone_normalized = fields.Char(
-        string='SĐT chuẩn hoá', compute='th_compute_phone_normalized', store=True, index=True)
+        string='SĐT chuẩn hoá', compute='_th_compute_phone_normalized', store=True, index=True)
     user_id = fields.Many2one(
         'res.users', string='Người phụ trách', tracking=True,
         default=lambda self: self.env.user)

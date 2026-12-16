@@ -23,7 +23,7 @@
             <t t-set="no_header" t-value="True"/>
             <t t-set="no_footer" t-value="True"/>
 
-            <div id="smartca_portal_root" class="container py-4" style="max-width: 960px; font-family: 'Segoe UI', Roboto, Arial, sans-serif; color: #1e293b;"
+            <div id="smartca_portal_root" class="container-fluid px-3 px-md-4 py-4" style="max-width: 1440px; font-family: 'Segoe UI', Roboto, Arial, sans-serif; color: #1e293b;"
                  t-att-data-token="token if (not is_cancelled and not is_completed and smartca_enabled and has_company_signed and not is_blocked_state) else ''"
                  t-att-data-timeout="confirm_timeout_sec">
                 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
@@ -62,17 +62,17 @@
                 </div>
 
                 <div class="row g-3" t-if="has_company_signed and not is_blocked_state and not is_cancelled">
-                    <div class="col-lg-7">
+                    <div t-att-class="'col-lg-8 col-xl-9' if (not is_completed and smartca_enabled and not is_blocked_state) else 'col-12'">
                         <div class="card border-0 shadow-sm rounded-3 overflow-hidden">
                             <div class="card-header bg-white py-2 px-3 border-bottom d-flex justify-content-between align-items-center">
                                 <span class="fw-semibold small">Xem trước tệp hợp đồng PDF</span>
                                 <a t-att-href="pdf_preview_url" target="_blank" class="small text-decoration-none">Mở tab mới</a>
                             </div>
-                            <iframe t-att-src="pdf_preview_url" style="width: 100%; height: 640px; border: none;" title="Xem trước hợp đồng"/>
+                            <iframe t-att-src="pdf_preview_url" style="width: 100%; height: 80vh; min-height: 720px; border: none;" title="Xem trước hợp đồng"/>
                         </div>
                     </div>
 
-                    <div class="col-lg-5" t-if="not is_completed and smartca_enabled and not is_blocked_state">
+                    <div class="col-lg-4 col-xl-3" t-if="not is_completed and smartca_enabled and not is_blocked_state">
                         <div class="card border-0 shadow-sm rounded-3 p-3 bg-white o_wait_lazy_js" id="smartca_panel">
                             <div id="step_verify">
                                 <h6 class="fw-semibold mb-2">Bước 1: Xác thực định danh</h6>
