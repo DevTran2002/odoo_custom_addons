@@ -52,10 +52,17 @@ class ThCollaboratorContractDraft(models.Model):
         'th.collaborator.contract', string='Hợp đồng chính thức',
         readonly=True, copy=False, tracking=True)
 
+    th_raw_pdf_file = fields.Binary(
+        string='Tệp PDF hợp đồng gốc', attachment=True, copy=False, readonly=True)
+    th_raw_pdf_filename = fields.Char(
+        string='Tên tệp PDF gốc', copy=False, readonly=True)
+
     state = fields.Selection([
         ('draft', 'Dự thảo'),
         ('pending', 'Chờ duyệt'),
         ('approved', 'Đã duyệt'),
+        ('company_signed', 'Đã ký số'),
+        ('done', 'Đã tạo hợp đồng'),
         ('refused', 'Bị từ chối'),
         ('cancel', 'Đã hủy'),
     ], string='Trạng thái', default='draft', readonly=True, tracking=True)
@@ -66,6 +73,8 @@ class ThCollaboratorContractDraft(models.Model):
         ('pending_l2', 'Chờ duyệt lần 2'),
         ('pending_l3', 'Chờ duyệt lần 3'),
         ('approved', 'Đã duyệt'),
+        ('company_signed', 'Đã ký số'),
+        ('done', 'Đã tạo hợp đồng'),
         ('refused', 'Bị từ chối'),
         ('cancel', 'Đã hủy'),
     ], string='Giai đoạn xét duyệt', compute='_compute_approval_stage', store=True, index=True, tracking=True)
@@ -119,8 +128,8 @@ class ThCollaboratorContractDraft(models.Model):
         for draft in self:
             if draft.state == 'draft':
                 draft.th_approval_stage = 'draft'
-            elif draft.state == 'approved':
-                draft.th_approval_stage = 'approved'
+            elif draft.state in ('approved', 'company_signed', 'done'):
+                draft.th_approval_stage = draft.state
             elif draft.state in ('refused', 'cancel'):
                 draft.th_approval_stage = draft.state
             elif draft.state == 'pending':
@@ -179,28 +188,7 @@ class ThCollaboratorContractDraft(models.Model):
             if not rec.th_contract_type_ids:
                 raise UserError(_('Vui lòng chọn ít nhất một Loại hợp đồng cho phiếu soạn "%s".') % rec.name)
 
-            if not rec.th_contract_id and rec.th_collaborator_id:
-                base_code = rec.th_code or (self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or f"HDCTV-{rec.th_collaborator_id.id}")
-                contract_code = base_code
-                suffix = 1
-                while self.env['th.collaborator.contract'].sudo().search_count([('th_code', '=', contract_code)]):
-                    contract_code = f"{base_code}-{suffix}"
-                    suffix += 1
-
-                contract_vals = {
-                    'name': f"HĐ CTV - {rec.th_collaborator_id.name}",
-                    'th_code': contract_code,
-                    'th_collaborator_id': rec.th_collaborator_id.id,
-                    'th_contract_template_id': rec.th_contract_template_id.id if rec.th_contract_template_id else False,
-                    'th_contract_type_ids': [Command.set(rec.th_contract_type_ids.ids)],
-                    'date_start': rec.date_start,
-                    'date_end': rec.date_end,
-                    'state': 'draft',
-                    'th_draft_id': rec.id,
-                }
-                contract = self.env['th.collaborator.contract'].sudo().create(contract_vals)
-                rec.sudo().write({'th_contract_id': contract.id})
-            elif rec.th_contract_id and rec.th_contract_id.th_draft_id != rec:
+            if rec.th_contract_id and rec.th_contract_id.th_draft_id != rec:
                 rec.th_contract_id.sudo().write({'th_draft_id': rec.id})
 
             if not rec.th_contract_html and not rec.th_docx_rendered_file and rec.th_contract_template_id:
@@ -210,12 +198,16 @@ class ThCollaboratorContractDraft(models.Model):
         return records
 
     def write(self, vals):
-        """Chặn ghi trực tiếp trường hệ thống qua RPC và ghi nhận log note khi nội dung văn bản thay đổi."""
-        protected_fields = {'state', 'th_contract_id', 'th_docx_rendered_file'}
+        """Chặn ghi trực tiếp trường hệ thống qua RPC, khóa sửa HTML khi đã gửi duyệt và ghi nhận log note."""
+        protected_fields = {'state', 'th_contract_id', 'th_docx_rendered_file', 'th_raw_pdf_file', 'th_raw_pdf_filename'}
         if not self.env.su and protected_fields.intersection(vals.keys()):
             raise AccessError(_('Không được phép thay đổi trực tiếp trạng thái hoặc liên kết hệ thống của phiếu soạn.'))
 
         html_modified = 'th_contract_html' in vals
+        if html_modified and not self.env.su:
+            locked_recs = self.filtered(lambda r: r.state not in ('draft', 'refused'))
+            if locked_recs:
+                raise UserError(_('Chỉ được phép chỉnh sửa nội dung văn bản khi phiếu ở trạng thái Dự thảo hoặc Bị từ chối.'))
         old_contents = {rec.id: (rec.th_contract_html or '') for rec in self} if html_modified else {}
 
         res = super().write(vals)
@@ -497,17 +489,32 @@ class ThCollaboratorContractDraft(models.Model):
         else:
             self.sudo().write({'state': 'approved'})
             self._clear_approval_activities()
-            self._action_create_official_contract()
+            self._th_render_approved_pdf()
             self.message_post(
-                body=_("Đã hoàn tất toàn bộ quy trình phê duyệt! Hợp đồng chính thức <b>%s</b> đã được chuyển sang bộ phận Pháp chế.") % (
-                    escape(self.sudo().th_contract_id.name or self.th_code or '')
-                ),
+                body=_("Đã hoàn tất toàn bộ quy trình phê duyệt 3 cấp! Phiếu soạn sẵn sàng ký số Bên A hoặc tạo hợp đồng chính thức."),
                 message_type='comment',
                 subtype_xmlid='mail.mt_note'
             )
+            self._th_after_draft_approved()
 
-    def _action_create_official_contract(self):
-        """Kết xuất PDF chính thức từ nội dung HTML qua QWeb/wkhtmltopdf và đồng bộ sang Hợp đồng CTV bằng sudo (dùng cho người duyệt cuối không có quyền ghi hợp đồng)."""
+    def _th_after_draft_approved(self):
+        """Điểm mở rộng sau khi phiếu soạn hoàn tất duyệt 3 cấp."""
+        pass
+
+    def _th_check_can_create_official_contract(self):
+        """Kiểm tra điều kiện hợp lệ trước khi chuyển phiếu soạn sang bản ghi Hợp đồng chính thức."""
+        self.ensure_one()
+        if self.state == 'done':
+            raise UserError(_('Phiếu soạn "%s" đã được tạo hợp đồng chính thức trước đó.') % (self.th_code or self.name))
+        if self.state not in ('approved', 'company_signed'):
+            raise UserError(_('Chỉ có thể tạo hợp đồng khi phiếu soạn ở trạng thái Đã duyệt hoặc Đã ký số.'))
+
+    def _th_after_official_contract_created(self, contract):
+        """Điểm mở rộng sau khi tạo hoặc cập nhật bản ghi Hợp đồng chính thức từ phiếu soạn."""
+        pass
+
+    def _th_render_approved_pdf(self):
+        """Kết xuất và lưu tệp PDF gốc từ nội dung văn bản đã kiểm duyệt của phiếu soạn."""
         self.ensure_one()
         collab = self.th_collaborator_id
 
@@ -528,47 +535,52 @@ class ThCollaboratorContractDraft(models.Model):
             'th_collaborator.action_report_th_collaborator_contract_draft',
             res_ids=self.ids,
         )
-        pdf_base64 = base64.b64encode(pdf_content)
-
         clean_collab_name = re.sub(r'[^\w\s-]', '', collab.name or '').strip().replace(' ', '_')
         pdf_filename = f"{collab.th_phone or 'CTV'}_{clean_collab_name}_{self.th_code}.pdf"
+
+        self.sudo().write({
+            'th_raw_pdf_file': base64.b64encode(pdf_content),
+            'th_raw_pdf_filename': pdf_filename,
+        })
+        return pdf_content, pdf_filename
+
+    def _action_create_official_contract(self):
+        """Tạo mới hoặc đồng bộ bản ghi Hợp đồng CTV chính thức từ dữ liệu đã duyệt của phiếu soạn."""
+        self.ensure_one()
+        self._th_check_can_create_official_contract()
+        collab = self.th_collaborator_id
+
+        if not self.th_raw_pdf_file:
+            self._th_render_approved_pdf()
+
+        pdf_base64 = self.th_raw_pdf_file
+        pdf_filename = self.th_raw_pdf_filename or f"{self.th_code or self.id}.pdf"
 
         ContractModel = self.env['th.collaborator.contract'].sudo()
         DocModel = self.env['th.collaborator.contract.document'].sudo()
 
         contract = self.th_contract_id.sudo() if self.th_contract_id else ContractModel.browse()
-        if not contract and self.th_code:
-            contract = ContractModel.search([
-                ('th_code', '=', self.th_code),
-                ('th_collaborator_id', '=', collab.id),
-            ], limit=1)
         if not contract:
-            contract = ContractModel.search([
-                ('th_draft_id', '=', self.id),
-            ], limit=1)
+            contract = ContractModel.search([('th_draft_id', '=', self.id)], limit=1)
 
         if not contract:
-            raise UserError(_('Không tìm thấy bản ghi Hợp đồng liên kết với phiếu soạn "%s". Vui lòng kiểm tra lại liên kết hợp đồng trước khi phê duyệt.') % self.name)
-
-        existing_doc = DocModel.search([
-            ('th_contract_id', '=', contract.id),
-            ('th_document_type', '=', 'company_raw'),
-        ], limit=1)
-        if existing_doc:
-            existing_doc.write({
-                'th_file': pdf_base64,
-                'th_file_name': pdf_filename,
-                'th_notes': f"Cập nhật từ Phiếu soạn hợp đồng {self.name} sau khi hoàn tất duyệt.",
-            })
-        else:
-            DocModel.create({
-                'th_contract_id': contract.id,
-                'name': f"Hợp đồng chính thức - {self.th_code}",
-                'th_document_type': 'company_raw',
-                'th_file': pdf_base64,
-                'th_file_name': pdf_filename,
-                'th_uploaded_by': 'company',
-                'th_notes': f"Được tự động kết xuất từ Phiếu soạn hợp đồng {self.name} sau khi hoàn tất phê duyệt.",
+            base_code = self.th_code or (self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or f"HDCTV-{collab.id}")
+            contract_code = base_code
+            suffix = 1
+            while ContractModel.search_count([('th_code', '=', contract_code)]):
+                contract_code = f"{base_code}-{suffix}"
+                suffix += 1
+            contract = ContractModel.create({
+                'name': f"HĐ CTV - {collab.name}",
+                'th_code': contract_code,
+                'th_collaborator_id': collab.id,
+                'th_contract_template_id': self.th_contract_template_id.id if self.th_contract_template_id else False,
+                'th_contract_type_ids': [Command.set(self.th_contract_type_ids.ids)],
+                'date_start': self.date_start,
+                'date_end': self.date_end,
+                'state': 'draft',
+                'th_draft_id': self.id,
+                'th_contract_html': self.th_contract_html,
             })
 
         update_vals = {
@@ -588,13 +600,103 @@ class ThCollaboratorContractDraft(models.Model):
 
         contract.write(update_vals)
 
+        existing_doc = DocModel.search([
+            ('th_contract_id', '=', contract.id),
+            ('th_document_type', '=', 'company_raw'),
+        ], limit=1)
+        if existing_doc:
+            existing_doc.write({
+                'th_file': pdf_base64,
+                'th_file_name': pdf_filename,
+                'th_notes': f"Cập nhật từ Phiếu soạn hợp đồng {self.name} khi tạo hợp đồng chính thức.",
+            })
+        else:
+            DocModel.create({
+                'th_contract_id': contract.id,
+                'name': f"Hợp đồng chính thức - {self.th_code}",
+                'th_document_type': 'company_raw',
+                'th_file': pdf_base64,
+                'th_file_name': pdf_filename,
+                'th_uploaded_by': 'company',
+                'th_notes': f"Được tạo từ Phiếu soạn hợp đồng {self.name}.",
+            })
+
+        self.sudo().write({
+            'th_contract_id': contract.id,
+            'state': 'done',
+        })
+        self._th_after_official_contract_created(contract)
+
         contract.message_post(
-            body=_("Đã hoàn tất phê duyệt nội bộ từ phiếu soạn thảo <b>%s</b>. Hợp đồng đã được duyệt và sẵn sàng gửi email.") % escape(self.name or ''),
+            body=_("Đã tiếp nhận hồ sơ từ phiếu soạn thảo <b>%s</b>. Hợp đồng chính thức sẵn sàng thực hiện bước tiếp theo.") % escape(self.name or ''),
             message_type='comment',
             subtype_xmlid='mail.mt_note'
         )
+        self.message_post(
+            body=_("Đã tạo/chuyển sang Hợp đồng chính thức <b>%s</b>.") % escape(contract.th_code or contract.name or ''),
+            message_type='comment',
+            subtype_xmlid='mail.mt_note'
+        )
+        return contract
 
-        self.sudo().write({'th_contract_id': contract.id})
+    def action_create_official_contract(self):
+        """Bấm tạo Hợp đồng chính thức từ phiếu soạn đã duyệt hoặc đã ký số."""
+        self.ensure_one()
+        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')):
+            raise AccessError(_('Chỉ Nhân viên pháp chế, Quản lý hoặc Quản trị viên mới có quyền tạo hợp đồng chính thức.'))
+        contract = self._action_create_official_contract()
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Đã tạo Hợp đồng chính thức'),
+                'message': _('Hợp đồng "%s" đã được khởi tạo từ phiếu soạn.') % (contract.th_code or contract.name),
+                'type': 'success',
+                'sticky': False,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            }
+        }
+
+    def action_create_official_contract_batch(self):
+        """Tạo Hợp đồng chính thức hàng loạt cho các phiếu soạn đã chọn trên danh sách."""
+        if not self:
+            raise UserError(_('Vui lòng chọn ít nhất một phiếu soạn để tạo hợp đồng.'))
+        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')):
+            raise AccessError(_('Chỉ Nhân viên pháp chế, Quản lý hoặc Quản trị viên mới có quyền tạo hợp đồng hàng loạt.'))
+
+        created_count = 0
+        skipped = []
+        for rec in self:
+            try:
+                with self.env.cr.savepoint():
+                    rec._action_create_official_contract()
+                created_count += 1
+            except Exception as exc:
+                skipped.append((rec, str(exc)))
+
+        if not created_count:
+            details = '\n'.join(f'- {r.th_code or r.name}: {reason}' for r, reason in skipped[:10])
+            if len(skipped) > 10:
+                details += _('\n... và %s phiếu khác.') % (len(skipped) - 10)
+            raise UserError(_('Không có phiếu soạn nào đủ điều kiện tạo hợp đồng.\n%s') % details)
+
+        msg_lines = [_('Đã tạo thành công %s/%s hợp đồng chính thức.') % (created_count, len(self))]
+        if skipped:
+            msg_lines.append(_('\nCác phiếu bị bỏ qua (%s):') % len(skipped))
+            msg_lines.extend(f'- {r.th_code or r.name}: {reason}' for r, reason in skipped[:10])
+            if len(skipped) > 10:
+                msg_lines.append(_('... và %s phiếu khác.') % (len(skipped) - 10))
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Tạo hợp đồng hàng loạt'),
+                'message': '\n'.join(msg_lines),
+                'type': 'warning' if skipped else 'success',
+                'sticky': bool(skipped),
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            }
+        }
 
     def action_open_reject_wizard(self):
         """Mở popup nhập lý do từ chối phê duyệt phiếu soạn hợp đồng."""

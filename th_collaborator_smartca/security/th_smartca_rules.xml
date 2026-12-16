@@ -5,7 +5,7 @@
             <field name="name">Giao dịch ký số: Nhân viên chỉ xem giao dịch hợp đồng CTV phụ trách</field>
             <field name="model_id" ref="model_th_collaborator_sign_transaction"/>
             <field name="groups" eval="[(4, ref('th_collaborator.th_role_collaborator_officer'))]"/>
-            <field name="domain_force">['|', ('th_contract_id.th_collaborator_id.user_id', '=', user.id), ('th_contract_id.th_collaborator_id.user_id', '=', False)]</field>
+            <field name="domain_force">['|', ('th_collaborator_id.user_id', '=', user.id), ('th_collaborator_id.user_id', '=', False)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>

@@ -11,6 +11,11 @@ class ResConfigSettings(models.TransientModel):
         config_parameter='th_collaborator_smartca.auto_sign_on_approve',
         default=True,
     )
+    th_smartca_auto_create_contract_after_sign = fields.Boolean(
+        string='Tự động tạo Hợp đồng sau khi ký số Bên A',
+        config_parameter='th_collaborator_smartca.auto_create_contract_after_sign',
+        default=False,
+    )
     th_smartca_auto_send_mail_after_company_sign = fields.Boolean(
         string='Tự động gửi email mời CTV ký sau khi công ty ký xong',
         config_parameter='th_collaborator_smartca.auto_send_mail_after_company_sign',

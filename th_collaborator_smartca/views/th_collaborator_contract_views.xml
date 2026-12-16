@@ -5,17 +5,10 @@
         <field name="model">th.collaborator.contract</field>
         <field name="inherit_id" ref="th_collaborator.th_collaborator_contract_tree_view"/>
         <field name="arch" type="xml">
-            <xpath expr="//header" position="inside">
-                <button name="action_smartca_sign_company_batch" type="object"
-                        string="Ký số Bên A hàng loạt"
-                        groups="th_collaborator.th_role_collaborator_legal"
-                        confirm="Bạn có chắc chắn muốn đẩy các hợp đồng đã chọn vào hàng đợi ký số eSeal Bên A không?"/>
-            </xpath>
             <xpath expr="//field[@name='state']" position="before">
                 <field name="th_company_sign_state" string="Ký số Bên A" widget="badge" optional="show"
-                       decoration-info="th_company_sign_state in ('queued', 'signing')"
-                       decoration-success="th_company_sign_state == 'signed'"
-                       decoration-danger="th_company_sign_state == 'error'"/>
+                       decoration-muted="th_company_sign_state == 'none'"
+                       decoration-success="th_company_sign_state == 'signed'"/>
                 <field name="th_ctv_sign_state" string="Ký số Bên B" widget="badge" optional="show"
                        decoration-info="th_ctv_sign_state == 'waiting_confirm'"
                        decoration-warning="th_ctv_sign_state == 'expired'"
@@ -30,16 +23,6 @@
         <field name="model">th.collaborator.contract</field>
         <field name="inherit_id" ref="th_collaborator.th_collaborator_contract_form_view"/>
         <field name="arch" type="xml">
-            <xpath expr="//header/field[@name='state']" position="before">
-                <button name="action_smartca_sign_company" type="object"
-                        string="Ký số Bên A (eSeal)" class="oe_highlight"
-                        groups="th_collaborator.th_role_collaborator_legal"
-                        attrs="{'invisible': ['|', ('state', '!=', 'draft'), ('th_company_sign_state', 'in', ('queued', 'signing', 'signed', 'error'))]}"/>
-                <button name="action_smartca_sign_company" type="object"
-                        string="Ký lại Bên A" class="oe_highlight"
-                        groups="th_collaborator.th_role_collaborator_legal"
-                        attrs="{'invisible': ['|', ('state', '!=', 'draft'), ('th_company_sign_state', '!=', 'error')]}"/>
-            </xpath>
             <xpath expr="//div[@name='button_box']" position="inside">
                 <button name="action_view_sign_transactions" type="object"
                         class="oe_stat_button" icon="fa-pencil"
@@ -68,7 +51,6 @@
             <xpath expr="//filter[@name='filter_state_close']" position="after">
                 <separator/>
                 <filter name="filter_smartca_a_signed" string="Bên A đã ký số" domain="[('th_company_sign_state', '=', 'signed')]"/>
-                <filter name="filter_smartca_a_error" string="Lỗi ký số Bên A" domain="[('th_company_sign_state', '=', 'error')]"/>
                 <filter name="filter_smartca_b_waiting" string="Chờ CTV xác nhận App" domain="[('th_ctv_sign_state', '=', 'waiting_confirm')]"/>
             </xpath>
         </field>

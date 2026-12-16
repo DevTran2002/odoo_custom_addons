@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="th_collaborator_contract_draft_tree_smartca_inherit" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.draft.tree.smartca.inherit</field>
+        <field name="model">th.collaborator.contract.draft</field>
+        <field name="inherit_id" ref="th_collaborator.th_collaborator_contract_draft_tree_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_smartca_sign_company_batch" type="object"
+                        string="Ký số Bên A hàng loạt"
+                        groups="th_collaborator.th_role_collaborator_legal"
+                        confirm="Bạn có chắc chắn muốn đẩy các phiếu soạn đã chọn vào hàng đợi ký số eSeal Bên A không?"/>
+            </xpath>
+            <xpath expr="//field[@name='state']" position="after">
+                <field name="th_company_sign_state" string="Ký số Bên A" widget="badge" optional="show"
+                       decoration-muted="th_company_sign_state == 'none'"
+                       decoration-info="th_company_sign_state in ('queued', 'signing')"
+                       decoration-success="th_company_sign_state == 'signed'"
+                       decoration-danger="th_company_sign_state == 'error'"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="th_collaborator_contract_draft_kanban_smartca_inherit" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.draft.kanban.smartca.inherit</field>
+        <field name="model">th.collaborator.contract.draft</field>
+        <field name="inherit_id" ref="th_collaborator.th_collaborator_contract_draft_kanban_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='state']" position="after">
+                <field name="th_company_sign_state"/>
+            </xpath>
+            <xpath expr="//div[hasclass('o_kanban_record_bottom')]" position="before">
+                <div class="mt-1" t-if="record.th_company_sign_state.raw_value in ['queued', 'signing', 'error']">
+                    <span class="badge bg-info" t-if="record.th_company_sign_state.raw_value in ['queued', 'signing']">
+                        Đang ký số Bên A
+                    </span>
+                    <span class="badge bg-danger" t-if="record.th_company_sign_state.raw_value == 'error'">
+                        Lỗi ký số Bên A
+                    </span>
+                </div>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="th_collaborator_contract_draft_form_smartca_inherit" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.draft.form.smartca.inherit</field>
+        <field name="model">th.collaborator.contract.draft</field>
+        <field name="inherit_id" ref="th_collaborator.th_collaborator_contract_draft_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header/button[@name='action_create_official_contract']" position="before">
+                <field name="th_company_sign_state" invisible="1"/>
+                <button name="action_smartca_sign_company" type="object"
+                        string="Ký số Bên A (eSeal)" class="oe_highlight" icon="fa-pencil-square-o"
+                        groups="th_collaborator.th_role_collaborator_legal"
+                        attrs="{'invisible': ['|', ('state', '!=', 'approved'), ('th_company_sign_state', 'in', ('queued', 'signing', 'signed', 'error'))]}"/>
+                <button name="action_smartca_sign_company" type="object"
+                        string="Ký lại Bên A" class="oe_highlight" icon="fa-repeat"
+                        groups="th_collaborator.th_role_collaborator_legal"
+                        attrs="{'invisible': ['|', ('state', '!=', 'approved'), ('th_company_sign_state', '!=', 'error')]}"/>
+            </xpath>
+            <xpath expr="//header/button[@name='action_create_official_contract']" position="attributes">
+                <attribute name="attrs">{'invisible': ['|', ('state', 'not in', ('approved', 'company_signed')), ('th_company_sign_state', 'in', ('queued', 'signing'))]}</attribute>
+            </xpath>
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button name="action_view_sign_transactions" type="object"
+                        class="oe_stat_button" icon="fa-pencil"
+                        groups="th_collaborator.th_role_collaborator_officer"
+                        attrs="{'invisible': [('th_sign_transaction_count', '=', 0)]}">
+                    <field name="th_sign_transaction_count" widget="statinfo" string="Giao dịch ký số"/>
+                </button>
+            </xpath>
+            <xpath expr="//field[@name='th_contract_id']" position="after">
+                <field name="th_company_signed_pdf_name" invisible="1"/>
+            </xpath>
+            <xpath expr="//div[@name='th_draft_html_wrapper']" position="before">
+                <div class="alert alert-info mb-3" role="alert"
+                     attrs="{'invisible': [('th_company_sign_state', 'not in', ('queued', 'signing'))]}">
+                    <strong>Đang xử lý ký số eSeal Bên A...</strong>
+                    <span> Hệ thống đang xếp hàng đợi hoặc gọi VNPT SmartCA, vui lòng đợi hoàn tất.</span>
+                </div>
+                <div class="alert alert-danger mb-3" role="alert"
+                     attrs="{'invisible': ['|', ('state', '!=', 'approved'), ('th_company_sign_state', '!=', 'error')]}">
+                    <strong>Ký số Bên A gặp lỗi!</strong>
+                    <div class="mt-1">
+                        <field name="th_last_sign_error" readonly="1" nolabel="1"/>
+                    </div>
+                </div>
+            </xpath>
+            <xpath expr="//div[@name='th_draft_html_wrapper']" position="attributes">
+                <attribute name="attrs">{'invisible': ['|', ('th_company_signed_pdf', '!=', False), '&amp;', ('state', '=', 'done'), ('th_raw_pdf_file', '!=', False)]}</attribute>
+            </xpath>
+            <xpath expr="//div[@name='th_draft_raw_pdf_wrapper']" position="attributes">
+                <attribute name="attrs">{'invisible': ['|', ('th_company_signed_pdf', '!=', False), '|', ('state', '!=', 'done'), ('th_raw_pdf_file', '=', False)]}</attribute>
+            </xpath>
+            <xpath expr="//div[@name='th_draft_raw_pdf_wrapper']" position="after">
+                <div name="th_draft_signed_pdf_wrapper" class="mt-3"
+                     attrs="{'invisible': [('th_company_signed_pdf', '=', False)]}">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="badge bg-success">Bản hợp đồng đã ký số Bên A (eSeal)</span>
+                    </div>
+                    <field name="th_company_signed_pdf" widget="pdf_viewer" filename="th_company_signed_pdf_name" nolabel="1"/>
+                </div>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="th_collaborator_contract_draft_search_smartca_inherit" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.draft.search.smartca.inherit</field>
+        <field name="model">th.collaborator.contract.draft</field>
+        <field name="inherit_id" ref="th_collaborator.th_collaborator_contract_draft_search_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//filter[@name='filter_state_done']" position="after">
+                <separator/>
+                <filter name="filter_smartca_signing" string="Đang xử lý ký số" domain="[('th_company_sign_state', 'in', ('queued', 'signing'))]"/>
+                <filter name="filter_smartca_error" string="Lỗi ký số Bên A" domain="[('th_company_sign_state', '=', 'error')]"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

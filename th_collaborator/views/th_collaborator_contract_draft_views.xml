@@ -27,7 +27,7 @@
                                         <field name="th_code"/>
                                     </strong>
                                     <field name="th_approval_stage" widget="label_selection"
-                                           options="{'classes': {'draft': 'secondary', 'pending_l1': 'warning', 'pending_l2': 'warning', 'pending_l3': 'warning', 'approved': 'success', 'refused': 'danger', 'cancel': 'dark'}}"/>
+                                           options="{'classes': {'draft': 'secondary', 'pending_l1': 'warning', 'pending_l2': 'warning', 'pending_l3': 'warning', 'approved': 'success', 'company_signed': 'info', 'done': 'primary', 'refused': 'danger', 'cancel': 'dark'}}"/>
                                 </div>
                                 <div class="fw-bold text-dark mb-1" style="font-size: 14px;">
                                     <field name="name"/>
@@ -70,6 +70,12 @@
         <field name="model">th.collaborator.contract.draft</field>
         <field name="arch" type="xml">
             <tree string="Danh sách soạn hợp đồng CTV" sample="1" create="false">
+                <header>
+                    <button name="action_create_official_contract_batch" type="object"
+                            string="Tạo hợp đồng hàng loạt"
+                            groups="th_collaborator.th_role_collaborator_legal"
+                            confirm="Bạn có chắc chắn muốn tạo Hợp đồng chính thức cho các phiếu soạn đã chọn không?"/>
+                </header>
                 <field name="th_code"/>
                 <field name="name"/>
                 <field name="th_collaborator_id"/>
@@ -81,11 +87,15 @@
                        decoration-muted="th_approval_stage == 'draft'"
                        decoration-warning="th_approval_stage in ('pending_l1', 'pending_l2', 'pending_l3')"
                        decoration-success="th_approval_stage == 'approved'"
+                       decoration-info="th_approval_stage == 'company_signed'"
+                       decoration-primary="th_approval_stage == 'done'"
                        decoration-danger="th_approval_stage in ('refused', 'cancel')"/>
                 <field name="state" widget="badge" optional="hide"
                        decoration-muted="state == 'draft'"
                        decoration-warning="state == 'pending'"
                        decoration-success="state == 'approved'"
+                       decoration-info="state == 'company_signed'"
+                       decoration-primary="state == 'done'"
                        decoration-danger="state in ('refused', 'cancel')"/>
                 <field name="th_current_approver_id" optional="show"/>
                 <field name="th_user_status" optional="show"/>
@@ -131,7 +141,14 @@
                     <button name="action_reset_to_draft" type="object" string="Sửa lại phiếu soạn" class="oe_highlight" icon="fa-pencil"
                             attrs="{'invisible': [('state', '!=', 'refused')]}"/>
 
-                    <field name="state" widget="statusbar" statusbar_visible="draft,pending,approved"/>
+                    <!-- Tạo hợp đồng chính thức (Phase 1 hoặc sau khi ký số Bên A) -->
+                    <button name="action_create_official_contract" type="object" string="Tạo hợp đồng"
+                            class="btn-primary" icon="fa-file-text-o"
+                            groups="th_collaborator.th_role_collaborator_legal"
+                            attrs="{'invisible': [('state', 'not in', ('approved', 'company_signed'))]}"
+                            confirm="Bạn có chắc chắn muốn tạo bản ghi Hợp đồng chính thức từ phiếu soạn này không?"/>
+
+                    <field name="state" widget="statusbar" statusbar_visible="draft,pending,approved,company_signed,done"/>
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
@@ -150,11 +167,19 @@
 
 
                     <field name="th_docx_rendered_file" invisible="1"/>
+                    <field name="th_raw_pdf_file" invisible="1"/>
+                    <field name="th_raw_pdf_filename" invisible="1"/>
                     <field name="th_contract_id" invisible="1"/>
 
-                    <div class="o_contract_editor_full_wrapper mt-3" style="min-height: 650px;">
-                        <field name="th_contract_html" widget="html" nolabel="1" readonly="1"
+                    <div name="th_draft_html_wrapper" class="o_contract_editor_full_wrapper mt-3" style="min-height: 650px;"
+                         attrs="{'invisible': [('state', '=', 'done'), ('th_raw_pdf_file', '!=', False)]}">
+                        <field name="th_contract_html" widget="html" nolabel="1"
+                               attrs="{'readonly': [('state', 'not in', ('draft', 'refused'))]}"
                                options="{'collaborative': false, 'style-inline': true, 'sandboxedPreview': true}"/>
+                    </div>
+                    <div name="th_draft_raw_pdf_wrapper" class="mt-3"
+                         attrs="{'invisible': ['|', ('state', '!=', 'done'), ('th_raw_pdf_file', '=', False)]}">
+                        <field name="th_raw_pdf_file" widget="pdf_viewer" filename="th_raw_pdf_filename" nolabel="1"/>
                     </div>
                 </sheet>
                 <div class="oe_chatter">
@@ -184,6 +209,8 @@
                 <filter name="filter_stage_pending_l3" string="Chờ duyệt L3" domain="[('th_approval_stage', '=', 'pending_l3')]"/>
                 <filter name="filter_state_refused" string="Bị từ chối" domain="[('state', '=', 'refused')]"/>
                 <filter name="filter_state_approved" string="Đã duyệt" domain="[('state', '=', 'approved')]"/>
+                <filter name="filter_state_company_signed" string="Đã ký số" domain="[('state', '=', 'company_signed')]"/>
+                <filter name="filter_state_done" string="Đã tạo hợp đồng" domain="[('state', '=', 'done')]"/>
                 <group expand="0" string="Gom nhóm theo">
                     <filter string="Giai đoạn xét duyệt" name="group_by_approval_stage" context="{'group_by': 'th_approval_stage'}"/>
                     <filter string="Phòng ban" name="group_by_department" context="{'group_by': 'th_department_id'}"/>

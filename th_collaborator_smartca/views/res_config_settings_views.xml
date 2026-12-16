@@ -16,7 +16,19 @@
                         <div class="o_setting_right_pane">
                             <label for="th_smartca_auto_sign_on_approve"/>
                             <div class="text-muted">
-                                Đẩy hợp đồng vào hàng đợi ký số Bên A ngay khi duyệt dự thảo hợp đồng.
+                                Đẩy phiếu soạn vào hàng đợi ký số Bên A ngay sau khi hoàn tất duyệt 3 cấp.
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-12 col-lg-6 o_setting_box">
+                        <div class="o_setting_left_pane">
+                            <field name="th_smartca_auto_create_contract_after_sign"/>
+                        </div>
+                        <div class="o_setting_right_pane">
+                            <label for="th_smartca_auto_create_contract_after_sign"/>
+                            <div class="text-muted">
+                                Tự động chuyển sang tạo Hợp đồng chính thức ngay sau khi phiếu soạn ký số Bên A thành công.
                             </div>
                         </div>
                     </div>
@@ -28,7 +40,7 @@
                         <div class="o_setting_right_pane">
                             <label for="th_smartca_auto_send_mail_after_company_sign"/>
                             <div class="text-muted">
-                                Gửi email mời cộng tác viên ký số ngay sau khi công ty hoàn tất ký Bên A.
+                                Tự động gửi email mời cộng tác viên ký số ngay khi Hợp đồng đã ký Bên A được tạo.
                             </div>
                         </div>
                     </div>

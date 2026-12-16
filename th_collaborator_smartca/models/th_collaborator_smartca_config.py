@@ -105,6 +105,8 @@ class ThCollaboratorSmartCAConfig(models.Model):
 
     th_auto_sign_on_approve = fields.Boolean(
         string='Tự động ký Bên A khi duyệt hợp đồng', default=True, tracking=True)
+    th_auto_create_contract_after_sign = fields.Boolean(
+        string='Tự động tạo Hợp đồng sau khi ký số Bên A', default=False, tracking=True)
     th_auto_send_mail_after_company_sign = fields.Boolean(
         string='Tự động gửi email mời CTV ký sau khi công ty ký xong', default=True, tracking=True)
     th_auto_close_after_ctv_sign = fields.Boolean(

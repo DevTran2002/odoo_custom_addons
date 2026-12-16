@@ -24,12 +24,21 @@ class ThCollaboratorSignTransaction(models.Model):
     _order = 'id desc'
     _rec_name = 'th_doc_id'
 
+    th_draft_id = fields.Many2one(
+        'th.collaborator.contract.draft', string='Phiếu soạn hợp đồng',
+        ondelete='cascade', index=True, readonly=True)
     th_contract_id = fields.Many2one(
         'th.collaborator.contract', string='Hợp đồng CTV',
-        required=True, ondelete='cascade', index=True, readonly=True)
+        required=False, ondelete='cascade', index=True, readonly=True)
     th_collaborator_id = fields.Many2one(
         'th.collaborator.profile', string='Cộng tác viên',
-        related='th_contract_id.th_collaborator_id', store=True, index=True)
+        compute='_compute_collaborator_id', store=True, index=True)
+
+    @api.depends('th_contract_id.th_collaborator_id', 'th_draft_id.th_collaborator_id')
+    def _compute_collaborator_id(self):
+        """Xác định cộng tác viên từ hợp đồng chính thức hoặc phiếu soạn hợp đồng liên kết."""
+        for rec in self:
+            rec.th_collaborator_id = rec.th_contract_id.th_collaborator_id or rec.th_draft_id.th_collaborator_id
     th_config_id = fields.Many2one(
         'th.collaborator.smartca.config', string='Cấu hình SmartCA',
         ondelete='restrict', index=True, readonly=True,
@@ -112,12 +121,20 @@ class ThCollaboratorSignTransaction(models.Model):
     ]
 
     def _auto_init(self):
-        """Khởi tạo Partial Unique Index khóa cứng ở PostgreSQL không cho tạo 2 giao dịch đang chạy cùng hợp đồng và chiều ký."""
+        """Khởi tạo Partial Unique Index tách riêng khóa chống ký trùng theo chiều Bên A (phiếu soạn) và Bên B (hợp đồng)."""
         res = super()._auto_init()
         self.env.cr.execute("""
-            CREATE UNIQUE INDEX IF NOT EXISTS th_collaborator_sign_tx_active_uniq
-            ON th_collaborator_sign_transaction (th_contract_id, th_sign_side)
-            WHERE state IN ('queued', 'processing', 'retry_waiting', 'waiting_confirm')
+            DROP INDEX IF EXISTS th_collaborator_sign_tx_active_uniq;
+            CREATE UNIQUE INDEX IF NOT EXISTS th_collaborator_sign_tx_active_company_uniq
+            ON th_collaborator_sign_transaction (th_draft_id)
+            WHERE th_sign_side = 'company'
+              AND th_draft_id IS NOT NULL
+              AND state IN ('queued', 'processing', 'retry_waiting', 'waiting_confirm');
+            CREATE UNIQUE INDEX IF NOT EXISTS th_collaborator_sign_tx_active_ctv_uniq
+            ON th_collaborator_sign_transaction (th_contract_id)
+            WHERE th_sign_side = 'ctv'
+              AND th_contract_id IS NOT NULL
+              AND state IN ('queued', 'processing', 'retry_waiting', 'waiting_confirm');
         """)
         return res
 
@@ -144,6 +161,14 @@ class ThCollaboratorSignTransaction(models.Model):
     def _th_try_advisory_lock(self, contract_id, sign_side):
         """Lấy khóa tư vấn PostgreSQL cấp transaction để tuần tự hóa thao tác ký và đối soát trên một hợp đồng."""
         lock_key = f'th_smartca_{contract_id}_{sign_side}'
+        self.env.cr.execute('SELECT pg_try_advisory_xact_lock(hashtext(%s))', (lock_key,))
+        row = self.env.cr.fetchone()
+        return bool(row and row[0])
+
+    @api.model
+    def _th_try_advisory_lock_draft(self, draft_id, sign_side='company'):
+        """Lấy khóa tư vấn PostgreSQL cấp transaction để tuần tự hóa thao tác ký Bên A trên một phiếu soạn."""
+        lock_key = f'th_smartca_draft_{draft_id}_{sign_side}'
         self.env.cr.execute('SELECT pg_try_advisory_xact_lock(hashtext(%s))', (lock_key,))
         row = self.env.cr.fetchone()
         return bool(row and row[0])
@@ -185,20 +210,26 @@ class ThCollaboratorSignTransaction(models.Model):
                 vals['th_response_payload'] = response_payload
             tx.write(vals)
 
-            contract_vals = {}
-            if tx.th_sign_side == 'company':
-                contract_vals['th_company_sign_state'] = 'error'
-            else:
-                contract_vals['th_ctv_sign_state'] = contract_state_map.get(state, 'error')
-            contract = tx.th_contract_id.sudo()
-            contract.write(contract_vals)
             side_label = _('Bên A') if tx.th_sign_side == 'company' else _('Bên B')
             status_label = state_label_map.get(state, state)
             code_suffix = f' [{error_code}]' if error_code else ''
             detail = error_message or _('Không có chi tiết bổ sung.')
-            contract.message_post(
-                body=_('Ký số %s (%s)%s: %s') % (side_label, status_label, code_suffix, detail)
-            )
+
+            if tx.th_sign_side == 'company':
+                draft = tx.th_draft_id.sudo()
+                if draft and draft.state == 'approved':
+                    draft.write({'th_company_sign_state': 'error'})
+                target_record = draft or tx.th_contract_id.sudo()
+            else:
+                contract = tx.th_contract_id.sudo()
+                if contract:
+                    contract.write({'th_ctv_sign_state': contract_state_map.get(state, 'error')})
+                target_record = contract
+
+            if target_record:
+                target_record.message_post(
+                    body=_('Ký số %s (%s)%s: %s') % (side_label, status_label, code_suffix, detail)
+                )
             if notify and error_message:
                 tx._th_notify_sign_error(error_message)
         self._th_cancel_finished_batch_watchdogs()
@@ -281,7 +312,7 @@ class ThCollaboratorSignTransaction(models.Model):
         })
 
     @api.model
-    def _th_reclaim_stale_processing(self, contract_ids=None, max_age_minutes=10):
+    def _th_reclaim_stale_processing(self, contract_ids=None, draft_ids=None, max_age_minutes=10):
         """Thu hồi các giao dịch bị kẹt ở trạng thái processing quá thời hạn do worker ngắt đột ngột."""
         cutoff = fields.Datetime.now() - timedelta(minutes=max_age_minutes)
         domain = [
@@ -290,6 +321,8 @@ class ThCollaboratorSignTransaction(models.Model):
         ]
         if contract_ids:
             domain.append(('th_contract_id', 'in', list(contract_ids)))
+        if draft_ids:
+            domain.append(('th_draft_id', 'in', list(draft_ids)))
         stale_txs = self.sudo().search(domain)
         if stale_txs:
             msg = _('Giao dịch ký số bị gián đoạn quá %s phút và đã được hệ thống thu hồi để cho phép ký lại.') % max_age_minutes
@@ -297,7 +330,7 @@ class ThCollaboratorSignTransaction(models.Model):
         return len(stale_txs)
 
     @api.model
-    def _th_reclaim_dead_queue_transactions(self, contract_ids=None):
+    def _th_reclaim_dead_queue_transactions(self, contract_ids=None, draft_ids=None):
         """Thu hồi ngay các giao dịch ký Bên A đang chờ/chạy nếu queue job tương ứng đã bị hủy hoặc kết thúc."""
         domain = [
             ('th_sign_side', '=', 'company'),
@@ -306,6 +339,8 @@ class ThCollaboratorSignTransaction(models.Model):
         ]
         if contract_ids:
             domain.append(('th_contract_id', 'in', list(contract_ids)))
+        if draft_ids:
+            domain.append(('th_draft_id', 'in', list(draft_ids)))
         candidates = self.sudo().search(domain)
         if not candidates:
             return 0
@@ -367,74 +402,71 @@ class ThCollaboratorSignTransaction(models.Model):
         return len(stuck_txs)
 
     def action_manual_retry_company_sign(self):
-        """Bấm thử ký lại Bên A thủ công từ giao dịch ký số đã lỗi hoặc đã hủy."""
+        """Bấm thử ký lại Bên A thủ công từ giao dịch ký số đã lỗi hoặc đã hủy trên phiếu soạn."""
         self.ensure_one()
         if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')):
             raise AccessError(_('Chỉ Nhân viên pháp chế, Quản lý hoặc Quản trị viên mới được phép ký lại Bên A.'))
         if self.th_sign_side != 'company':
             raise UserError(_('Chức năng này chỉ áp dụng cho giao dịch ký số Bên A (eSeal).'))
-        return self.th_contract_id.action_smartca_sign_company()
+        if not self.th_draft_id:
+            raise UserError(_('Giao dịch ký số cũ này chưa gắn với phiếu soạn hợp đồng nên không thể ký lại tại đây.'))
+        return self.th_draft_id.action_smartca_sign_company()
 
     def action_manual_retry_company_sign_batch(self):
-        """Ký lại Bên A hàng loạt cho các hợp đồng tương ứng với những dòng lịch sử giao dịch đã chọn."""
+        """Ký lại Bên A hàng loạt cho các phiếu soạn tương ứng với những dòng lịch sử giao dịch đã chọn."""
         if not self:
             raise UserError(_('Vui lòng chọn ít nhất một giao dịch ký số để ký lại Bên A.'))
         if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')):
             raise AccessError(_('Chỉ Nhân viên pháp chế, Quản lý hoặc Quản trị viên mới được phép ký lại Bên A.'))
-        company_txs = self.filtered(lambda tx: tx.th_sign_side == 'company' and tx.th_contract_id)
+        company_txs = self.filtered(lambda tx: tx.th_sign_side == 'company' and tx.th_draft_id)
         if not company_txs:
-            raise UserError(_('Không có giao dịch ký số Bên A (eSeal) nào trong các dòng đã chọn.'))
-        contracts = company_txs.mapped('th_contract_id')
-        return contracts.action_smartca_sign_company_batch()
+            raise UserError(_('Không có giao dịch ký số Bên A nào gắn với phiếu soạn trong các dòng đã chọn.'))
+        drafts = company_txs.mapped('th_draft_id')
+        return drafts.action_smartca_sign_company_batch()
 
     def _th_notify_sign_error(self, error_message):
-        """Gửi activity nhắc nhở người phụ trách hợp đồng khi giao dịch ký số gặp lỗi cố định (dùng sudo cho job nền)."""
+        """Gửi activity nhắc nhở người phụ trách phiếu soạn hoặc hợp đồng khi giao dịch ký số gặp lỗi (dùng sudo cho job nền)."""
         self.ensure_one()
-        contract = self.th_contract_id.sudo()
-        target_user = contract.user_id or self.env.ref('base.user_admin', raise_if_not_found=False)
+        record = self.th_draft_id.sudo() if self.th_sign_side == 'company' and self.th_draft_id else self.th_contract_id.sudo()
+        if not record:
+            return
+        target_user = record.user_id or self.env.ref('base.user_admin', raise_if_not_found=False)
         if target_user:
-            contract.activity_schedule(
+            record.activity_schedule(
                 'mail.mail_activity_data_todo',
                 user_id=target_user.id,
-                summary=_('Lỗi ký số hợp đồng %s') % (contract.th_code or contract.name),
+                summary=_('Lỗi ký số %s') % (record.th_code or record.name),
                 note=error_message,
             )
 
     def _th_prepare_company_pdf_hash(self, config):
-        """Đọc tệp company_raw của hợp đồng, chèn ô chữ ký Bên A và tính mã băm tầng 2 trong savepoint riêng."""
+        """Đọc tệp PDF gốc của phiếu soạn, chèn ô chữ ký Bên A và tính mã băm tầng 2 trong savepoint riêng."""
         self.ensure_one()
-        contract = self.th_contract_id.sudo()
-        raw_doc = contract.th_document_ids.filtered(lambda d: d.th_document_type == 'company_raw')[:1]
-        pdf_bytes = False
-        if raw_doc and raw_doc.th_attachment_id and raw_doc.th_attachment_id.raw:
-            pdf_bytes = raw_doc.th_attachment_id.raw
-        elif raw_doc and raw_doc.th_file:
-            pdf_bytes = base64.b64decode(raw_doc.th_file)
-        elif contract.th_company_attachment_ids:
-            pdf_att = contract.th_company_attachment_ids.filtered(
-                lambda a: (a.mimetype == 'application/pdf') or (a.name or '').lower().endswith('.pdf')
-            )[:1]
-            if pdf_att:
-                pdf_bytes = pdf_att.raw
+        draft = self.th_draft_id.sudo()
+        if not draft:
+            raise UserError(_('Giao dịch ký số Bên A chưa gắn với phiếu soạn hợp đồng.'))
 
+        if not draft.th_raw_pdf_file:
+            draft._th_render_approved_pdf()
+        pdf_bytes = base64.b64decode(draft.th_raw_pdf_file) if draft.th_raw_pdf_file else False
         if not pdf_bytes:
-            raise UserError(_('Hợp đồng "%s" chưa có tệp PDF gốc (company_raw) để ký số Bên A.') % (contract.th_code or contract.name))
+            raise UserError(_('Phiếu soạn "%s" chưa có tệp PDF gốc để ký số Bên A.') % (draft.th_code or draft.name))
 
         if not config.th_eseal_cert_b64:
             raise UserError(_('Cấu hình SmartCA "%s" chưa có chứng thư số eSeal. Vui lòng bấm Kiểm tra kết nối trước.') % config.name)
         if config.th_eseal_cert_valid_to and fields.Datetime.now() > config.th_eseal_cert_valid_to:
             raise UserError(_('Chứng thư số eSeal trên cấu hình "%s" đã hết hạn hiệu lực.') % config.name)
 
-        fallback_cfg = contract._th_get_smartca_fallback_box_config(config)
+        fallback_cfg = draft._th_get_smartca_fallback_box_config(config)
         boxes = th_pdf_service.locate_signature_boxes(pdf_bytes, fallback_config=fallback_cfg, sides=('company', 'ctv'))
-        contract.th_sign_positions_json = json.dumps(boxes, ensure_ascii=False)
+        draft.th_sign_positions_json = json.dumps(boxes, ensure_ascii=False)
 
         signer_meta = {
             'side': 'company',
             'field_name': th_pdf_service.FIELD_NAME_COMPANY,
             'signer_name': config.th_eseal_cert_subject or self.env.company.name,
             'issuer_name': 'VNPT Certification Authority',
-            'reason': _('Ký số hợp đồng CTV %s') % (contract.th_code or ''),
+            'reason': _('Ký số hợp đồng CTV %s') % (draft.th_code or ''),
         }
         visual_opts = {}
         if config.th_company_stamp_image:
@@ -471,9 +503,11 @@ class ThCollaboratorSignTransaction(models.Model):
         })
 
     def _th_finalize_company_signed_pdf(self):
-        """Nhúng chữ ký RSA eSeal đã lưu vào tệp tạm prepared_pdf thành bản company_signed và dọn tệp tạm."""
+        """Nhúng chữ ký RSA eSeal vào tệp tạm, lưu bản PDF đã ký lên phiếu soạn và tự động tạo hợp đồng nếu cấu hình bật."""
         self.ensure_one()
-        contract = self.th_contract_id.sudo()
+        draft = self.th_draft_id.sudo()
+        if not draft:
+            raise UserError(_('Giao dịch ký số Bên A chưa gắn với phiếu soạn hợp đồng.'))
         if not self.th_prepared_attachment_id or not self.th_prepared_attachment_id.raw:
             raise UserError(_('Không tìm thấy tệp tạm prepared_pdf để nhúng chữ ký Bên A.'))
 
@@ -488,24 +522,11 @@ class ThCollaboratorSignTransaction(models.Model):
             timestamp_b64=self.th_timestamp_signature,
         )
 
-        file_name = f'{contract.th_code or contract.id}_company_signed.pdf'
-        result_doc = self._th_upsert_signed_document(
-            contract,
-            'company_signed',
-            file_name,
-            signed_bytes,
-            'company',
-            _('Ký số eSeal Bên A tự động qua VNPT SmartCA (doc_id: %s).') % self.th_doc_id,
-        )
-
-        if result_doc.th_attachment_id and result_doc.th_attachment_id not in contract.th_company_attachment_ids:
-            contract.write({'th_company_attachment_ids': [Command.link(result_doc.th_attachment_id.id)]})
-
+        file_name = f'{draft.th_code or draft.id}_company_signed.pdf'
         now = fields.Datetime.now()
         duration_ms = int((now - self.th_requested_at).total_seconds() * 1000) if self.th_requested_at else 0
         self.write({
             'state': 'signed',
-            'th_result_document_id': result_doc.id,
             'th_confirm_method': 'sync_confirm',
             'th_completed_at': now,
             'th_duration_ms': max(0, duration_ms),
@@ -513,34 +534,37 @@ class ThCollaboratorSignTransaction(models.Model):
             'th_error_message': False,
         })
         self._th_cleanup_prepared_attachment()
-        contract.write({
+        draft.write({
+            'th_company_signed_pdf': base64.b64encode(signed_bytes),
+            'th_company_signed_pdf_name': file_name,
             'th_company_sign_state': 'signed',
+            'state': 'company_signed',
         })
-        contract.message_post(
+        draft.message_post(
             body=_('Hệ thống đã hoàn tất ký số Bên A (eSeal VNPT SmartCA) và lưu tệp "%s".') % file_name
         )
         self._th_cancel_finished_batch_watchdogs()
 
-    def _th_enqueue_ctv_invite_mail_if_needed(self, config):
-        """Đẩy job gửi email mời CTV ký số sau khi Bên A hoàn tất ký; bắt lỗi độc lập không ảnh hưởng trạng thái ký."""
+    def _th_auto_create_contract_if_needed(self, config):
+        """Tự động chuyển phiếu soạn sang Hợp đồng chính thức sau khi ký số Bên A nếu cấu hình Setting được bật."""
         self.ensure_one()
-        auto_send = self.env['th.collaborator.smartca.config']._get_automation_flag(
-            'th_collaborator_smartca.auto_send_mail_after_company_sign',
+        draft = self.th_draft_id.sudo()
+        if not draft or draft.state != 'company_signed':
+            return
+        auto_create = self.env['th.collaborator.smartca.config']._get_automation_flag(
+            'th_collaborator_smartca.auto_create_contract_after_sign',
             config=config,
-            fallback_field='th_auto_send_mail_after_company_sign',
+            fallback_field='th_auto_create_contract_after_sign',
         )
-        if not auto_send or self.th_contract_id.state == 'cancel':
+        if not auto_create:
             return
         try:
-            self.with_delay(
-                channel='root.smartca',
-                max_retries=1,
-                description=_('Gửi email mời ký Bên B cho hợp đồng %s') % (self.th_contract_id.th_code or self.th_contract_id.id),
-            )._job_send_ctv_invite_mail(self.th_contract_id.id)
+            with self.env.cr.savepoint():
+                draft._action_create_official_contract()
         except Exception as exc:
             _logger.warning(
-                'Không thể đẩy job gửi email mời ký CTV cho HĐ %s: %s',
-                self.th_contract_id.id, th_crypto_helper.sanitize_log_text(str(exc), max_len=300),
+                'Ký số Bên A thành công nhưng tự động tạo hợp đồng cho phiếu soạn %s thất bại: %s',
+                draft.id, th_crypto_helper.sanitize_log_text(str(exc), max_len=300),
             )
 
     @api.model
@@ -587,22 +611,23 @@ class ThCollaboratorSignTransaction(models.Model):
         already_signed_txs = self.env['th.collaborator.sign.transaction'].sudo()
 
         for tx in txs:
-            if tx.th_contract_id.state in ('close', 'cancel'):
+            draft = tx.th_draft_id.sudo()
+            if not draft or draft.state != 'approved':
                 tx._th_cleanup_prepared_attachment()
                 tx.write({
                     'state': 'cancelled',
                     'th_completed_at': fields.Datetime.now(),
-                    'th_error_message': _('Hợp đồng đã đóng hoặc bị hủy trước khi ký số.'),
+                    'th_error_message': _('Phiếu soạn không còn ở trạng thái Đã duyệt trước khi ký số.'),
                 })
-                if tx.th_contract_id.th_company_sign_state in ('queued', 'signing'):
-                    tx.th_contract_id.sudo().write({'th_company_sign_state': 'none'})
+                if draft and draft.th_company_sign_state in ('queued', 'signing'):
+                    draft.write({'th_company_sign_state': 'none'})
                 continue
 
             tx.write({
                 'state': 'processing',
                 'th_queue_job_uuid': job_uuid or tx.th_queue_job_uuid,
             })
-            tx.th_contract_id.sudo().write({'th_company_sign_state': 'signing'})
+            draft.write({'th_company_sign_state': 'signing'})
             if tx.th_signature_value:
                 already_signed_txs |= tx
                 continue
@@ -618,8 +643,8 @@ class ThCollaboratorSignTransaction(models.Model):
             except Exception as exc:
                 err_msg = str(exc)
                 _logger.warning(
-                    'Lỗi chuẩn bị PDF Bên A lô %s cho HĐ %s: %s',
-                    batch_uid, tx.th_contract_id.id, th_crypto_helper.sanitize_log_text(err_msg, max_len=300),
+                    'Lỗi chuẩn bị PDF Bên A lô %s cho phiếu soạn %s: %s',
+                    batch_uid, draft.id, th_crypto_helper.sanitize_log_text(err_msg, max_len=300),
                 )
                 tx._th_mark_tx_terminal_state('failed', 'PDF_PREPARE_ERROR', err_msg, notify=True)
 
@@ -634,7 +659,8 @@ class ThCollaboratorSignTransaction(models.Model):
                 tx._th_mark_tx_terminal_state('failed', 'PDF_EMBED_ERROR', str(exc), notify=True)
                 self.env.cr.commit()
                 continue
-            tx._th_enqueue_ctv_invite_mail_if_needed(config)
+            tx._th_auto_create_contract_if_needed(config)
+            self.env.cr.commit()
 
         if not pending_txs:
             return
@@ -661,7 +687,8 @@ class ThCollaboratorSignTransaction(models.Model):
                 tx._th_mark_tx_terminal_state('failed', 'PDF_EMBED_ERROR', err_msg, notify=True)
                 self.env.cr.commit()
                 continue
-            tx._th_enqueue_ctv_invite_mail_if_needed(config)
+            tx._th_auto_create_contract_if_needed(config)
+            self.env.cr.commit()
 
     def _th_sign_eseal_group_with_fallback(self, client, config, secrets_map, tx_group, batch_uid):
         """Gọi API ký lô eSeal và tự động chia đôi đệ quy khi gặp lỗi để cô lập đúng giao dịch lỗi, bảo toàn các giao dịch hợp lệ."""
