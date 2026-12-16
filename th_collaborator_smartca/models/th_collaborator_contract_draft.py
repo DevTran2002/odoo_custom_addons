@@ -2,6 +2,7 @@
 import base64
 import logging
 import uuid
+from urllib.parse import quote
 
 from odoo import _, api, Command, fields, models
 from odoo.exceptions import AccessError, UserError
@@ -17,11 +18,11 @@ class ThCollaboratorContractDraft(models.Model):
     _inherit = 'th.collaborator.contract.draft'
 
     state = fields.Selection(
-        selection_add=[('company_signed', 'Đã ký số')],
+        selection_add=[('company_signed', 'Đã ký số'), ('done',)],
         ondelete={'company_signed': lambda recs: recs.write({'state': 'approved'})},
     )
     th_approval_stage = fields.Selection(
-        selection_add=[('company_signed', 'Đã ký số')],
+        selection_add=[('company_signed', 'Đã ký số'), ('done',)],
         ondelete={'company_signed': 'set null'},
     )
 
@@ -373,3 +374,31 @@ class ThCollaboratorContractDraft(models.Model):
             'domain': [('th_draft_id', '=', self.id)],
             'context': {'create': False, 'edit': False},
         }
+
+    def action_preview_contract_pdf(self):
+        """Hiển thị bản xem trước đồng bộ: ưu tiên PDF đã ký số (hoặc PDF gốc khi hoàn tất) thay vì HTML thô."""
+        self.ensure_one()
+        self.check_access_rights('read')
+        self.check_access_rule('read')
+        title = self.name or self.th_code or _('Phiếu soạn HĐ CTV')
+        if self.th_company_signed_pdf:
+            filename = self.th_company_signed_pdf_name or f'{self.th_code or self.id}_company_signed.pdf'
+            preview_url = f'/web/content/th.collaborator.contract.draft/{self.id}/th_company_signed_pdf/{quote(filename)}'
+            return self.env['th.collaborator.contract.preview.wizard']._th_open_pdf_preview(
+                title=title,
+                pdf_datas=self.th_company_signed_pdf,
+                filename=filename,
+                preview_url=preview_url,
+                draft_id=self.id,
+            )
+        if self.state == 'done' and self.th_raw_pdf_file:
+            filename = self.th_raw_pdf_filename or f'{self.th_code or self.id}.pdf'
+            preview_url = f'/web/content/th.collaborator.contract.draft/{self.id}/th_raw_pdf_file/{quote(filename)}'
+            return self.env['th.collaborator.contract.preview.wizard']._th_open_pdf_preview(
+                title=title,
+                pdf_datas=self.th_raw_pdf_file,
+                filename=filename,
+                preview_url=preview_url,
+                draft_id=self.id,
+            )
+        return super().action_preview_contract_pdf()

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_th_collaborator_contract_preview_wizard_form_smartca_inherit" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.preview.wizard.form.smartca.inherit</field>
+        <field name="model">th.collaborator.contract.preview.wizard</field>
+        <field name="inherit_id" ref="th_collaborator.view_th_collaborator_contract_preview_wizard_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='th_preview_url']" position="after">
+                <field name="th_preview_pdf_name" invisible="1"/>
+            </xpath>
+            <xpath expr="//div[hasclass('th_contract_preview_scroll_area')]" position="attributes">
+                <attribute name="attrs">{'invisible': [('th_preview_pdf', '!=', False)]}</attribute>
+            </xpath>
+            <xpath expr="//div[hasclass('th_contract_preview_scroll_area')]" position="after">
+                <div class="th_draft_pdf_viewer_wrapper" attrs="{'invisible': [('th_preview_pdf', '=', False)]}">
+                    <field name="th_preview_pdf" widget="pdf_viewer" filename="th_preview_pdf_name" readonly="1" nolabel="1"/>
+                </div>
+            </xpath>
+        </field>
+    </record>
+</odoo>

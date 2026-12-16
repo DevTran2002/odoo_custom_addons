@@ -1,0 +1,16 @@
+/* Mở rộng chiều cao khung xem PDF hợp đồng trên phiếu soạn để hiển thị đầy đủ nội dung trang */
+.th_draft_pdf_viewer_wrapper {
+    width: 100%;
+
+    .o_field_pdf_viewer {
+        width: 100%;
+        min-height: 82vh;
+    }
+
+    .o_pdfview_iframe,
+    iframe {
+        width: 100% !important;
+        height: 82vh !important;
+        min-height: 760px !important;
+    }
+}
