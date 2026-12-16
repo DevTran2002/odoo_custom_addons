@@ -61,6 +61,9 @@
             <xpath expr="//header/button[@name='action_create_official_contract']" position="attributes">
                 <attribute name="attrs">{'invisible': ['|', ('state', 'not in', ('approved', 'company_signed')), ('th_company_sign_state', 'in', ('queued', 'signing'))]}</attribute>
             </xpath>
+            <xpath expr="//header/field[@name='state']" position="attributes">
+                <attribute name="statusbar_visible">draft,pending,approved,company_signed,done</attribute>
+            </xpath>
             <xpath expr="//div[@name='button_box']" position="inside">
                 <button name="action_view_sign_transactions" type="object"
                         class="oe_stat_button" icon="fa-pencil"
@@ -111,6 +114,7 @@
         <field name="arch" type="xml">
             <xpath expr="//filter[@name='filter_state_done']" position="after">
                 <separator/>
+                <filter name="filter_state_company_signed" string="Đã ký số" domain="[('state', '=', 'company_signed')]"/>
                 <filter name="filter_smartca_signing" string="Đang xử lý ký số" domain="[('th_company_sign_state', 'in', ('queued', 'signing'))]"/>
                 <filter name="filter_smartca_error" string="Lỗi ký số Bên A" domain="[('th_company_sign_state', '=', 'error')]"/>
             </xpath>

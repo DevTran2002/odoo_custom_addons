@@ -61,7 +61,6 @@ class ThCollaboratorContractDraft(models.Model):
         ('draft', 'Dự thảo'),
         ('pending', 'Chờ duyệt'),
         ('approved', 'Đã duyệt'),
-        ('company_signed', 'Đã ký số'),
         ('done', 'Đã tạo hợp đồng'),
         ('refused', 'Bị từ chối'),
         ('cancel', 'Đã hủy'),
@@ -73,7 +72,6 @@ class ThCollaboratorContractDraft(models.Model):
         ('pending_l2', 'Chờ duyệt lần 2'),
         ('pending_l3', 'Chờ duyệt lần 3'),
         ('approved', 'Đã duyệt'),
-        ('company_signed', 'Đã ký số'),
         ('done', 'Đã tạo hợp đồng'),
         ('refused', 'Bị từ chối'),
         ('cancel', 'Đã hủy'),
@@ -128,7 +126,7 @@ class ThCollaboratorContractDraft(models.Model):
         for draft in self:
             if draft.state == 'draft':
                 draft.th_approval_stage = 'draft'
-            elif draft.state in ('approved', 'company_signed', 'done'):
+            elif draft.state in ('approved', 'done'):
                 draft.th_approval_stage = draft.state
             elif draft.state in ('refused', 'cancel'):
                 draft.th_approval_stage = draft.state
@@ -491,7 +489,7 @@ class ThCollaboratorContractDraft(models.Model):
             self._clear_approval_activities()
             self._th_render_approved_pdf()
             self.message_post(
-                body=_("Đã hoàn tất toàn bộ quy trình phê duyệt 3 cấp! Phiếu soạn sẵn sàng ký số Bên A hoặc tạo hợp đồng chính thức."),
+                body=_("Đã hoàn tất toàn bộ quy trình phê duyệt 3 cấp! Phiếu soạn sẵn sàng tạo hợp đồng chính thức."),
                 message_type='comment',
                 subtype_xmlid='mail.mt_note'
             )
@@ -506,8 +504,8 @@ class ThCollaboratorContractDraft(models.Model):
         self.ensure_one()
         if self.state == 'done':
             raise UserError(_('Phiếu soạn "%s" đã được tạo hợp đồng chính thức trước đó.') % (self.th_code or self.name))
-        if self.state not in ('approved', 'company_signed'):
-            raise UserError(_('Chỉ có thể tạo hợp đồng khi phiếu soạn ở trạng thái Đã duyệt hoặc Đã ký số.'))
+        if self.state != 'approved':
+            raise UserError(_('Chỉ có thể tạo hợp đồng khi phiếu soạn ở trạng thái Đã duyệt.'))
 
     def _th_after_official_contract_created(self, contract):
         """Điểm mở rộng sau khi tạo hoặc cập nhật bản ghi Hợp đồng chính thức từ phiếu soạn."""

@@ -27,7 +27,7 @@
                                         <field name="th_code"/>
                                     </strong>
                                     <field name="th_approval_stage" widget="label_selection"
-                                           options="{'classes': {'draft': 'secondary', 'pending_l1': 'warning', 'pending_l2': 'warning', 'pending_l3': 'warning', 'approved': 'success', 'company_signed': 'info', 'done': 'primary', 'refused': 'danger', 'cancel': 'dark'}}"/>
+                                           options="{'classes': {'draft': 'secondary', 'pending_l1': 'warning', 'pending_l2': 'warning', 'pending_l3': 'warning', 'approved': 'success', 'done': 'primary', 'refused': 'danger', 'cancel': 'dark'}}"/>
                                 </div>
                                 <div class="fw-bold text-dark mb-1" style="font-size: 14px;">
                                     <field name="name"/>
@@ -87,14 +87,12 @@
                        decoration-muted="th_approval_stage == 'draft'"
                        decoration-warning="th_approval_stage in ('pending_l1', 'pending_l2', 'pending_l3')"
                        decoration-success="th_approval_stage == 'approved'"
-                       decoration-info="th_approval_stage == 'company_signed'"
                        decoration-primary="th_approval_stage == 'done'"
                        decoration-danger="th_approval_stage in ('refused', 'cancel')"/>
                 <field name="state" widget="badge" optional="hide"
                        decoration-muted="state == 'draft'"
                        decoration-warning="state == 'pending'"
                        decoration-success="state == 'approved'"
-                       decoration-info="state == 'company_signed'"
                        decoration-primary="state == 'done'"
                        decoration-danger="state in ('refused', 'cancel')"/>
                 <field name="th_current_approver_id" optional="show"/>
@@ -141,14 +139,14 @@
                     <button name="action_reset_to_draft" type="object" string="Sửa lại phiếu soạn" class="oe_highlight" icon="fa-pencil"
                             attrs="{'invisible': [('state', '!=', 'refused')]}"/>
 
-                    <!-- Tạo hợp đồng chính thức (Phase 1 hoặc sau khi ký số Bên A) -->
+                    <!-- Tạo hợp đồng chính thức -->
                     <button name="action_create_official_contract" type="object" string="Tạo hợp đồng"
                             class="btn-primary" icon="fa-file-text-o"
                             groups="th_collaborator.th_role_collaborator_legal"
-                            attrs="{'invisible': [('state', 'not in', ('approved', 'company_signed'))]}"
+                            attrs="{'invisible': [('state', '!=', 'approved')]}"
                             confirm="Bạn có chắc chắn muốn tạo bản ghi Hợp đồng chính thức từ phiếu soạn này không?"/>
 
-                    <field name="state" widget="statusbar" statusbar_visible="draft,pending,approved,company_signed,done"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,pending,approved,done"/>
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
@@ -209,7 +207,6 @@
                 <filter name="filter_stage_pending_l3" string="Chờ duyệt L3" domain="[('th_approval_stage', '=', 'pending_l3')]"/>
                 <filter name="filter_state_refused" string="Bị từ chối" domain="[('state', '=', 'refused')]"/>
                 <filter name="filter_state_approved" string="Đã duyệt" domain="[('state', '=', 'approved')]"/>
-                <filter name="filter_state_company_signed" string="Đã ký số" domain="[('state', '=', 'company_signed')]"/>
                 <filter name="filter_state_done" string="Đã tạo hợp đồng" domain="[('state', '=', 'done')]"/>
                 <group expand="0" string="Gom nhóm theo">
                     <filter string="Giai đoạn xét duyệt" name="group_by_approval_stage" context="{'group_by': 'th_approval_stage'}"/>

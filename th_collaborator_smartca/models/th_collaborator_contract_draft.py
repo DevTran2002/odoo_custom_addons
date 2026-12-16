@@ -16,6 +16,15 @@ class ThCollaboratorContractDraft(models.Model):
     """Mở rộng Phiếu soạn hợp đồng để xử lý ký số Bên A (eSeal) sau duyệt 3 cấp và bàn giao sang Hợp đồng chính thức."""
     _inherit = 'th.collaborator.contract.draft'
 
+    state = fields.Selection(
+        selection_add=[('company_signed', 'Đã ký số')],
+        ondelete={'company_signed': lambda recs: recs.write({'state': 'approved'})},
+    )
+    th_approval_stage = fields.Selection(
+        selection_add=[('company_signed', 'Đã ký số')],
+        ondelete={'company_signed': 'set default'},
+    )
+
     th_company_sign_state = fields.Selection([
         ('none', 'Chưa ký'),
         ('queued', 'Chờ ký lô'),
@@ -105,9 +114,20 @@ class ThCollaboratorContractDraft(models.Model):
         ):
             self._th_enqueue_company_sign(raise_if_empty=False)
 
+    def _compute_approval_stage(self):
+        """Bổ sung ánh xạ giai đoạn Đã ký số khi phiếu soạn hoàn tất ký Bên A."""
+        super()._compute_approval_stage()
+        for draft in self:
+            if draft.state == 'company_signed':
+                draft.th_approval_stage = 'company_signed'
+
     def _th_check_can_create_official_contract(self):
-        """Chặn tạo hợp đồng chính thức khi phiếu soạn đang có tiến trình ký số Bên A chạy nền."""
-        super()._th_check_can_create_official_contract()
+        """Cho phép tạo hợp đồng chính thức từ trạng thái Đã duyệt hoặc Đã ký số, nhưng chặn khi đang ký nền."""
+        self.ensure_one()
+        if self.state == 'done':
+            raise UserError(_('Phiếu soạn "%s" đã được tạo hợp đồng chính thức trước đó.') % (self.th_code or self.name))
+        if self.state not in ('approved', 'company_signed'):
+            raise UserError(_('Chỉ có thể tạo hợp đồng khi phiếu soạn ở trạng thái Đã duyệt hoặc Đã ký số.'))
         if self.th_company_sign_state in ('queued', 'signing'):
             raise UserError(_('Phiếu soạn "%s" đang xử lý ký số Bên A, vui lòng đợi hoàn tất trước khi tạo hợp đồng.') % (self.th_code or self.name))
 
