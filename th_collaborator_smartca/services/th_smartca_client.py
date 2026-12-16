@@ -341,7 +341,7 @@ class ThSmartCAClient:
                 'is_valid': bool(is_active_status and is_after_start and is_not_expired),
                 'cert_b64': cert_b64 or '',
                 'cert_chain_b64': cert_chain,
-                'raw_status': str(_first_not_none(item.get('cert_status'), item.get('cert_status_code'), '')),
+                'raw_status': str(_first_not_none(item.get('cert_status'), item.get('cert_status_code')) or ''),
                 'raw_valid_from': str(raw_valid_from or ''),
                 'raw_valid_to': str(raw_valid_to or ''),
                 'raw_keys': sorted(item.keys()),
@@ -451,11 +451,14 @@ class ThSmartCAClient:
         }
         resp = self._post_json(url, payload, allow_status_errors=True)
         data = resp.get('data') if isinstance(resp.get('data'), dict) else resp
-        raw_status_val = _first_not_none(data.get('tran_status'), data.get('status'), resp.get('status'), '')
-        raw_status = str(raw_status_val).strip().lower()
-        raw_msg = str(_first_not_none(data.get('message'), resp.get('message'), '')).strip().lower()
-        err_code_val = _first_not_none(data.get('error_code'), data.get('code'), resp.get('code'), '')
-        err_code = str(err_code_val).strip()
+        raw_status_val = _first_not_none(data.get('tran_status'), data.get('status'), resp.get('status'))
+        raw_status = '' if raw_status_val is None else str(raw_status_val).strip().lower()
+        raw_msg_val = _first_not_none(data.get('message'), resp.get('message'))
+        raw_msg = '' if raw_msg_val is None else str(raw_msg_val).strip().lower()
+        err_code_val = _first_not_none(data.get('error_code'), data.get('code'), resp.get('code'))
+        err_code = '' if err_code_val is None else str(err_code_val).strip()
+        if err_code in ('0', '200', 'SUCCESS', 'PENDING', 'sig_wait_for_user_confirm'):
+            err_code = ''
         status_code_val = _first_not_none(resp.get('status_code'), data.get('status_code'))
 
         sig_list = data.get('signatures') or resp.get('signatures') or []
@@ -469,8 +472,8 @@ class ThSmartCAClient:
             norm_status = 'expired'
         elif (
             raw_status in ('waiting', 'sig_wait_for_user_confirm', 'pending', 'processing', '0')
-            or err_code == 'sig_wait_for_user_confirm'
-            or raw_msg == 'sig_wait_for_user_confirm'
+            or raw_msg in ('waiting', 'sig_wait_for_user_confirm', 'pending', 'processing')
+            or str(err_code_val or '').strip() == 'sig_wait_for_user_confirm'
             or (str(status_code_val) == '200' and not err_code)
         ):
             norm_status = 'waiting'
