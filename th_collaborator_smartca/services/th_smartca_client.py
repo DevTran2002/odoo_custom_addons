@@ -22,9 +22,14 @@ VNPT_ERROR_MESSAGES = {
     '41003': 'Mã xác thực OTP hoặc mật khẩu ký số eSeal không chính xác.',
     'OTP_INVALID': 'Mã OTP xác thực eSeal không chính xác hoặc đã hết cửa sổ 30 giây.',
     'INVALID_OTP': 'Mã OTP xác thực eSeal không chính xác hoặc đã hết cửa sổ 30 giây.',
+    '1003': 'Mã OTP xác thực eSeal không chính xác. Vui lòng kiểm tra đồng bộ TOTP và giờ hệ thống.',
+    '9010': 'Tài khoản eSeal đã tạm dừng quyền ký số tự động đối với ứng dụng.',
+    '9011': 'Tài khoản eSeal đang chờ xác nhận liên kết ứng dụng trên VNPT SmartCA.',
+    '50000': 'Xác thực giao dịch ký số VNPT SmartCA thất bại (Transaction authorize failed).',
+    '62010': 'Định dạng dữ liệu ký gửi sang VNPT SmartCA không hợp lệ (chỉ hỗ trợ ký hash).',
 }
 
-TRANSIENT_CODES = {'OTP_INVALID', 'INVALID_OTP', '429', '500', '502', '503', '504', 'TIMEOUT', 'CONNECTION_ERROR'}
+TRANSIENT_CODES = {'OTP_INVALID', 'INVALID_OTP', '1003', '429', '500', '502', '503', '504', 'TIMEOUT', 'CONNECTION_ERROR'}
 DEFAULT_ALLOWED_HOSTS = {
     'rmgateway.vnptit.vn',
     'gwsca.vnpt.vn',
@@ -218,6 +223,17 @@ class ThSmartCAClient:
         self.last_response_masked = json.dumps(mask_sensitive_payload(data), ensure_ascii=False)
 
         if resp.status_code in (429, 500, 502, 503, 504):
+            raw_status_code = str(_first_not_none(data.get('status_code')) or '').strip()
+            if raw_status_code in ('0', '200'):
+                raw_status_code = ''
+            err_code = str(_first_not_none(data.get('code'), data.get('message_code'), raw_status_code) or '').strip()
+            detail_msg = str(_first_not_none(data.get('message'), data.get('title')) or '').strip()
+            if err_code or detail_msg:
+                effective_code = err_code or str(resp.status_code)
+                err_msg = translate_vnpt_error(effective_code, detail_msg or f'Lỗi HTTP {resp.status_code}')
+                if effective_code in TRANSIENT_CODES or 'OTP' in effective_code.upper():
+                    raise SmartCATransientError(err_msg, code=effective_code, http_status=resp.status_code, raw_response=data)
+                raise SmartCAPermanentError(err_msg, code=effective_code, http_status=resp.status_code, raw_response=data)
             raise SmartCATransientError(
                 f'Cổng VNPT SmartCA tạm thời bận hoặc lỗi máy chủ (HTTP {resp.status_code}).',
                 code=str(resp.status_code),
@@ -226,12 +242,12 @@ class ThSmartCAClient:
             )
 
         if resp.status_code in (401, 403, 404):
-            err_code = str(data.get('code') or data.get('message_code') or resp.status_code)
+            err_code = str(_first_not_none(data.get('code'), data.get('message_code'), data.get('status_code'), resp.status_code))
             err_msg = translate_vnpt_error(err_code, data.get('message') or f'Lỗi HTTP {resp.status_code}')
             raise SmartCAPermanentError(err_msg, code=err_code, http_status=resp.status_code, raw_response=data)
 
         if resp.status_code >= 400:
-            err_code = str(data.get('code') or data.get('message_code') or resp.status_code)
+            err_code = str(_first_not_none(data.get('code'), data.get('message_code'), data.get('status_code'), resp.status_code))
             detail_msg = data.get('message') or data.get('title') or f'Lỗi HTTP {resp.status_code}'
             if isinstance(data.get('errors'), dict):
                 err_parts = [
