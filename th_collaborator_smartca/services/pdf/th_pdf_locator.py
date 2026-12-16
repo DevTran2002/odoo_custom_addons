@@ -21,8 +21,8 @@ LABEL_PATTERNS = {
     'ctv': re.compile(r'đại\s*diện\s*bên\s*b', re.IGNORECASE),
 }
 
-BOX_WIDTH = 180.0
-BOX_HEIGHT = 65.0
+BOX_WIDTH = 190.0
+BOX_HEIGHT = 105.0
 MARGIN_X = 20.0
 MARGIN_Y = 20.0
 
@@ -109,7 +109,7 @@ def _find_by_label_fallback(doc, side):
                 if pattern.search(text_norm):
                     bbox = line.get('bbox') or block.get('bbox')
                     cx = (bbox[0] + bbox[2]) / 2.0
-                    cy_top_left = bbox[3] + 22.0 + (BOX_HEIGHT / 2.0)
+                    cy_top_left = bbox[3] + 12.0 + (BOX_HEIGHT / 2.0)
                     pdf_rect = _top_left_center_to_pdf_rect(cx, cy_top_left, page_rect.width, page_rect.height)
                     found = {
                         'page': page_idx + 1,

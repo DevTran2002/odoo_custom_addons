@@ -4,6 +4,7 @@ import hashlib
 import io
 import logging
 import os
+import re
 from datetime import datetime, timedelta, timezone
 
 from odoo import _
@@ -47,18 +48,25 @@ def _require_pyhanko():
         ))
 
 
-def _find_vietnamese_font_path():
+def _find_vietnamese_font_path(prefer_sans=False):
     """Tìm đường dẫn phông chữ TrueType hỗ trợ tiếng Việt UTF-8 trong module hoặc trên hệ điều hành."""
     module_font = os.path.abspath(
         os.path.join(os.path.dirname(__file__), '..', '..', 'static', 'fonts', 'times.ttf')
     )
-    candidates = [
+    sans_candidates = [
+        r'C:\Windows\Fonts\arial.ttf',
+        r'C:\Windows\Fonts\tahoma.ttf',
+        '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+        '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+    ]
+    serif_candidates = [
         module_font,
         r'C:\Windows\Fonts\times.ttf',
         r'C:\Windows\Fonts\arial.ttf',
         '/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf',
         '/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf',
     ]
+    candidates = (sans_candidates + serif_candidates) if prefer_sans else serif_candidates
     for path in candidates:
         if path and os.path.isfile(path):
             return path
@@ -106,21 +114,200 @@ def _build_signed_attrs(first_hash_bytes, cert_obj, signing_dt_utc):
     return attrs
 
 
-def _build_stamp_style(signer_meta, visual_opts=None):
-    """Khởi tạo kiểu hiển thị khung chữ ký tiếng Việt UTF-8 trên PDF."""
+def _extract_common_name_and_dn(signer_meta, cert_obj=None):
+    """Tách tên hiển thị (CN) và chuỗi Subject DN đầy đủ từ chứng thư số hoặc metadata người ký."""
+    raw_signer = str(signer_meta.get('signer_name') or '').strip()
+    common_name = ''
+    if cert_obj is not None:
+        try:
+            cn_val = cert_obj.subject.native.get('common_name')
+            if isinstance(cn_val, list):
+                cn_val = cn_val[0] if cn_val else ''
+            common_name = str(cn_val or '').strip()
+        except Exception:
+            common_name = ''
+
+    if not common_name and raw_signer:
+        match = re.search(r'(?:^|,)\s*CN\s*=\s*([^,]+)', raw_signer, flags=re.IGNORECASE)
+        common_name = match.group(1).strip() if match else raw_signer
+
+    if not common_name:
+        common_name = 'Người ký'
+
+    subject_dn = str(signer_meta.get('subject_dn') or '').strip()
+    if not subject_dn:
+        if raw_signer and ('=' in raw_signer):
+            subject_dn = raw_signer
+        elif cert_obj is not None:
+            try:
+                subject_dn = str(cert_obj.subject.human_friendly or '').strip()
+            except Exception:
+                subject_dn = ''
+
+    return common_name, subject_dn
+
+
+def _wrap_text_lines(draw, text, font, max_width):
+    """Ngắt chuỗi văn bản thành nhiều dòng vừa với chiều rộng tối đa bằng đo kích thước chữ thực tế."""
+    lines = []
+    for paragraph in str(text or '').splitlines():
+        words = paragraph.split()
+        if not words:
+            continue
+        current = words[0]
+        for word in words[1:]:
+            candidate = f'{current} {word}'
+            if draw.textbbox((0, 0), candidate, font=font)[2] <= max_width:
+                current = candidate
+            else:
+                lines.append(current)
+                current = word
+        while draw.textbbox((0, 0), current, font=font)[2] > max_width and len(current) > 1:
+            cut = len(current) - 1
+            while cut > 1 and draw.textbbox((0, 0), current[:cut], font=font)[2] > max_width:
+                cut -= 1
+            lines.append(current[:cut])
+            current = current[cut:]
+        if current:
+            lines.append(current)
+    return lines
+
+
+def _fit_text_block(draw, paragraphs, font_path, max_width, max_height, start_size, min_size, line_spacing=1.22):
+    """Tìm cỡ chữ lớn nhất phù hợp để khối văn bản vừa khít chiều rộng và chiều cao cho phép."""
+    from PIL import ImageFont
+
+    chosen_font = None
+    chosen_lines = []
+    chosen_line_h = 0
+    for size in range(start_size, min_size - 1, -2):
+        font = ImageFont.truetype(font_path, size)
+        all_lines = []
+        for para in paragraphs:
+            all_lines.extend(_wrap_text_lines(draw, para, font, max_width))
+        bbox = draw.textbbox((0, 0), 'Ágy', font=font)
+        line_h = max(int((bbox[3] - bbox[1]) * line_spacing), size + 2)
+        total_h = line_h * len(all_lines)
+        if total_h <= max_height:
+            chosen_font = font
+            chosen_lines = all_lines
+            chosen_line_h = line_h
+            break
+    if chosen_font is None:
+        chosen_font = ImageFont.truetype(font_path, min_size)
+        chosen_lines = []
+        for para in paragraphs:
+            chosen_lines.extend(_wrap_text_lines(draw, para, chosen_font, max_width))
+        bbox = draw.textbbox((0, 0), 'Ágy', font=chosen_font)
+        chosen_line_h = max(int((bbox[3] - bbox[1]) * line_spacing), min_size + 2)
+    return chosen_font, chosen_lines, chosen_line_h
+
+
+def _render_two_column_stamp_image(common_name, subject_dn, issuer_name, sign_time_str, box_rect=None, stamp_image_b64=None):
+    """Vẽ ảnh khung chữ ký số 2 cột (cột trái tên đơn vị/người ký cỡ lớn, cột phải thông tin chi tiết) ở độ phân giải cao."""
+    from PIL import Image, ImageDraw
+
+    w_pt = max(float(box_rect[2] - box_rect[0]), 120.0) if box_rect else 190.0
+    h_pt = max(float(box_rect[3] - box_rect[1]), 60.0) if box_rect else 105.0
+    scale = 4
+    width = int(round(w_pt * scale))
+    height = int(round(h_pt * scale))
+
+    canvas = Image.new('RGBA', (width, height), (255, 255, 255, 0))
+
+    if stamp_image_b64:
+        try:
+            img_bytes = base64.b64decode(stamp_image_b64)
+            logo = Image.open(io.BytesIO(img_bytes)).convert('RGBA')
+            max_logo_h = int(height * 0.78)
+            max_logo_w = int(width * 0.45)
+            logo.thumbnail((max_logo_w, max_logo_h), Image.Resampling.LANCZOS if hasattr(Image, 'Resampling') else Image.LANCZOS)
+            r, g, b, a = logo.split()
+            a = a.point(lambda p: int(p * 0.25))
+            logo = Image.merge('RGBA', (r, g, b, a))
+            lx = (width - logo.width) // 2
+            ly = (height - logo.height) // 2
+            canvas.alpha_composite(logo, (lx, ly))
+        except Exception as exc:
+            _logger.warning('Không thể nạp ảnh con dấu công ty cho khung chữ ký PDF: %s', str(exc))
+
+    font_path = _find_vietnamese_font_path(prefer_sans=True)
+    if not font_path:
+        raise UserError(_('Không tìm thấy phông chữ hỗ trợ tiếng Việt để vẽ khung chữ ký số.'))
+
+    draw = ImageDraw.Draw(canvas)
+    pad_x = int(width * 0.02)
+    pad_y = int(height * 0.04)
+    gap = int(width * 0.025)
+    left_w = int((width - pad_x * 2 - gap) * 0.45)
+    right_w = (width - pad_x * 2 - gap) - left_w
+    avail_h = height - pad_y * 2
+
+    left_font, left_lines, left_lh = _fit_text_block(
+        draw, [common_name.upper()], font_path, left_w, avail_h, start_size=54, min_size=24, line_spacing=1.20
+    )
+    left_total_h = left_lh * len(left_lines)
+    y_left = pad_y + max(0, (avail_h - left_total_h) // 2)
+    text_color = (15, 15, 15, 255)
+    for line in left_lines:
+        lw = draw.textbbox((0, 0), line, font=left_font)[2]
+        x_left = pad_x + max(0, (left_w - lw) // 2)
+        draw.text((x_left, y_left), line, font=left_font, fill=text_color)
+        y_left += left_lh
+
+    right_paragraphs = [f'Ký bởi: {common_name}']
+    if subject_dn:
+        right_paragraphs.append(f'DN: {subject_dn}')
+    right_paragraphs.append(f'Ngày ký: {sign_time_str}')
+    right_paragraphs.append(f'Xác thực: {issuer_name}')
+
+    right_font, right_lines, right_lh = _fit_text_block(
+        draw, right_paragraphs, font_path, right_w, avail_h, start_size=26, min_size=14, line_spacing=1.18
+    )
+    right_total_h = right_lh * len(right_lines)
+    x_right = pad_x + left_w + gap
+    y_right = pad_y + max(0, (avail_h - right_total_h) // 2)
+    for line in right_lines:
+        draw.text((x_right, y_right), line, font=right_font, fill=text_color)
+        y_right += right_lh
+
+    return canvas
+
+
+def _build_stamp_style(signer_meta, visual_opts=None, cert_obj=None, box_rect=None):
+    """Khởi tạo kiểu hiển thị khung chữ ký tiếng Việt UTF-8 2 cột to rõ trên PDF."""
     visual_opts = visual_opts or {}
-    signer_name = str(signer_meta.get('signer_name') or 'Người ký').replace('%', '%%')
-    issuer_name = str(signer_meta.get('issuer_name') or 'VNPT SmartCA').replace('%', '%%')
+    common_name, subject_dn = _extract_common_name_and_dn(signer_meta, cert_obj=cert_obj)
+    issuer_name = str(signer_meta.get('issuer_name') or 'VNPT Certification Authority').strip()
     sign_time_str = str(
         signer_meta.get('signing_time_display') or datetime.now(VN_TZ).strftime('%d/%m/%Y %H:%M:%S')
-    ).replace('%', '%%')
+    ).strip()
+
+    try:
+        from pyhanko.pdf_utils.images import PdfImage
+
+        pil_img = _render_two_column_stamp_image(
+            common_name=common_name,
+            subject_dn=subject_dn,
+            issuer_name=issuer_name,
+            sign_time_str=sign_time_str,
+            box_rect=box_rect,
+            stamp_image_b64=visual_opts.get('stamp_image_b64'),
+        )
+        return TextStampStyle(
+            stamp_text='',
+            border_width=0,
+            background=PdfImage(pil_img),
+            background_opacity=1.0,
+        )
+    except Exception as exc:
+        _logger.warning('Không thể dựng khung chữ ký 2 cột bằng Pillow, chuyển về kiểu chữ mặc định: %s', str(exc))
 
     stamp_text = (
-        f"Ký bởi: {signer_name}\n"
-        f"Ngày ký: {sign_time_str}\n"
-        f"Xác thực: {issuer_name}"
+        f"Ký bởi: {common_name.replace('%', '%%')}\n"
+        f"Ngày ký: {sign_time_str.replace('%', '%%')}\n"
+        f"Xác thực: {issuer_name.replace('%', '%%')}"
     )
-
     font_path = _find_vietnamese_font_path()
     stamp_kwargs = {}
     if font_path:
@@ -128,25 +315,9 @@ def _build_stamp_style(signer_meta, visual_opts=None):
             font=GlyphAccumulatorFactory(font_path),
             font_size=8,
         )
-
-    background = None
-    stamp_img_b64 = visual_opts.get('stamp_image_b64')
-    if stamp_img_b64:
-        try:
-            from PIL import Image
-            from pyhanko.pdf_utils.images import PdfImage
-            img_bytes = base64.b64decode(stamp_img_b64)
-            pil_img = Image.open(io.BytesIO(img_bytes))
-            background = PdfImage(pil_img)
-        except Exception as exc:
-            _logger.warning('Không thể nạp ảnh con dấu công ty cho khung chữ ký PDF: %s', str(exc))
-            background = None
-
     return TextStampStyle(
         stamp_text=stamp_text,
-        border_width=1,
-        background=background,
-        background_opacity=0.25 if background else 0.0,
+        border_width=0,
         **stamp_kwargs,
     )
 
@@ -183,7 +354,7 @@ def prepare_signature_field(pdf_bytes, sign_box, cert_b64, signer_meta=None, vis
     next(coro)
 
     signing_dt_utc = datetime.now(timezone.utc).replace(microsecond=0)
-    stamp_style = _build_stamp_style(signer_meta, visual_opts=visual_opts)
+    stamp_style = _build_stamp_style(signer_meta, visual_opts=visual_opts, cert_obj=cert_obj, box_rect=rect)
     appearance_setup = pdf_signer.SigAppearanceSetup(
         style=stamp_style,
         name=signer_meta.get('signer_name') or field_name,
