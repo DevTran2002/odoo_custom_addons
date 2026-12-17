@@ -175,6 +175,26 @@ class ThCollaboratorProfile(models.Model):
             }
         }
 
+    def action_open_add_to_batch_wizard(self):
+        """Mở wizard thêm các CTV đạt Level 4 đã chọn trên danh sách vào Đợt ký hợp đồng."""
+        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_officer')):
+            raise AccessError(_('Chỉ Nhân viên hợp đồng hoặc Quản lý mới có quyền thêm CTV vào đợt hợp đồng.'))
+        if not self:
+            raise UserError(_('Vui lòng chọn ít nhất một Cộng tác viên trên danh sách.'))
+        eligible = self.filtered(lambda p: p.th_profile_level == 'L4')
+        if not eligible:
+            raise UserError(_('Không có Cộng tác viên nào đạt Level 4 trong các bản ghi đã chọn.'))
+        return {
+            'name': _('Thêm CTV vào đợt hợp đồng'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'th.collaborator.add.to.batch.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_th_collaborator_ids': [(6, 0, eligible.ids)],
+            },
+        }
+
     @api.model
     def _normalize_phone(self, phone):
         """Chuẩn hoá số điện thoại về dạng 0xxxxxxxxx để định danh."""

@@ -6,6 +6,11 @@
         <field name="model">th.collaborator.profile</field>
         <field name="arch" type="xml">
             <tree string="Cộng tác viên">
+                <header>
+                    <button name="action_open_add_to_batch_wizard" type="object"
+                            string="Thêm CTV vào đợt hợp đồng"
+                            groups="th_collaborator.th_role_collaborator_officer"/>
+                </header>
                 <field name="th_sequence" string="STT" optional="show"/>
                 <field name="name"/>
                 <field name="th_program" optional="show"/>
