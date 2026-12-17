@@ -52,22 +52,11 @@
                 <div class="th_docx_mapper_layout">
                     <!-- CỘT TRÁI: HIỂN THỊ TỜ HỢP ĐỒNG A4 TỪ FILE WORD -->
                     <div class="th_docx_canvas_col">
-                        <div class="th_docx_status_bar">
+                        <div class="th_docx_status_bar" t-if="!(structure.has_sign_a and structure.has_sign_b)">
                             <div>
-                                <span class="badge bg-success me-2" t-if="structure.has_sign_a and structure.has_sign_b">
-                                    Đã tự động định vị Chữ ký Bên A &amp; Bên B
-                                </span>
-                                <span class="badge bg-warning text-dark me-2" t-else="">
+                                <span class="badge bg-warning text-dark me-2" t-if="!(structure.has_sign_a and structure.has_sign_b)">
                                     Chưa tự nhận diện đủ vị trí Chữ ký Bên A/B
                                 </span>
-                                <span class="text-muted small">
-                                    Đã đặt <b><t t-out="placements.length"/></b> trường dữ liệu
-                                </span>
-                            </div>
-                            <div t-if="!props.readonly and placements.length">
-                                <button type="button" class="btn btn-sm btn-outline-danger" t-on-click="clearAllPlacements">
-                                    Xóa toàn bộ thẻ đã đặt
-                                </button>
                             </div>
                         </div>
 

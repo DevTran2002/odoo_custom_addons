@@ -5,8 +5,8 @@
         <field name="model">th.collaborator.contract.template</field>
         <field name="inherit_id" ref="th_collaborator.th_collaborator_contract_template_form_view"/>
         <field name="arch" type="xml">
-            <xpath expr="//div[hasclass('mt-3')]" position="before">
-                <group string="Tọa độ chữ ký số dự phòng (Tầng 3)" groups="th_collaborator.th_role_collaborator_manager">
+            <xpath expr="//div[hasclass('mt-3')]" position="after">
+                <group string="Cấu hình kỹ thuật tọa độ chữ ký dự phòng (Nâng cao)" groups="base.group_no_one" class="mt-3">
                     <group>
                         <field name="th_sign_a_page"/>
                         <field name="th_sign_a_rect" placeholder="58,132,238,197"/>

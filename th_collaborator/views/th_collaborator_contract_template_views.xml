@@ -49,14 +49,6 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,pending_approval,approved,deprecated"/>
                 </header>
                 <sheet>
-                    <div class="oe_button_box" name="button_box">
-                        <button class="oe_stat_button" type="action"
-                                name="%(th_collaborator.th_collaborator_contract_action)d"
-                                context="{'search_default_th_contract_template_id': active_id, 'default_th_contract_template_id': active_id}"
-                                icon="fa-file-text-o">
-                            <field name="th_contract_count" widget="statinfo" string="Hợp đồng"/>
-                        </button>
-                    </div>
                     <div class="oe_title">
                         <label for="name" string="Tên mẫu hợp đồng" class="oe_edit_only"/>
                         <h1>
