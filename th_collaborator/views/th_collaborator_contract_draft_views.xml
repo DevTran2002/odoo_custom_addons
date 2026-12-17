@@ -204,37 +204,35 @@
                             </div>
                         </page>
                         <page string="Tiến độ &amp; Lịch sử duyệt" name="th_draft_approval">
-                            <group string="Lượt phê duyệt hiện tại">
-                                <field name="th_approver_ids" nolabel="1" readonly="1">
-                                    <tree string="Người phê duyệt" create="0" edit="0" delete="0">
-                                        <field name="th_sequence" string="Cấp"/>
-                                        <field name="th_user_id" widget="many2one_avatar_user"/>
-                                        <field name="th_status" widget="badge"
-                                               decoration-warning="th_status == 'pending'"
-                                               decoration-success="th_status == 'approved'"
-                                               decoration-danger="th_status == 'refused'"/>
-                                        <field name="th_approved_date"/>
-                                        <field name="th_note"/>
-                                    </tree>
-                                </field>
-                            </group>
-                            <group string="Lịch sử phê duyệt / từ chối các vòng">
-                                <field name="th_approval_history_ids" nolabel="1" readonly="1">
-                                    <tree string="Lịch sử duyệt" create="0" edit="0" delete="0">
-                                        <field name="th_action_date"/>
-                                        <field name="th_round"/>
-                                        <field name="th_version_no"/>
-                                        <field name="th_level_label"/>
-                                        <field name="th_action" widget="badge"
-                                               decoration-info="th_action == 'submit'"
-                                               decoration-success="th_action == 'approve'"
-                                               decoration-danger="th_action == 'refuse'"
-                                               decoration-warning="th_action == 'resubmit'"/>
-                                        <field name="th_user_id" widget="many2one_avatar_user"/>
-                                        <field name="th_note"/>
-                                    </tree>
-                                </field>
-                            </group>
+                            <separator string="Lượt phê duyệt hiện tại"/>
+                            <field name="th_approver_ids" nolabel="1" readonly="1">
+                                <tree string="Người phê duyệt" create="0" edit="0" delete="0">
+                                    <field name="th_sequence" string="Cấp"/>
+                                    <field name="th_user_id" widget="many2one_avatar_user"/>
+                                    <field name="th_status" widget="badge"
+                                           decoration-warning="th_status == 'pending'"
+                                           decoration-success="th_status == 'approved'"
+                                           decoration-danger="th_status == 'refused'"/>
+                                    <field name="th_approved_date"/>
+                                    <field name="th_note"/>
+                                </tree>
+                            </field>
+                            <separator string="Lịch sử phê duyệt / từ chối các vòng"/>
+                            <field name="th_approval_history_ids" nolabel="1" readonly="1">
+                                <tree string="Lịch sử duyệt" create="0" edit="0" delete="0">
+                                    <field name="th_action_date"/>
+                                    <field name="th_round"/>
+                                    <field name="th_version_no"/>
+                                    <field name="th_level_label"/>
+                                    <field name="th_action" widget="badge"
+                                           decoration-info="th_action == 'submit'"
+                                           decoration-success="th_action == 'approve'"
+                                           decoration-danger="th_action == 'refuse'"
+                                           decoration-warning="th_action == 'resubmit'"/>
+                                    <field name="th_user_id" widget="many2one_avatar_user"/>
+                                    <field name="th_note"/>
+                                </tree>
+                            </field>
                         </page>
                         <page string="Phiên bản hợp đồng" name="th_draft_versions">
                             <field name="th_version_ids" nolabel="1" readonly="1">

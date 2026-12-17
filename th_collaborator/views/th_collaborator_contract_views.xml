@@ -257,15 +257,6 @@
                         </group>
                     </group>
                     <notebook>
-                        <page string="Xem hợp đồng" name="th_contract_preview_tab"
-                              attrs="{'invisible': [('th_can_preview', '=', False)]}">
-                            <field name="th_preview_pdf_filename" invisible="1"/>
-                            <field name="th_preview_pdf_file" widget="pdf_viewer" filename="th_preview_pdf_filename" nolabel="1"
-                                   attrs="{'invisible': [('th_preview_pdf_file', '=', False)]}"/>
-                            <field name="th_contract_html" widget="html" readonly="1" nolabel="1"
-                                   options="{'sandboxedPreview': true}"
-                                   attrs="{'invisible': [('th_preview_pdf_file', '!=', False)]}"/>
-                        </page>
                         <page string="Danh sách tệp hợp đồng" name="th_documents">
                             <field name="th_document_ids" nolabel="1"
                                    attrs="{'readonly': [('th_is_readonly', '=', True)]}">
