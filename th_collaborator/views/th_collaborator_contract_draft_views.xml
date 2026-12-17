@@ -185,6 +185,7 @@
                             <field name="th_version" readonly="1"/>
                             <field name="date_start" attrs="{'readonly': [('state', 'not in', ('draft', 'refused'))]}"/>
                             <field name="date_end" attrs="{'readonly': [('state', 'not in', ('draft', 'refused'))]}"/>
+                            <field name="th_completion_deadline" attrs="{'readonly': [('state', 'not in', ('draft', 'refused'))]}"/>
                             <field name="th_current_approver_id" readonly="1" attrs="{'invisible': [('state', '!=', 'pending')]}"/>
                         </group>
                     </group>

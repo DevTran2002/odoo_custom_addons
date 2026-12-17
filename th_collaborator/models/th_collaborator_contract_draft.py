@@ -46,6 +46,8 @@ class ThCollaboratorContractDraft(models.Model):
         string='Ngày bắt đầu', required=True, default=fields.Date.context_today, tracking=True)
     date_end = fields.Date(
         string='Ngày kết thúc', required=True, tracking=True)
+    th_completion_deadline = fields.Date(
+        string='Hạn hoàn thiện hợp đồng', tracking=True)
     th_contract_html = fields.Html(string='Nội dung văn bản hợp đồng')
     th_reject_reason = fields.Text(string='Lý do từ chối', tracking=True)
     th_contract_id = fields.Many2one(
@@ -643,6 +645,7 @@ class ThCollaboratorContractDraft(models.Model):
                 'th_contract_type_ids': [Command.set(self.th_contract_type_ids.ids)],
                 'date_start': self.date_start,
                 'date_end': self.date_end,
+                'th_completion_deadline': self.th_completion_deadline,
                 'state': 'draft',
                 'th_draft_id': self.id,
                 'th_contract_html': self.th_contract_html,
@@ -660,6 +663,8 @@ class ThCollaboratorContractDraft(models.Model):
             update_vals['date_start'] = self.date_start
         if not contract.date_end and self.date_end:
             update_vals['date_end'] = self.date_end
+        if not contract.th_completion_deadline and self.th_completion_deadline:
+            update_vals['th_completion_deadline'] = self.th_completion_deadline
         if not contract.th_contract_type_ids and self.th_contract_type_ids:
             update_vals['th_contract_type_ids'] = [Command.set(self.th_contract_type_ids.ids)]
 

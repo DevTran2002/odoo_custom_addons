@@ -20,7 +20,8 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
     th_signing_batch_id = fields.Many2one(
         'th.collaborator.signing.batch',
         string='Đợt ký hợp đồng',
-        help='Gắn các phiếu soạn hợp đồng vừa tạo vào đợt ký đã chọn.'
+        required=True,
+        help='Đợt ký hợp đồng sẽ tiếp nhận các phiếu soạn hợp đồng vừa tạo.'
     )
     th_contract_type_id = fields.Many2one(
         'th.collaborator.contract.type',
@@ -34,11 +35,6 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
         domain="[('state', '=', 'approved'), ('th_contract_type_id', '=?', th_contract_type_id)]",
         help='Chỉ các mẫu hợp đồng đang ở trạng thái Đang áp dụng mới có thể sử dụng.'
     )
-    th_department_id = fields.Many2one(
-        'hr.department',
-        string='Lọc theo phòng ban',
-        help='Tùy chọn lọc CTV theo phòng ban cụ thể.'
-    )
     date_start = fields.Date(
         string='Ngày bắt đầu hiệu lực',
         required=True,
@@ -48,10 +44,9 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
         string='Ngày kết thúc hiệu lực',
         required=True
     )
-    th_auto_submit_approval = fields.Boolean(
-        string='Tự động kích hoạt quy trình duyệt 3 cấp',
-        default=True,
-        help='Sau khi trộn dữ liệu và sinh danh sách người duyệt theo phòng ban, tự động chuyển sang Chờ duyệt.'
+    th_completion_deadline = fields.Date(
+        string='Hạn hoàn thiện hợp đồng',
+        required=True
     )
     th_draft_ids = fields.Many2many(
         'th.collaborator.contract.draft',
@@ -65,14 +60,6 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
         'th_wizard_id', 'th_profile_id',
         string='Danh sách CTV áp dụng',
         domain=[('th_profile_level', '=', 'L4')]
-    )
-    th_total_selected = fields.Integer(
-        string='Tổng số đã chọn',
-        compute='_compute_counts'
-    )
-    th_total_eligible = fields.Integer(
-        string='Số lượng đủ điều kiện',
-        compute='_compute_counts'
     )
 
     @api.model
@@ -103,29 +90,8 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
         elif self.th_contract_template_id and self.th_contract_template_id.th_contract_type_id != self.th_contract_type_id:
             self.th_contract_template_id = False
 
-    @api.depends(
-        'th_source_model', 'th_department_id', 'th_draft_ids', 'th_collaborator_ids',
-        'th_draft_ids.state', 'th_draft_ids.th_department_id',
-        'th_collaborator_ids.th_profile_level', 'th_collaborator_ids.th_department_id',
-    )
-    def _compute_counts(self):
-        """Tính toán tổng số lượng được chọn và số lượng đạt điều kiện sau lọc phòng ban."""
-        for rec in self:
-            if rec.th_source_model == 'profile':
-                profiles = rec.th_collaborator_ids
-                if rec.th_department_id:
-                    profiles = profiles.filtered(lambda p: p.th_department_id == rec.th_department_id)
-                rec.th_total_selected = len(profiles)
-                rec.th_total_eligible = len(profiles.filtered(lambda p: p.th_profile_level == 'L4'))
-            else:
-                drafts = rec.th_draft_ids
-                if rec.th_department_id:
-                    drafts = drafts.filtered(lambda d: d.th_department_id == rec.th_department_id)
-                rec.th_total_selected = len(drafts)
-                rec.th_total_eligible = len(drafts.filtered(lambda d: d.state in ('draft', 'refused')))
-
     def action_apply(self):
-        """Thực hiện tạo phiếu soạn hợp đồng hoặc trộn dữ liệu từ mẫu hàng loạt kèm ma trận phê duyệt 3 cấp."""
+        """Thực hiện tạo phiếu soạn hợp đồng hoặc trộn dữ liệu từ mẫu hàng loạt vào Đợt ký."""
         self.ensure_one()
         if self.date_end < self.date_start:
             raise UserError(_('Ngày kết thúc hiệu lực không được nhỏ hơn ngày bắt đầu hiệu lực.'))
@@ -140,11 +106,7 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
             if not self.th_collaborator_ids:
                 raise UserError(_('Vui lòng chọn ít nhất một Cộng tác viên để tạo hợp đồng.'))
 
-            profiles = self.th_collaborator_ids
-            if self.th_department_id:
-                profiles = profiles.filtered(lambda p: p.th_department_id == self.th_department_id)
-
-            for collab in profiles:
+            for collab in self.th_collaborator_ids:
                 if collab.th_profile_level != 'L4':
                     skipped_records.append((collab, _('Chưa đạt cấp độ L4 (hiện tại: %s)') % collab.th_profile_level))
                     continue
@@ -169,14 +131,13 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
                             'th_department_id': collab.th_department_id.id,
                             'th_contract_template_id': self.th_contract_template_id.id,
                             'th_contract_type_ids': [fields.Command.set([self.th_contract_template_id.th_contract_type_id.id])],
-                            'th_signing_batch_id': self.th_signing_batch_id.id if self.th_signing_batch_id else False,
+                            'th_signing_batch_id': self.th_signing_batch_id.id,
                             'date_start': self.date_start,
                             'date_end': self.date_end,
+                            'th_completion_deadline': self.th_completion_deadline,
                             'state': 'draft',
                         }
                         draft = self.env['th.collaborator.contract.draft'].create(draft_vals)
-                        if self.th_auto_submit_approval:
-                            draft.action_submit_for_approval()
 
                         success_count += 1
                         created_draft_ids.append(draft.id)
@@ -188,11 +149,7 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
             if not self.th_draft_ids:
                 raise UserError(_('Vui lòng chọn ít nhất một bản ghi phiếu soạn hợp đồng để thực hiện.'))
 
-            drafts = self.th_draft_ids
-            if self.th_department_id:
-                drafts = drafts.filtered(lambda d: d.th_department_id == self.th_department_id)
-
-            for draft in drafts:
+            for draft in self.th_draft_ids:
                 if draft.state not in ('draft', 'refused'):
                     skipped_records.append((draft, _('Đang ở trạng thái "%s" (chỉ áp dụng cho Dự thảo hoặc Bị từ chối)') % draft.state))
                     continue
@@ -201,14 +158,13 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
                     with self.env.cr.savepoint():
                         draft.write({
                             'th_contract_template_id': self.th_contract_template_id.id,
+                            'th_signing_batch_id': self.th_signing_batch_id.id,
                             'date_start': self.date_start,
                             'date_end': self.date_end,
+                            'th_completion_deadline': self.th_completion_deadline,
                         })
                         draft.action_render_from_template()
                         draft.action_generate_approvers()
-
-                        if self.th_auto_submit_approval:
-                            draft.action_submit_for_approval()
 
                         success_count += 1
                         created_draft_ids.append(draft.id)
