@@ -304,6 +304,39 @@ def _table_has_visible_borders(tbl):
     return False
 
 
+def _is_empty_docx_paragraph(paragraph):
+    """Kiểm tra đoạn văn bản Word có hoàn toàn rỗng (không chữ, không hình ảnh) hay không."""
+    txt = (paragraph.text or '').replace('[[TH_SIGN_A]]', '').replace('[[TH_SIGN_B]]', '').strip()
+    if txt:
+        return False
+    p_el = paragraph._p
+    return p_el.find('.//' + qn('w:drawing')) is None and p_el.find('.//' + qn('w:pict')) is None
+
+
+def strip_trailing_empty_html_paragraphs(html_str):
+    """Loại bỏ các thẻ đoạn văn bản rỗng (&nbsp;, <br>, khoảng trắng) nằm ở cuối chuỗi HTML trước khi kết xuất PDF."""
+    if not html_str:
+        return html_str
+    cleaned = html_str.strip()
+    has_outer_div = cleaned.startswith('<div') and cleaned.endswith('</div>')
+    outer_open = ''
+    if has_outer_div:
+        end_tag_idx = cleaned.find('>')
+        if end_tag_idx != -1:
+            outer_open = cleaned[:end_tag_idx + 1]
+            cleaned = cleaned[end_tag_idx + 1:-6].strip()
+
+    empty_p_tail_re = re.compile(
+        r'(?:<p(?:\s[^>]*)?>\s*(?:&nbsp;|&#160;|<br\s*/?>|\s|<span[^>]*>\s*(?:&nbsp;|&#160;|<br\s*/?>|\s)*</span>)*\s*</p>\s*)+$',
+        re.IGNORECASE,
+    )
+    cleaned = empty_p_tail_re.sub('', cleaned).strip()
+
+    if outer_open:
+        return f'{outer_open}{cleaned}</div>'
+    return cleaned
+
+
 def extract_docx_preview_html(docx_bytes):
     """Trích xuất bản xem trước HTML giữ căn lề, định dạng chữ và trạng thái viền bảng từ tệp .docx."""
     _require_docx_libs()
@@ -311,18 +344,26 @@ def extract_docx_preview_html(docx_bytes):
     doc = Document(io.BytesIO(docx_bytes))
     parts = [
         '<div style="font-family: \'Times New Roman\', serif; font-size: 13pt; line-height: 1.45; '
-        'color: #000; background: #fff; padding: 24px 32px;">'
+        'color: #000; background: #fff;">'
     ]
 
     p_by_el = {p._p: p for p in doc.paragraphs}
     tbl_by_el = {tbl._tbl: tbl for tbl in doc.tables}
     seen_tcs = set()
 
-    for child in doc.element.body.iterchildren():
-        tag = child.tag.split('}')[-1]
-        if tag == 'p' and child in p_by_el:
+    body_children = [
+        (child.tag.split('}')[-1], child)
+        for child in doc.element.body.iterchildren()
+        if (child.tag.split('}')[-1] == 'p' and child in p_by_el)
+        or (child.tag.split('}')[-1] == 'tbl' and child in tbl_by_el)
+    ]
+    while body_children and body_children[-1][0] == 'p' and _is_empty_docx_paragraph(p_by_el[body_children[-1][1]]):
+        body_children.pop()
+
+    for tag, child in body_children:
+        if tag == 'p':
             parts.append(_render_paragraph_html(p_by_el[child]))
-        elif tag == 'tbl' and child in tbl_by_el:
+        elif tag == 'tbl':
             tbl = tbl_by_el[child]
             has_border = _table_has_visible_borders(tbl)
             td_border = 'border: 1px solid #475569;' if has_border else 'border: none;'
@@ -350,7 +391,7 @@ def extract_docx_preview_html(docx_bytes):
             parts.append('</table>')
 
     parts.append('</div>')
-    return ''.join(parts)
+    return strip_trailing_empty_html_paragraphs(''.join(parts))
 
 
 def _get_alignment_name(paragraph):

@@ -598,6 +598,12 @@ class ThCollaboratorContractDraft(models.Model):
         if not self.th_contract_html:
             raise UserError(_('Phiếu soạn "%s" chưa có nội dung HTML để kết xuất PDF.') % (self.name or self.th_code))
 
+        cleaned_html = th_docx_helper.strip_trailing_empty_html_paragraphs(self.th_contract_html)
+        if cleaned_html != self.th_contract_html:
+            self.sudo().with_context(th_rendered_from_template=True).write({
+                'th_contract_html': cleaned_html,
+            })
+
         pdf_content, _report_format = self.env['ir.actions.report'].sudo()._render_qweb_pdf(
             'th_collaborator.action_report_th_collaborator_contract_draft',
             res_ids=self.ids,

@@ -47,6 +47,8 @@
             <t t-foreach="docs" t-as="doc">
                 <div class="page" style="font-family: 'Times New Roman', 'DejaVu Sans', serif; font-size: 13pt; line-height: 1.45; color: #000;">
                     <style>
+                        .page > div { padding: 0 !important; margin: 0 !important; }
+                        .page p:last-child, .page > div > p:last-child { margin-bottom: 0 !important; }
                         .page table { width: 100%; border-collapse: collapse; }
                         .page table td, .page table th { padding: 4px 6px; }
                         .page .page-break { page-break-after: always; }
