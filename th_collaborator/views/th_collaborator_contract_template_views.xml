@@ -15,7 +15,6 @@
                        decoration-warning="state == 'pending_approval'"
                        decoration-success="state == 'approved'"
                        decoration-muted="state == 'deprecated'"/>
-                <field name="active" widget="boolean_toggle" groups="th_collaborator.th_role_collaborator_manager"/>
             </tree>
         </field>
     </record>
@@ -49,6 +48,12 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,pending_approval,approved,deprecated"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_open_template_contracts" type="object"
+                                class="oe_stat_button" icon="fa-file-text-o">
+                            <field name="th_contract_count" widget="statinfo" string="Hợp đồng"/>
+                        </button>
+                    </div>
                     <div class="oe_title">
                         <label for="name" string="Tên mẫu hợp đồng" class="oe_edit_only"/>
                         <h1>
@@ -69,14 +74,15 @@
                                    options="{'no_create_edit': True, 'no_open': True}"
                                    placeholder="Chọn loại hợp đồng áp dụng..."
                                    attrs="{'readonly': [('state', '!=', 'draft')]}"/>
-                            <field name="active" widget="boolean_toggle" groups="th_collaborator.th_role_collaborator_manager" attrs="{'readonly': [('state', '=', 'approved')]}"/>
                         </group>
                     </group>
-                    <div class="mt-3">
-                        <field name="th_docx_structure_json" invisible="1"/>
-                        <field name="th_docx_placements_json" widget="th_docx_mapper" nolabel="1"
-                               attrs="{'readonly': [('state', '!=', 'draft')]}"/>
-                    </div>
+                    <notebook class="mt-3">
+                        <page string="Nội dung &amp; Gắn thẻ mẫu" name="content">
+                            <field name="th_docx_structure_json" invisible="1"/>
+                            <field name="th_docx_placements_json" widget="th_docx_mapper" nolabel="1"
+                                   attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                        </page>
+                    </notebook>
                 </sheet>
                 <div class="oe_chatter">
                     <field name="message_follower_ids" widget="mail_followers"/>

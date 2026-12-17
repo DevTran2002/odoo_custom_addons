@@ -23,11 +23,11 @@
                        decoration-success="th_profile_level == 'L4'"/>
                 <field name="th_phone"/>
                 <field name="th_email"/>
-                <field name="th_email_cc"/>
+                <field name="th_email_cc" optional="hide"/>
                 <field name="th_identification_id" optional="show"/>
                 <field name="th_permanent_address" optional="hide"/>
-                <field name="th_tax_code" optional="show"/>
-                <field name="th_bank_account_number" optional="show"/>
+                <field name="th_tax_code" optional="hide"/>
+                <field name="th_bank_account_number" optional="hide"/>
                 <field name="th_bank_name" optional="hide"/>
                 <field name="th_bank_branch" optional="hide"/>
                 <field name="th_birthday" optional="hide"/>

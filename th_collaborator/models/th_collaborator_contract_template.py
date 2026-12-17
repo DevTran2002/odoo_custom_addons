@@ -70,6 +70,18 @@ class ThCollaboratorContractTemplate(models.Model):
         for rec in self:
             rec.th_contract_count = count_map.get(rec.id, 0)
 
+    def action_open_template_contracts(self):
+        """Mở danh sách hợp đồng đang sử dụng mẫu hợp đồng hiện tại."""
+        self.ensure_one()
+        return {
+            'name': _('Hợp đồng dùng mẫu %s') % (self.name or ''),
+            'type': 'ir.actions.act_window',
+            'res_model': 'th.collaborator.contract',
+            'view_mode': 'tree,form',
+            'domain': [('th_contract_template_id', '=', self.id)],
+            'context': {'create': False},
+        }
+
     @api.model_create_multi
     def create(self, vals_list):
         """Chặn gán trạng thái khác Dự thảo qua RPC và tự động quét chỗ trống khi tạo mới mẫu kèm tệp Word."""

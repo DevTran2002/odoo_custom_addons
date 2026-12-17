@@ -71,7 +71,9 @@ class ThCollaboratorSigningBatch(models.Model):
         string='Ngày tạo đợt', required=True,
         default=fields.Date.context_today, tracking=True)
     th_completion_deadline = fields.Date(
-        string='Hạn hoàn thiện hợp đồng', required=True, tracking=True)
+        string='Hạn hoàn thiện hợp đồng', required=True,
+        default=lambda self: fields.Date.end_of(fields.Date.context_today(self), 'month'),
+        tracking=True)
     user_id = fields.Many2one(
         'res.users', string='Người tạo đợt ký',
         default=lambda self: self.env.user, required=True, tracking=True)

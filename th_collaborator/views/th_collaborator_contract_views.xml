@@ -15,19 +15,19 @@
                 <field name="th_code"/>
                 <field name="name"/>
                 <field name="th_collaborator_id"/>
-                <field name="th_department_id" optional="show"/>
-                <field name="th_phone" optional="show"/>
+                <field name="th_department_id" optional="hide"/>
+                <field name="th_phone" optional="hide"/>
                 <field name="th_email_cc" optional="hide"/>
                 <field name="th_upload_url" widget="CopyClipboardChar" optional="hide"/>
                 <field name="th_contract_type_ids" widget="many2many_tags" options="{'color_field': 'th_color'}" optional="show"/>
                 <field name="date_start" optional="hide"/>
                 <field name="date_end" optional="show"/>
-                <field name="th_expiration_status" widget="badge" optional="show"
+                <field name="th_expiration_status" widget="badge" optional="hide"
                        decoration-danger="th_expiration_status == 'expired'"
                        decoration-success="th_expiration_status == 'valid'"/>
-                <field name="th_company_file_name" string="HĐ công ty cung cấp"/>
-                <field name="th_self_file_name" string="HĐ CTV nộp"/>
-                <field name="th_final_file_name" string="HĐ đủ 2 chữ ký"/>
+                <field name="th_company_file_name" string="HĐ công ty cung cấp" optional="hide"/>
+                <field name="th_self_file_name" string="HĐ CTV nộp" optional="hide"/>
+                <field name="th_final_file_name" string="HĐ đủ 2 chữ ký" optional="hide"/>
                 <field name="th_reminder_date" optional="hide"/>
                 <field name="th_has_company_file" invisible="1"/>
                 <field name="th_has_self_file" invisible="1"/>
@@ -174,7 +174,7 @@
 
                     <button name="th_action_send_final_contract_mail" type="object" string="Gửi trả HĐ đủ 2 chữ ký" class="oe_highlight"
                             groups="th_collaborator.th_role_collaborator_manager"
-                            attrs="{'invisible': ['|', ('state', 'not in', ('submitted', 'pending_sign', 'close')), '|', ('th_is_readonly', '=', True), ('th_has_final_file', '=', False)]}"/>
+                            attrs="{'invisible': ['|', ('state', 'not in', ('submitted', 'pending_sign')), '|', ('th_is_readonly', '=', True), ('th_has_final_file', '=', False)]}"/>
 
                     <button name="action_set_draft" type="object" string="Khôi phục dự thảo" class="oe_highlight"
                             groups="th_collaborator.th_role_collaborator_legal"
@@ -217,7 +217,7 @@
                         <button name="th_action_view_failed_mails"
                                 type="object"
                                 class="oe_stat_button"
-                                attrs="{'invisible': [('th_mail_failed_count', '=', 0)]}">
+                                attrs="{'invisible': ['|', ('th_mail_failed_count', '=', 0), ('state', '=', 'close')]}">
                             <field name="th_mail_failed_ratio" widget="percentpie" string="Lỗi"/>
                         </button>
                     </div>

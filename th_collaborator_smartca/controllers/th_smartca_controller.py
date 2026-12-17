@@ -393,6 +393,7 @@ class ThSmartCAController(http.Controller):
             config,
             {
                 'th_contract_id': contract.id,
+                'th_draft_id': contract.th_draft_id.id if contract.th_draft_id else False,
                 'th_config_id': config.id,
                 'th_transaction_id': tx_uuid,
                 'th_doc_id': doc_id,

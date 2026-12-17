@@ -164,6 +164,12 @@
                                 icon="fa-file-text-o"
                                 attrs="{'invisible': [('th_contract_id', '=', False)]}"/>
                     </div>
+                    <div class="alert alert-info mb-3" role="alert" attrs="{'invisible': [('state', '!=', 'pending')]}">
+                        <strong>Đang chờ phê duyệt: </strong>
+                        <field name="th_approval_stage" readonly="1" nolabel="1"/>
+                        <span class="ms-2">| Người duyệt hiện tại: </span>
+                        <field name="th_current_approver_id" readonly="1" nolabel="1"/>
+                    </div>
                     <div class="alert alert-danger mb-3" role="alert" attrs="{'invisible': [('state', '!=', 'refused')]}">
                         <strong>Phiếu soạn thảo đã bị từ chối phê duyệt!</strong>
                         <div class="mt-1">

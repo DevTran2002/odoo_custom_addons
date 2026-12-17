@@ -33,6 +33,7 @@ class ThCollaboratorAddToBatchWizard(models.TransientModel):
     date_end = fields.Date(
         string='Ngày kết thúc hiệu lực',
         required=True,
+        default=lambda self: fields.Date.end_of(fields.Date.context_today(self), 'month'),
     )
     th_collaborator_ids = fields.Many2many(
         'th.collaborator.profile',
@@ -109,6 +110,16 @@ class ThCollaboratorAddToBatchWizard(models.TransientModel):
             profiles = self.env['th.collaborator.profile'].browse(self.env.context['active_ids']).exists()
             eligible = profiles.filtered(lambda p: p.th_profile_level == 'L4')
             res['th_collaborator_ids'] = [Command.set(eligible.ids)]
+            if eligible and not res.get('th_contract_type_id'):
+                first_type = eligible[0].th_contract_type_ids[:1]
+                if first_type:
+                    res['th_contract_type_id'] = first_type.id
+                    templates = self.env['th.collaborator.contract.template'].search([
+                        ('state', '=', 'approved'),
+                        ('th_contract_type_id', '=', first_type.id),
+                    ], limit=2)
+                    if len(templates) == 1:
+                        res['th_contract_template_id'] = templates[0].id
         return res
 
     def action_confirm_add(self):

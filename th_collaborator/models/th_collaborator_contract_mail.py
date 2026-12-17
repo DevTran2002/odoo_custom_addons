@@ -62,8 +62,8 @@ class ThCollaboratorContractMail(models.Model):
         return attachments
 
     def _th_merge_mail_attachments(self, template, company_attachments):
-        """Gộp danh sách tệp hợp đồng công ty với tệp đính kèm cố định trên mẫu email."""
-        template_attachments = template.attachment_ids if template else self.env['ir.attachment']
+        """Gộp danh sách tệp hợp đồng công ty với tệp đính kèm cố định trên mẫu email (dùng sudo đọc attachment_ids trên mẫu)."""
+        template_attachments = template.sudo().attachment_ids if template else self.env['ir.attachment']
         all_attachments = company_attachments | template_attachments
         attachment_commands = [Command.link(att_id) for att_id in all_attachments.ids]
         return attachment_commands, all_attachments

@@ -198,7 +198,7 @@ class ThCollaboratorSignTransaction(models.Model):
             tx._th_cleanup_prepared_attachment()
             vals = {
                 'state': state,
-                'th_error_code': error_code,
+                'th_error_code': error_code or False,
                 'th_error_message': error_message,
                 'th_completed_at': now,
             }
@@ -525,6 +525,18 @@ class ThCollaboratorSignTransaction(models.Model):
         file_name = f'{draft.th_code or draft.id}_company_signed.pdf'
         now = fields.Datetime.now()
         duration_ms = int((now - self.th_requested_at).total_seconds() * 1000) if self.th_requested_at else 0
+        self._th_cleanup_prepared_attachment()
+        draft.write({
+            'th_company_signed_pdf': base64.b64encode(signed_bytes),
+            'th_company_signed_pdf_name': file_name,
+            'th_company_sign_state': 'signed',
+            'state': 'company_signed',
+        })
+        result_att = self.env['ir.attachment'].sudo().search([
+            ('res_model', '=', draft._name),
+            ('res_id', '=', draft.id),
+            ('res_field', '=', 'th_company_signed_pdf'),
+        ], order='id desc', limit=1)
         self.write({
             'state': 'signed',
             'th_confirm_method': 'sync_confirm',
@@ -532,13 +544,7 @@ class ThCollaboratorSignTransaction(models.Model):
             'th_duration_ms': max(0, duration_ms),
             'th_error_code': False,
             'th_error_message': False,
-        })
-        self._th_cleanup_prepared_attachment()
-        draft.write({
-            'th_company_signed_pdf': base64.b64encode(signed_bytes),
-            'th_company_signed_pdf_name': file_name,
-            'th_company_sign_state': 'signed',
-            'state': 'company_signed',
+            'th_result_attachment_id': result_att.id if result_att else False,
         })
         draft.message_post(
             body=_('Hệ thống đã hoàn tất ký số Bên A (eSeal VNPT SmartCA) và lưu tệp "%s".') % file_name
