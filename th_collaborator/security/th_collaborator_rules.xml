@@ -343,6 +343,73 @@
             <field name="perm_create" eval="1"/>
             <field name="perm_unlink" eval="1"/>
         </record>
+
+        <!-- Phiên bản & Lịch sử phê duyệt phiếu soạn -->
+        <record id="th_collaborator_draft_version_base_user_rule" model="ir.rule">
+            <field name="name">Phiên bản phiếu soạn: Quyền cơ sở xem theo phiếu liên quan</field>
+            <field name="model_id" ref="model_th_collaborator_contract_draft_version"/>
+            <field name="groups" eval="[(4, ref('th_access_collaborator_user'))]"/>
+            <field name="domain_force">['|', ('th_draft_id.user_id', '=', user.id), ('th_draft_id.th_approver_ids.th_user_id', '=', user.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_draft_version_department_rule" model="ir.rule">
+            <field name="name">Phiên bản phiếu soạn: Nhân viên phòng ban xem theo phòng ban</field>
+            <field name="model_id" ref="model_th_collaborator_contract_draft_version"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
+            <field name="domain_force">['|', ('th_draft_id.create_uid', '=', user.id), '&amp;', ('th_draft_id.th_department_id', '!=', False), ('th_draft_id.th_department_id', '=', user.department_id.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_draft_version_manager_rule" model="ir.rule">
+            <field name="name">Phiên bản phiếu soạn: Cấp trên xem toàn bộ</field>
+            <field name="model_id" ref="model_th_collaborator_contract_draft_version"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_legal'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_draft_approval_history_base_user_rule" model="ir.rule">
+            <field name="name">Lịch sử duyệt phiếu soạn: Quyền cơ sở xem theo phiếu liên quan</field>
+            <field name="model_id" ref="model_th_collaborator_contract_draft_approval_history"/>
+            <field name="groups" eval="[(4, ref('th_access_collaborator_user'))]"/>
+            <field name="domain_force">['|', ('th_draft_id.user_id', '=', user.id), ('th_draft_id.th_approver_ids.th_user_id', '=', user.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_draft_approval_history_department_rule" model="ir.rule">
+            <field name="name">Lịch sử duyệt phiếu soạn: Nhân viên phòng ban xem theo phòng ban</field>
+            <field name="model_id" ref="model_th_collaborator_contract_draft_approval_history"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
+            <field name="domain_force">['|', ('th_draft_id.create_uid', '=', user.id), '&amp;', ('th_draft_id.th_department_id', '!=', False), ('th_draft_id.th_department_id', '=', user.department_id.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_draft_approval_history_manager_rule" model="ir.rule">
+            <field name="name">Lịch sử duyệt phiếu soạn: Cấp trên xem toàn bộ</field>
+            <field name="model_id" ref="model_th_collaborator_contract_draft_approval_history"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_legal'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
     </data>
 </odoo>
 

@@ -90,6 +90,14 @@ class ThCollaboratorContractDraft(models.Model):
     th_approver_ids = fields.One2many(
         'th.collaborator.contract.draft.approver', 'th_draft_id',
         string='(Những) Người phê duyệt', copy=False)
+    th_version = fields.Integer(string='Phiên bản hiện tại', default=1, readonly=True, copy=False, tracking=True)
+    th_approval_round = fields.Integer(string='Vòng duyệt hiện tại', default=0, readonly=True, copy=False)
+    th_version_ids = fields.One2many(
+        'th.collaborator.contract.draft.version', 'th_draft_id',
+        string='Lịch sử phiên bản', readonly=True, copy=False)
+    th_approval_history_ids = fields.One2many(
+        'th.collaborator.contract.draft.approval.history', 'th_draft_id',
+        string='Lịch sử phê duyệt / từ chối', readonly=True, copy=False)
 
     th_user_status = fields.Selection([
         ('new', 'Mới'),
@@ -375,6 +383,44 @@ class ThCollaboratorContractDraft(models.Model):
             if approver_vals:
                 self.env['th.collaborator.contract.draft.approver'].sudo().create(approver_vals)
 
+    def _th_save_version_snapshot(self, note=False):
+        """Chụp và lưu phiên bản hiện tại của phiếu soạn vào bảng lịch sử phiên bản."""
+        self.ensure_one()
+        VersionModel = self.env['th.collaborator.contract.draft.version'].sudo()
+        existing = VersionModel.search([
+            ('th_draft_id', '=', self.id),
+            ('th_version_no', '=', self.th_version),
+        ], limit=1)
+        vals = {
+            'th_draft_id': self.id,
+            'th_version_no': self.th_version,
+            'th_contract_template_id': self.th_contract_template_id.id if self.th_contract_template_id else False,
+            'th_docx_rendered_file': self.th_docx_rendered_file,
+            'th_raw_pdf_file': self.th_raw_pdf_file,
+            'th_contract_html': self.th_contract_html,
+            'th_created_by': self.env.user.id,
+            'th_created_date': fields.Datetime.now(),
+            'th_note': note or _('Lưu phiên bản khi gửi phê duyệt'),
+        }
+        if existing:
+            existing.write(vals)
+        else:
+            VersionModel.create(vals)
+
+    def _th_record_approval_history(self, action_type, level_sequence=0, note=False):
+        """Ghi nhận một dòng lịch sử bất biến cho thao tác gửi duyệt, phê duyệt, từ chối hoặc sửa lại."""
+        self.ensure_one()
+        self.env['th.collaborator.contract.draft.approval.history'].sudo().create({
+            'th_draft_id': self.id,
+            'th_round': self.th_approval_round or 1,
+            'th_version_no': self.th_version or 1,
+            'th_level_sequence': level_sequence or 0,
+            'th_user_id': self.env.user.id,
+            'th_action': action_type,
+            'th_action_date': fields.Datetime.now(),
+            'th_note': note or False,
+        })
+
     def action_submit_for_approval(self):
         """Gửi phiếu soạn hợp đồng sang quy trình phê duyệt nội bộ theo cấp (dùng sudo hẹp sau khi kiểm tra quyền ghi draft)."""
         self.ensure_one()
@@ -383,6 +429,8 @@ class ThCollaboratorContractDraft(models.Model):
             self.check_access_rule('write')
         if self.state not in ('draft', 'refused'):
             raise UserError(_('Chỉ có thể gửi duyệt phiếu soạn đang ở trạng thái Dự thảo hoặc Bị từ chối.'))
+        if self.state == 'refused':
+            self.sudo().write({'th_version': (self.th_version or 1) + 1})
         if not self.th_contract_html and not self.th_docx_rendered_file:
             self.action_render_from_template()
 
@@ -404,10 +452,14 @@ class ThCollaboratorContractDraft(models.Model):
         if other_approvers:
             other_approvers.sudo().write({'th_status': 'waiting'})
 
+        new_round = (self.th_approval_round or 0) + 1
         self.sudo().write({
             'state': 'pending',
             'th_reject_reason': False,
+            'th_approval_round': new_round,
         })
+        self._th_save_version_snapshot(note=_('Gửi duyệt vòng %s (v%s)') % (new_round, self.th_version or 1))
+        self._th_record_approval_history('submit', level_sequence=first_seq, note=_('Gửi duyệt vòng %s') % new_round)
 
         self._schedule_approval_activities(first_level_approvers)
 
@@ -478,6 +530,7 @@ class ThCollaboratorContractDraft(models.Model):
             message_type='comment',
             subtype_xmlid='mail.mt_note'
         )
+        self._th_record_approval_history('approve', level_sequence=current_seq, note=_('Phê duyệt %s') % level_label)
 
         next_approvers = all_approvers.filtered(
             lambda a: a.th_status in ['waiting', 'new'] and a.th_sequence > current_seq
@@ -733,15 +786,20 @@ class ThCollaboratorContractDraft(models.Model):
         if self.state not in ['refused', 'cancel']:
             raise UserError(_('Chỉ có thể sửa lại khi phiếu soạn ở trạng thái Bị từ chối hoặc Đã hủy.'))
         self._clear_approval_activities()
+        was_refused = self.state == 'refused'
         self.sudo().th_approver_ids.write({
             'th_status': 'new',
             'th_approved_date': False,
             'th_note': False,
         })
-        self.sudo().write({
+        update_vals = {
             'state': 'draft',
             'th_reject_reason': False,
-        })
+        }
+        if was_refused:
+            update_vals['th_version'] = (self.th_version or 1) + 1
+        self.sudo().write(update_vals)
+        self._th_record_approval_history('resubmit', note=_('Chuyển về Dự thảo tạo phiên bản v%s') % (self.th_version or 1))
         self.message_post(
             body=_("Người dùng <b>%s</b> đã chuyển phiếu soạn hợp đồng về trạng thái Dự thảo để điều chỉnh lại.") % escape(self.env.user.name or ''),
             message_type='comment',

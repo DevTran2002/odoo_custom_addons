@@ -13,4 +13,5 @@ from . import res_config_settings
 from . import th_collaborator_approval_config
 from . import th_collaborator_signing_batch
 from . import th_collaborator_contract_draft
+from . import th_collaborator_contract_draft_history
 from . import th_collaborator_contract_draft_approver

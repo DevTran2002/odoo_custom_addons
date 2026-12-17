@@ -70,13 +70,38 @@ class ThCollaboratorContractRejectWizard(models.TransientModel):
             'state': 'refused',
             'th_reject_reason': self.th_reason,
         })
+        draft._th_record_approval_history(
+            'refuse',
+            level_sequence=target_approver.th_sequence,
+            note=self.th_reason,
+        )
         draft._clear_approval_activities(
             feedback=_("Phiếu soạn bị từ chối phê duyệt bởi %s: %s") % (current_user.name, self.th_reason)
         )
+        notify_user = (
+            (draft.th_signing_batch_id.user_id if draft.th_signing_batch_id else False)
+            or draft.create_uid
+            or draft.user_id
+        )
+        if notify_user:
+            todo_type = self.env.ref('mail.mail_activity_data_todo', raise_if_not_found=False)
+            if todo_type:
+                draft.sudo().activity_schedule(
+                    act_type_xmlid='',
+                    activity_type_id=todo_type.id,
+                    user_id=notify_user.id,
+                    summary=_('Phiếu soạn hợp đồng bị từ chối'),
+                    note=_('Phiếu soạn <b>%s</b> bị từ chối bởi <b>%s</b>.<br/>Lý do: %s') % (
+                        escape(draft.th_code or draft.name or ''),
+                        escape(current_user.name or ''),
+                        escape(self.th_reason or ''),
+                    ),
+                )
         draft.message_post(
             body=_(
                 "Phiếu soạn hợp đồng đã bị từ chối phê duyệt bởi <b>%s</b>.<br/>"
                 "<b>Lý do từ chối:</b> %s"
-            ) % (escape(current_user.name or ''), escape(self.th_reason or ''))
+            ) % (escape(current_user.name or ''), escape(self.th_reason or '')),
+            partner_ids=[notify_user.partner_id.id] if notify_user and notify_user.partner_id else [],
         )
         return {'type': 'ir.actions.act_window_close'}

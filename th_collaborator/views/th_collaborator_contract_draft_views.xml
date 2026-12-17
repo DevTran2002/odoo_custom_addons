@@ -173,16 +173,90 @@
                     <field name="th_raw_pdf_filename" invisible="1"/>
                     <field name="th_contract_id" invisible="1"/>
 
-                    <div name="th_draft_html_wrapper" class="o_contract_editor_full_wrapper mt-3" style="min-height: 650px;"
-                         attrs="{'invisible': [('state', '=', 'done'), ('th_raw_pdf_file', '!=', False)]}">
-                        <field name="th_contract_html" widget="html" nolabel="1"
-                               attrs="{'readonly': [('state', 'not in', ('draft', 'refused'))]}"
-                               options="{'collaborative': false, 'style-inline': true, 'sandboxedPreview': true}"/>
-                    </div>
-                    <div name="th_draft_raw_pdf_wrapper" class="mt-3"
-                         attrs="{'invisible': ['|', ('state', '!=', 'done'), ('th_raw_pdf_file', '=', False)]}">
-                        <field name="th_raw_pdf_file" widget="pdf_viewer" filename="th_raw_pdf_filename" nolabel="1"/>
-                    </div>
+                    <group>
+                        <group>
+                            <field name="th_code" readonly="1"/>
+                            <field name="th_signing_batch_id" attrs="{'readonly': [('state', 'not in', ('draft', 'refused'))]}"/>
+                            <field name="th_collaborator_id" readonly="1"/>
+                            <field name="th_department_id" readonly="1"/>
+                        </group>
+                        <group>
+                            <field name="th_contract_template_id" readonly="1"/>
+                            <field name="th_version" readonly="1"/>
+                            <field name="date_start" attrs="{'readonly': [('state', 'not in', ('draft', 'refused'))]}"/>
+                            <field name="date_end" attrs="{'readonly': [('state', 'not in', ('draft', 'refused'))]}"/>
+                            <field name="th_current_approver_id" readonly="1" attrs="{'invisible': [('state', '!=', 'pending')]}"/>
+                        </group>
+                    </group>
+
+                    <notebook>
+                        <page string="Nội dung hợp đồng" name="th_draft_content">
+                            <div name="th_draft_html_wrapper" class="o_contract_editor_full_wrapper mt-3" style="min-height: 650px;"
+                                 attrs="{'invisible': [('state', '=', 'done'), ('th_raw_pdf_file', '!=', False)]}">
+                                <field name="th_contract_html" widget="html" nolabel="1"
+                                       attrs="{'readonly': [('state', 'not in', ('draft', 'refused'))]}"
+                                       options="{'collaborative': false, 'style-inline': true, 'sandboxedPreview': true}"/>
+                            </div>
+                            <div name="th_draft_raw_pdf_wrapper" class="mt-3"
+                                 attrs="{'invisible': ['|', ('state', '!=', 'done'), ('th_raw_pdf_file', '=', False)]}">
+                                <field name="th_raw_pdf_file" widget="pdf_viewer" filename="th_raw_pdf_filename" nolabel="1"/>
+                            </div>
+                        </page>
+                        <page string="Tiến độ &amp; Lịch sử duyệt" name="th_draft_approval">
+                            <group string="Lượt phê duyệt hiện tại">
+                                <field name="th_approver_ids" nolabel="1" readonly="1">
+                                    <tree string="Người phê duyệt" create="0" edit="0" delete="0">
+                                        <field name="th_sequence" string="Cấp"/>
+                                        <field name="th_user_id" widget="many2one_avatar_user"/>
+                                        <field name="th_status" widget="badge"
+                                               decoration-warning="th_status == 'pending'"
+                                               decoration-success="th_status == 'approved'"
+                                               decoration-danger="th_status == 'refused'"/>
+                                        <field name="th_approved_date"/>
+                                        <field name="th_note"/>
+                                    </tree>
+                                </field>
+                            </group>
+                            <group string="Lịch sử phê duyệt / từ chối các vòng">
+                                <field name="th_approval_history_ids" nolabel="1" readonly="1">
+                                    <tree string="Lịch sử duyệt" create="0" edit="0" delete="0">
+                                        <field name="th_action_date"/>
+                                        <field name="th_round"/>
+                                        <field name="th_version_no"/>
+                                        <field name="th_level_label"/>
+                                        <field name="th_action" widget="badge"
+                                               decoration-info="th_action == 'submit'"
+                                               decoration-success="th_action == 'approve'"
+                                               decoration-danger="th_action == 'refuse'"
+                                               decoration-warning="th_action == 'resubmit'"/>
+                                        <field name="th_user_id" widget="many2one_avatar_user"/>
+                                        <field name="th_note"/>
+                                    </tree>
+                                </field>
+                            </group>
+                        </page>
+                        <page string="Phiên bản hợp đồng" name="th_draft_versions">
+                            <field name="th_version_ids" nolabel="1" readonly="1">
+                                <tree string="Phiên bản" create="0" edit="0" delete="0">
+                                    <field name="name"/>
+                                    <field name="th_contract_template_id"/>
+                                    <field name="th_created_date"/>
+                                    <field name="th_created_by" widget="many2one_avatar_user"/>
+                                    <field name="th_note"/>
+                                </tree>
+                                <form string="Chi tiết phiên bản" create="0" edit="0" delete="0">
+                                    <group>
+                                        <field name="name"/>
+                                        <field name="th_contract_template_id"/>
+                                        <field name="th_created_date"/>
+                                        <field name="th_created_by"/>
+                                        <field name="th_note"/>
+                                    </group>
+                                    <field name="th_contract_html" widget="html" readonly="1" options="{'sandboxedPreview': true}"/>
+                                </form>
+                            </field>
+                        </page>
+                    </notebook>
                 </sheet>
                 <div class="oe_chatter">
                     <field name="message_follower_ids"/>
