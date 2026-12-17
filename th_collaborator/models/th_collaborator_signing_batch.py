@@ -156,6 +156,22 @@ class ThCollaboratorSigningBatch(models.Model):
                 ) % (rec.name, len(rec.th_draft_ids)))
         return super().unlink()
 
+    def action_open_add_collaborator_wizard(self):
+        """Mở popup Thêm CTV vào đợt hợp đồng với danh sách trống để người dùng chủ động tích chọn."""
+        self.ensure_one()
+        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_officer')):
+            raise AccessError(_('Chỉ Nhân viên hợp đồng hoặc Quản lý mới có quyền thêm CTV vào đợt hợp đồng.'))
+        return {
+            'name': _('Thêm CTV vào đợt hợp đồng - %s') % self.name,
+            'type': 'ir.actions.act_window',
+            'res_model': 'th.collaborator.add.to.batch.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_th_signing_batch_id': self.id,
+            },
+        }
+
     def action_add_drafts_wizard(self):
         """Tạo hàng loạt phiếu soạn hợp đồng từ Danh sách CTV áp dụng (mỗi dòng theo đúng mẫu đã gán)."""
         self.ensure_one()
