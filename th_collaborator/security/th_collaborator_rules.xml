@@ -298,6 +298,51 @@
             <field name="perm_create" eval="0"/>
             <field name="perm_unlink" eval="0"/>
         </record>
+
+        <!-- Đợt ký hợp đồng -->
+        <record id="th_collaborator_signing_batch_base_user_rule" model="ir.rule">
+            <field name="name">Đợt ký: Quyền cơ sở chỉ xem đợt mình tạo hoặc có phiếu liên quan</field>
+            <field name="model_id" ref="model_th_collaborator_signing_batch"/>
+            <field name="groups" eval="[(4, ref('th_access_collaborator_user'))]"/>
+            <field name="domain_force">['|', '|', ('user_id', '=', user.id), ('th_draft_ids.user_id', '=', user.id), ('th_draft_ids.th_approver_ids.th_user_id', '=', user.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_signing_batch_department_rule" model="ir.rule">
+            <field name="name">Đợt ký: Nhân viên phòng ban xem đợt có hợp đồng thuộc phòng ban</field>
+            <field name="model_id" ref="model_th_collaborator_signing_batch"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
+            <field name="domain_force">['|', ('create_uid', '=', user.id), '&amp;', ('th_draft_ids.th_department_id', '!=', False), ('th_draft_ids.th_department_id', '=', user.department_id.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_signing_batch_officer_rule" model="ir.rule">
+            <field name="name">Đợt ký: Nhân viên hợp đồng thao tác đợt mình phụ trách</field>
+            <field name="model_id" ref="model_th_collaborator_signing_batch"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_officer'))]"/>
+            <field name="domain_force">['|', '|', ('user_id', '=', user.id), ('create_uid', '=', user.id), ('th_draft_ids.user_id', '=', user.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="1"/>
+            <field name="perm_create" eval="1"/>
+            <field name="perm_unlink" eval="1"/>
+        </record>
+
+        <record id="th_collaborator_signing_batch_manager_rule" model="ir.rule">
+            <field name="name">Đợt ký: Cấp trên xem và thao tác toàn bộ đợt ký</field>
+            <field name="model_id" ref="model_th_collaborator_signing_batch"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_legal'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="1"/>
+            <field name="perm_create" eval="1"/>
+            <field name="perm_unlink" eval="1"/>
+        </record>
     </data>
 </odoo>
 

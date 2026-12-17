@@ -17,6 +17,11 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
         ('profile', 'Từ Hồ sơ Cộng tác viên'),
     ], string='Nguồn thực hiện', default='profile')
 
+    th_signing_batch_id = fields.Many2one(
+        'th.collaborator.signing.batch',
+        string='Đợt ký hợp đồng',
+        help='Gắn các phiếu soạn hợp đồng vừa tạo vào đợt ký đã chọn.'
+    )
     th_contract_type_id = fields.Many2one(
         'th.collaborator.contract.type',
         string='Loại hợp đồng',
@@ -164,6 +169,7 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
                             'th_department_id': collab.th_department_id.id,
                             'th_contract_template_id': self.th_contract_template_id.id,
                             'th_contract_type_ids': [fields.Command.set([self.th_contract_template_id.th_contract_type_id.id])],
+                            'th_signing_batch_id': self.th_signing_batch_id.id if self.th_signing_batch_id else False,
                             'date_start': self.date_start,
                             'date_end': self.date_end,
                             'state': 'draft',

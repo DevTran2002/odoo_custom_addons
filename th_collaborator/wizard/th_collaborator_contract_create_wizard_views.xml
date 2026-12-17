@@ -19,6 +19,7 @@
                         <field name="th_email"/>
                     </group>
                     <group string="Loại, Mẫu &amp; Thời hạn hợp đồng">
+                        <field name="th_signing_batch_id" options="{'no_open': True}"/>
                         <field name="th_contract_type_id" required="1"
                                options="{'no_create': True, 'no_open': True}"
                                placeholder="Chọn loại hợp đồng..."/>

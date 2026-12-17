@@ -71,6 +71,9 @@
         <field name="arch" type="xml">
             <tree string="Danh sách soạn hợp đồng CTV" sample="1" create="false">
                 <header>
+                    <button name="action_approve_batch" type="object"
+                            string="Duyệt hàng loạt"
+                            confirm="Bạn có chắc chắn muốn phê duyệt đồng loạt các phiếu soạn đang ở lượt duyệt của bạn không?"/>
                     <button name="action_create_official_contract_batch" type="object"
                             string="Tạo hợp đồng hàng loạt"
                             groups="th_collaborator.th_role_collaborator_legal"
@@ -78,6 +81,7 @@
                 </header>
                 <field name="th_code"/>
                 <field name="name"/>
+                <field name="th_signing_batch_id" optional="show"/>
                 <field name="th_collaborator_id"/>
                 <field name="th_department_id"/>
                 <field name="th_contract_template_id"/>
@@ -197,6 +201,7 @@
             <search string="Tìm kiếm phiếu soạn hợp đồng">
                 <field name="th_code"/>
                 <field name="name"/>
+                <field name="th_signing_batch_id"/>
                 <field name="th_collaborator_id"/>
                 <field name="th_department_id"/>
                 <field name="th_contract_template_id"/>
@@ -209,12 +214,14 @@
                 <filter name="filter_state_approved" string="Đã duyệt" domain="[('state', '=', 'approved')]"/>
                 <filter name="filter_state_done" string="Đã tạo hợp đồng" domain="[('state', '=', 'done')]"/>
                 <group expand="0" string="Gom nhóm theo">
+                    <filter string="Đợt ký" name="group_by_signing_batch" context="{'group_by': 'th_signing_batch_id'}"/>
                     <filter string="Giai đoạn xét duyệt" name="group_by_approval_stage" context="{'group_by': 'th_approval_stage'}"/>
                     <filter string="Phòng ban" name="group_by_department" context="{'group_by': 'th_department_id'}"/>
                     <filter string="Mẫu hợp đồng" name="group_by_template" context="{'group_by': 'th_contract_template_id'}"/>
                     <filter string="Trạng thái" name="group_by_state" context="{'group_by': 'state'}"/>
                 </group>
                 <searchpanel>
+                    <field name="th_signing_batch_id" string="Đợt ký" icon="fa-folder-open-o" enable_counters="1"/>
                     <field name="th_approval_stage" string="Giai đoạn xét duyệt" icon="fa-tasks" enable_counters="1" select="multi"/>
                     <field name="th_department_id" string="Phòng ban" icon="fa-building-o" enable_counters="1"/>
                     <field name="th_contract_template_id" string="Mẫu hợp đồng" icon="fa-file-text-o" enable_counters="1"/>

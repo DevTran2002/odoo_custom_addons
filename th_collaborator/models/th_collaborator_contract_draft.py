@@ -51,6 +51,9 @@ class ThCollaboratorContractDraft(models.Model):
     th_contract_id = fields.Many2one(
         'th.collaborator.contract', string='Hợp đồng chính thức',
         readonly=True, copy=False, tracking=True)
+    th_signing_batch_id = fields.Many2one(
+        'th.collaborator.signing.batch', string='Đợt ký hợp đồng',
+        ondelete='restrict', index=True, copy=False, tracking=True)
 
     th_raw_pdf_file = fields.Binary(
         string='Tệp PDF hợp đồng gốc', attachment=True, copy=False, readonly=True)
@@ -794,6 +797,67 @@ class ThCollaboratorContractDraft(models.Model):
             'view_mode': 'form',
             'target': 'new',
             'context': {'dialog_size': 'extra-large'},
+        }
+
+    def unlink(self):
+        """Chặn xóa phiếu soạn khi đang chờ duyệt, đã duyệt, đã ký số hoặc đã tạo hợp đồng chính thức."""
+        if not self.env.su:
+            self.check_access_rights('unlink')
+            self.check_access_rule('unlink')
+        for rec in self:
+            if rec.state not in ('draft', 'refused', 'cancel'):
+                raise UserError(_(
+                    'Không thể xóa phiếu soạn "%s" khi đang ở trạng thái "%s". Chỉ được xóa ở Dự thảo, Bị từ chối hoặc Đã hủy.'
+                ) % (rec.th_code or rec.name, dict(rec._fields['state'].selection).get(rec.state, rec.state)))
+        return super().unlink()
+
+    def action_remove_from_signing_batch(self):
+        """Gỡ phiếu soạn khỏi đợt ký hiện tại khi phiếu đang ở Dự thảo, Bị từ chối hoặc Đã hủy."""
+        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_officer')):
+            raise AccessError(_('Chỉ Nhân viên hợp đồng hoặc Quản lý mới có quyền gỡ hợp đồng khỏi đợt ký.'))
+        self.check_access_rights('write')
+        self.check_access_rule('write')
+        for rec in self:
+            if rec.state not in ('draft', 'refused', 'cancel'):
+                raise UserError(_(
+                    'Chỉ có thể gỡ phiếu soạn "%s" khỏi đợt ký khi ở trạng thái Dự thảo, Bị từ chối hoặc Đã hủy.'
+                ) % (rec.th_code or rec.name))
+            rec.write({'th_signing_batch_id': False})
+        return True
+
+    def action_approve_batch(self):
+        """Phê duyệt đồng loạt các phiếu soạn đang chờ lượt duyệt của người dùng hiện tại."""
+        if not self:
+            raise UserError(_('Vui lòng chọn ít nhất một phiếu soạn để phê duyệt.'))
+        approved_count = 0
+        skipped = []
+        for rec in self:
+            if rec.state != 'pending' or rec.th_user_status != 'pending':
+                skipped.append((rec, _('Không ở lượt phê duyệt của bạn hoặc không ở trạng thái Chờ duyệt')))
+                continue
+            try:
+                with self.env.cr.savepoint():
+                    rec.action_approve()
+                approved_count += 1
+            except Exception as exc:
+                skipped.append((rec, str(exc)))
+        if not approved_count:
+            details = '\n'.join(f'- {r.th_code or r.name}: {reason}' for r, reason in skipped[:10])
+            raise UserError(_('Không có phiếu soạn nào được phê duyệt.\n%s') % details)
+        msg_lines = [_('Đã phê duyệt thành công %s/%s phiếu soạn.') % (approved_count, len(self))]
+        if skipped:
+            msg_lines.append(_('\nCác phiếu bỏ qua (%s):') % len(skipped))
+            msg_lines.extend(f'- {r.th_code or r.name}: {reason}' for r, reason in skipped[:10])
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Phê duyệt hàng loạt'),
+                'message': '\n'.join(msg_lines),
+                'type': 'warning' if skipped else 'success',
+                'sticky': bool(skipped),
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            },
         }
 
     def action_view_official_contract(self):

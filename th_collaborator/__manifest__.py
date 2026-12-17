@@ -20,6 +20,7 @@
         'views/th_collaborator_contract_type_views.xml',
         'views/th_collaborator_approval_config_views.xml',
         'views/th_collaborator_profile_views.xml',
+        'views/th_collaborator_signing_batch_views.xml',
         'views/th_collaborator_contract_draft_views.xml',
         'views/th_collaborator_contract_views.xml',
         'views/th_collaborator_contract_template_views.xml',

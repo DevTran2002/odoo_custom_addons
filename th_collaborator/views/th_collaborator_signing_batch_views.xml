@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="th_collaborator_signing_batch_tree_view" model="ir.ui.view">
+        <field name="name">th.collaborator.signing.batch.tree</field>
+        <field name="model">th.collaborator.signing.batch</field>
+        <field name="arch" type="xml">
+            <tree string="Đợt ký hợp đồng">
+                <field name="th_code"/>
+                <field name="name"/>
+                <field name="th_program" optional="show"/>
+                <field name="th_batch_date"/>
+                <field name="user_id" widget="many2one_avatar_user"/>
+                <field name="th_draft_count"/>
+                <field name="th_pending_count" optional="show"/>
+                <field name="th_approved_count" optional="show"/>
+                <field name="th_refused_count" optional="show"/>
+                <field name="th_done_count" optional="show"/>
+                <field name="state" widget="badge"
+                       decoration-muted="state == 'draft'"
+                       decoration-warning="state == 'in_progress'"
+                       decoration-success="state == 'done'"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="th_collaborator_signing_batch_form_view" model="ir.ui.view">
+        <field name="name">th.collaborator.signing.batch.form</field>
+        <field name="model">th.collaborator.signing.batch</field>
+        <field name="arch" type="xml">
+            <form string="Đợt ký hợp đồng CTV">
+                <header>
+                    <field name="th_can_my_approve_count" invisible="1"/>
+                    <button name="action_add_drafts_wizard" type="object" string="Thêm hợp đồng vào đợt"
+                            class="oe_highlight" icon="fa-plus"
+                            groups="th_collaborator.th_role_collaborator_officer"/>
+                    <button name="action_submit_all_drafts" type="object" string="Gửi duyệt cả đợt"
+                            class="btn-secondary" icon="fa-paper-plane"
+                            groups="th_collaborator.th_role_collaborator_officer"
+                            attrs="{'invisible': [('th_draft_count', '=', 0)]}"/>
+                    <button name="action_approve_batch_my_turn" type="object" string="Duyệt các HĐ đến lượt tôi"
+                            class="oe_highlight" icon="fa-check"
+                            attrs="{'invisible': [('th_can_my_approve_count', '=', 0)]}"
+                            confirm="Bạn có chắc chắn muốn phê duyệt đồng loạt các hợp đồng đang ở lượt duyệt của bạn trong đợt ký này không?"/>
+                    <button name="action_remove_all_eligible_drafts" type="object" string="Gỡ HĐ chưa duyệt khỏi đợt"
+                            class="btn-secondary" icon="fa-unlink"
+                            groups="th_collaborator.th_role_collaborator_officer"
+                            attrs="{'invisible': [('th_draft_count', '=', 0)]}"
+                            confirm="Hệ thống sẽ gỡ các phiếu soạn ở trạng thái Dự thảo, Bị từ chối hoặc Đã hủy khỏi đợt ký này. Tiếp tục?"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,in_progress,done"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="th_code" class="oe_edit_only"/>
+                        <h2>
+                            <field name="th_code" readonly="1"/>
+                        </h2>
+                        <label for="name" class="oe_edit_only"/>
+                        <h1>
+                            <field name="name" placeholder="Ví dụ: Đợt ký CTV Tuyển sinh Tháng 12/2026"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="th_program" placeholder="Dự án / Chương trình áp dụng"/>
+                            <field name="th_batch_date"/>
+                            <field name="user_id" widget="many2one_avatar_user"/>
+                        </group>
+                        <group>
+                            <field name="th_draft_count"/>
+                            <field name="th_pending_count"/>
+                            <field name="th_approved_count"/>
+                            <field name="th_refused_count"/>
+                            <field name="th_done_count"/>
+                        </group>
+                    </group>
+                    <group>
+                        <field name="th_note" placeholder="Ghi chú chung cho đợt ký..."/>
+                    </group>
+                    <notebook>
+                        <page string="Danh sách hợp đồng trong đợt" name="drafts">
+                            <field name="th_draft_ids" nolabel="1">
+                                <tree string="Phiếu soạn hợp đồng" create="0">
+                                    <field name="th_code"/>
+                                    <field name="name"/>
+                                    <field name="th_collaborator_id"/>
+                                    <field name="th_department_id"/>
+                                    <field name="th_contract_template_id"/>
+                                    <field name="th_approval_stage" widget="badge"
+                                           decoration-muted="th_approval_stage == 'draft'"
+                                           decoration-warning="th_approval_stage in ('pending_l1', 'pending_l2', 'pending_l3')"
+                                           decoration-success="th_approval_stage == 'approved'"
+                                           decoration-primary="th_approval_stage == 'done'"
+                                           decoration-danger="th_approval_stage in ('refused', 'cancel')"/>
+                                    <field name="state" invisible="1"/>
+                                    <field name="th_current_approver_id"/>
+                                    <field name="th_user_status"/>
+                                    <button name="action_preview_contract_pdf" type="object" icon="fa-eye" title="Xem trước"/>
+                                    <button name="action_remove_from_signing_batch" type="object" icon="fa-unlink"
+                                            title="Gỡ khỏi đợt ký" class="text-danger"
+                                            groups="th_collaborator.th_role_collaborator_officer"
+                                            attrs="{'invisible': [('state', 'not in', ('draft', 'refused', 'cancel'))]}"/>
+                                </tree>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids"/>
+                    <field name="activity_ids"/>
+                    <field name="message_ids"/>
+                </div>
+            </form>
+        </field>
+    </record>
+
+    <record id="th_collaborator_signing_batch_search_view" model="ir.ui.view">
+        <field name="name">th.collaborator.signing.batch.search</field>
+        <field name="model">th.collaborator.signing.batch</field>
+        <field name="arch" type="xml">
+            <search string="Tìm kiếm đợt ký">
+                <field name="th_code"/>
+                <field name="name"/>
+                <field name="th_program"/>
+                <field name="user_id"/>
+                <filter name="filter_my_batch" string="Đợt ký của tôi" domain="[('user_id', '=', uid)]"/>
+                <filter name="filter_in_progress" string="Đang xử lý" domain="[('state', '=', 'in_progress')]"/>
+                <filter name="filter_done" string="Hoàn tất" domain="[('state', '=', 'done')]"/>
+                <group expand="0" string="Nhóm theo">
+                    <filter name="group_user" string="Người tạo" context="{'group_by': 'user_id'}"/>
+                    <filter name="group_state" string="Trạng thái" context="{'group_by': 'state'}"/>
+                    <filter name="group_batch_date" string="Ngày tạo đợt" context="{'group_by': 'th_batch_date'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="th_collaborator_signing_batch_action" model="ir.actions.act_window">
+        <field name="name">Đợt ký hợp đồng</field>
+        <field name="res_model">th.collaborator.signing.batch</field>
+        <field name="view_mode">tree,form</field>
+        <field name="search_view_id" ref="th_collaborator_signing_batch_search_view"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Tạo đợt ký hợp đồng mới
+            </p>
+            <p>
+                Gom nhóm nhiều hợp đồng CTV theo dự án hoặc chương trình để theo dõi và phê duyệt tập trung.
+            </p>
+        </field>
+    </record>
+</odoo>

@@ -7,6 +7,10 @@
     <menuitem id="th_collaborator_profile_menu" name="Cộng tác viên" parent="th_collaborator_root_menu"
               action="th_collaborator_profile_action" sequence="10"/>
 
+    <menuitem id="th_collaborator_signing_batch_menu" name="Đợt ký hợp đồng" parent="th_collaborator_root_menu"
+              action="th_collaborator_signing_batch_action" sequence="14"
+              groups="th_collaborator.th_access_collaborator_user"/>
+
     <menuitem id="th_collaborator_contract_draft_menu" name="Soạn hợp đồng" parent="th_collaborator_root_menu"
               action="th_collaborator_contract_draft_action" sequence="15"
               groups="th_collaborator.th_access_collaborator_user"/>

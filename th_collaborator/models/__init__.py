@@ -11,5 +11,6 @@ from . import th_collaborator_contract_document_ops
 from . import th_collaborator_profile
 from . import res_config_settings
 from . import th_collaborator_approval_config
+from . import th_collaborator_signing_batch
 from . import th_collaborator_contract_draft
 from . import th_collaborator_contract_draft_approver

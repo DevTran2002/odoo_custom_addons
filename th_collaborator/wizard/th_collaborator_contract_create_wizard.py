@@ -15,6 +15,11 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
         domain="[('th_collaborator_id', '=?', th_collaborator_id), ('state', '=', 'draft'), ('th_draft_id', '=', False)]",
         help='Chọn hợp đồng đã import hoặc tạo trước đó để khớp đúng hợp đồng cần soạn thảo.'
     )
+    th_signing_batch_id = fields.Many2one(
+        'th.collaborator.signing.batch',
+        string='Đợt ký hợp đồng',
+        help='Tùy chọn gắn phiếu soạn vào đợt ký để theo dõi và phê duyệt theo đợt.'
+    )
     th_collaborator_id = fields.Many2one(
         'th.collaborator.profile',
         string='Cộng tác viên',
@@ -173,6 +178,7 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
             'date_start': self.date_start,
             'date_end': self.date_end,
             'th_contract_id': contract.id if contract else False,
+            'th_signing_batch_id': self.th_signing_batch_id.id if self.th_signing_batch_id else False,
             'state': 'draft',
         }
         draft = self.env['th.collaborator.contract.draft'].create(draft_vals)
