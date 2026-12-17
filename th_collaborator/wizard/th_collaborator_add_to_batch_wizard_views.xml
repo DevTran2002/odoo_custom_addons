@@ -18,6 +18,7 @@
                 </group>
                 <notebook>
                     <page string="Danh sách CTV áp dụng" name="profiles">
+                        <field name="th_existing_collaborator_ids" invisible="1"/>
                         <field name="th_collaborator_ids">
                             <tree>
                                 <field name="name" string="Họ và tên"/>

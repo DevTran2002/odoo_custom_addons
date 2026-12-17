@@ -411,6 +411,12 @@
     white-space: nowrap !important;
 }
 
+/* Mở rộng hộp thoại popup khi mở Phiếu soạn hợp đồng từ bảng danh sách */
+.modal-dialog:has(.th_contract_draft_form) {
+    max-width: 80vw !important;
+    width: 80vw !important;
+}
+
 
 
 

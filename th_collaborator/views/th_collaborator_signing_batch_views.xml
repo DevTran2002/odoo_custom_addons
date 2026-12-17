@@ -40,15 +40,10 @@
                             class="btn-secondary" icon="fa-paper-plane"
                             groups="th_collaborator.th_role_collaborator_officer"
                             attrs="{'invisible': [('th_draft_count', '=', 0)]}"/>
-                    <button name="action_approve_batch_my_turn" type="object" string="Duyệt các HĐ đến lượt tôi"
+                    <button name="action_approve_batch_my_turn" type="object" string="Duyệt HĐ đến lượt tôi"
                             class="oe_highlight" icon="fa-check"
                             attrs="{'invisible': [('th_can_my_approve_count', '=', 0)]}"
                             confirm="Bạn có chắc chắn muốn phê duyệt đồng loạt các hợp đồng đang ở lượt duyệt của bạn trong đợt ký này không?"/>
-                    <button name="action_remove_all_eligible_drafts" type="object" string="Gỡ HĐ chưa duyệt khỏi đợt"
-                            class="btn-secondary" icon="fa-unlink"
-                            groups="th_collaborator.th_role_collaborator_officer"
-                            attrs="{'invisible': [('th_draft_count', '=', 0)]}"
-                            confirm="Hệ thống sẽ gỡ các phiếu soạn ở trạng thái Dự thảo, Bị từ chối hoặc Đã hủy khỏi đợt ký này. Tiếp tục?"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,in_progress,done"/>
                 </header>
                 <sheet>
@@ -114,10 +109,6 @@
                                     <field name="th_current_approver_id"/>
                                     <field name="th_user_status"/>
                                     <button name="action_preview_contract_pdf" type="object" icon="fa-eye" title="Xem trước"/>
-                                    <button name="action_remove_from_signing_batch" type="object" icon="fa-unlink"
-                                            title="Gỡ khỏi đợt ký" class="text-danger"
-                                            groups="th_collaborator.th_role_collaborator_officer"
-                                            attrs="{'invisible': [('state', 'not in', ('draft', 'refused', 'cancel'))]}"/>
                                 </tree>
                             </field>
                         </page>

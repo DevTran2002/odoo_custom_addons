@@ -111,7 +111,7 @@
         <field name="name">th.collaborator.contract.draft.form</field>
         <field name="model">th.collaborator.contract.draft</field>
         <field name="arch" type="xml">
-            <form string="Phiếu soạn hợp đồng CTV" create="false">
+            <form string="Phiếu soạn hợp đồng CTV" create="false" class="th_contract_draft_form">
                 <header>
                     <field name="th_user_status" invisible="1"/>
 

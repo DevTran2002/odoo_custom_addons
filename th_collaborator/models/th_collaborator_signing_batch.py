@@ -151,8 +151,7 @@ class ThCollaboratorSigningBatch(models.Model):
         for rec in self:
             if rec.th_draft_ids:
                 raise UserError(_(
-                    'Không thể xóa đợt ký "%s" vì vẫn còn %s hợp đồng thuộc đợt. '
-                    'Vui lòng gỡ toàn bộ hợp đồng khỏi đợt ký trước khi xóa.'
+                    'Không thể xóa đợt ký "%s" vì vẫn còn %s hợp đồng thuộc đợt.'
                 ) % (rec.name, len(rec.th_draft_ids)))
         return super().unlink()
 
@@ -300,28 +299,3 @@ class ThCollaboratorSigningBatch(models.Model):
         if not my_drafts:
             raise UserError(_('Không có hợp đồng nào trong đợt ký này đang ở lượt phê duyệt của bạn.'))
         return my_drafts.action_approve_batch()
-
-    def action_remove_all_eligible_drafts(self):
-        """Gỡ toàn bộ các phiếu soạn ở trạng thái Dự thảo, Bị từ chối hoặc Đã hủy khỏi đợt ký."""
-        self.ensure_one()
-        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_officer')):
-            raise AccessError(_('Chỉ Nhân viên hợp đồng hoặc Quản lý mới có quyền gỡ hợp đồng khỏi đợt ký.'))
-        removable = self.th_draft_ids.filtered(lambda d: d.state in ('draft', 'refused', 'cancel'))
-        if not removable:
-            raise UserError(_('Không có phiếu soạn nào ở trạng thái Dự thảo, Bị từ chối hoặc Đã hủy để gỡ khỏi đợt.'))
-        blocked_count = len(self.th_draft_ids) - len(removable)
-        removable.write({'th_signing_batch_id': False})
-        msg = _('Đã gỡ %s phiếu soạn khỏi đợt ký.') % len(removable)
-        if blocked_count:
-            msg += _(' Còn %s phiếu đang chờ duyệt/đã duyệt hoặc đã tạo hợp đồng nên chưa thể gỡ.') % blocked_count
-        return {
-            'type': 'ir.actions.client',
-            'tag': 'display_notification',
-            'params': {
-                'title': _('Gỡ hợp đồng khỏi đợt ký'),
-                'message': msg,
-                'type': 'warning' if blocked_count else 'success',
-                'sticky': bool(blocked_count),
-                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
-            },
-        }

@@ -874,20 +874,6 @@ class ThCollaboratorContractDraft(models.Model):
                 ) % (rec.th_code or rec.name, dict(rec._fields['state'].selection).get(rec.state, rec.state)))
         return super().unlink()
 
-    def action_remove_from_signing_batch(self):
-        """Gỡ phiếu soạn khỏi đợt ký hiện tại khi phiếu đang ở Dự thảo, Bị từ chối hoặc Đã hủy."""
-        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_officer')):
-            raise AccessError(_('Chỉ Nhân viên hợp đồng hoặc Quản lý mới có quyền gỡ hợp đồng khỏi đợt ký.'))
-        self.check_access_rights('write')
-        self.check_access_rule('write')
-        for rec in self:
-            if rec.state not in ('draft', 'refused', 'cancel'):
-                raise UserError(_(
-                    'Chỉ có thể gỡ phiếu soạn "%s" khỏi đợt ký khi ở trạng thái Dự thảo, Bị từ chối hoặc Đã hủy.'
-                ) % (rec.th_code or rec.name))
-            rec.write({'th_signing_batch_id': False})
-        return True
-
     def action_approve_batch(self):
         """Phê duyệt đồng loạt các phiếu soạn đang chờ lượt duyệt của người dùng hiện tại."""
         if not self:

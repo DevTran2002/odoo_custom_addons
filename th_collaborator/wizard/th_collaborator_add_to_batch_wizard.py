@@ -39,8 +39,47 @@ class ThCollaboratorAddToBatchWizard(models.TransientModel):
         'th_collaborator_add_to_batch_profile_rel',
         'th_wizard_id', 'th_profile_id',
         string='Danh sách CTV áp dụng',
-        domain=[('th_profile_level', '=', 'L4')],
+        domain="[('th_profile_level', '=', 'L4'), ('id', 'not in', th_existing_collaborator_ids)]",
     )
+    th_existing_collaborator_ids = fields.Many2many(
+        'th.collaborator.profile',
+        compute='_compute_existing_collaborator_ids',
+        string='CTV đã có trong đợt',
+    )
+
+    @api.model
+    def _get_batch_existing_collaborator_ids(self, batch):
+        """Trả về tập ID các CTV đã nằm trong danh sách áp dụng hoặc phiếu soạn của đợt."""
+        if not batch:
+            return set()
+        line_collabs = batch.th_collaborator_line_ids.mapped('th_collaborator_id')
+        draft_collabs = batch.th_draft_ids.mapped('th_collaborator_id')
+        return {p._origin.id or p.id for p in (line_collabs | draft_collabs) if (p._origin.id or p.id)}
+
+    @api.depends(
+        'th_signing_batch_id',
+        'th_signing_batch_id.th_collaborator_line_ids.th_collaborator_id',
+        'th_signing_batch_id.th_draft_ids.th_collaborator_id',
+    )
+    def _compute_existing_collaborator_ids(self):
+        """Lấy danh sách CTV đã tồn tại trong Đợt ký hợp đồng đang chọn để loại khỏi lựa chọn."""
+        for rec in self:
+            existing_ids = list(self._get_batch_existing_collaborator_ids(rec.th_signing_batch_id))
+            rec.th_existing_collaborator_ids = [Command.set(existing_ids)] if existing_ids else [Command.clear()]
+
+    @api.onchange('th_signing_batch_id')
+    def _onchange_signing_batch_id(self):
+        """Loại bỏ các CTV đã có trong Đợt ký hợp đồng khỏi danh sách áp dụng bên dưới."""
+        if not self.th_signing_batch_id:
+            return
+        existing_ids = self._get_batch_existing_collaborator_ids(self.th_signing_batch_id)
+        if existing_ids and self.th_collaborator_ids:
+            remaining_ids = [
+                p._origin.id or p.id
+                for p in self.th_collaborator_ids
+                if (p._origin.id or p.id) not in existing_ids
+            ]
+            self.th_collaborator_ids = [Command.set(remaining_ids)] if remaining_ids else [Command.clear()]
 
     @api.onchange('th_contract_type_id')
     def _onchange_contract_type_id(self):
@@ -104,15 +143,11 @@ class ThCollaboratorAddToBatchWizard(models.TransientModel):
                     'Hồ sơ "%s" chưa đủ thông tin bắt buộc của loại hợp đồng "%s". '
                     'Vui lòng đưa hồ sơ về Level 1 để bổ sung:\n- %s'
                 ) % (profile.name, contract_type.name if contract_type else '', '\n- '.join(missing)))
-        existing_pairs = {
-            (l.th_collaborator_id.id, l.th_contract_template_id.id)
-            for l in batch.th_collaborator_line_ids
-            if not l.th_draft_id
-        }
+        existing_collab_ids = self._get_batch_existing_collaborator_ids(batch)
         line_cmds = []
         added_count = 0
         for profile in self.th_collaborator_ids:
-            if (profile.id, self.th_contract_template_id.id) in existing_pairs:
+            if profile.id in existing_collab_ids:
                 continue
             line_cmds.append(Command.create({
                 'th_collaborator_id': profile.id,
@@ -123,8 +158,10 @@ class ThCollaboratorAddToBatchWizard(models.TransientModel):
             }))
             added_count += 1
 
-        if line_cmds:
-            batch.write({'th_collaborator_line_ids': line_cmds})
+        if not line_cmds:
+            raise UserError(_('Tất cả Cộng tác viên đã chọn đều đã có trong đợt "%s".') % batch.name)
+
+        batch.write({'th_collaborator_line_ids': line_cmds})
 
         return {
             'type': 'ir.actions.client',
