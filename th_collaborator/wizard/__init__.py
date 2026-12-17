@@ -8,6 +8,7 @@ from . import th_collaborator_contract_editor_wizard
 from . import th_collaborator_contract_reject_wizard
 from . import th_collaborator_profile_reject_wizard
 from . import th_collaborator_contract_create_wizard
+from . import th_collaborator_add_to_batch_wizard
 
 
 

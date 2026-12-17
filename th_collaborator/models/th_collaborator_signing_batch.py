@@ -25,6 +25,12 @@ class ThCollaboratorSigningBatch(models.Model):
         default=lambda self: self.env.user, required=True, tracking=True)
     th_note = fields.Text(string='Ghi chú')
 
+    th_collaborator_ids = fields.Many2many(
+        'th.collaborator.profile',
+        'th_collaborator_signing_batch_profile_rel',
+        'th_batch_id', 'th_profile_id',
+        string='Danh sách CTV áp dụng',
+        domain=[('th_profile_level', '=', 'L4')])
     th_draft_ids = fields.One2many(
         'th.collaborator.contract.draft', 'th_signing_batch_id',
         string='Danh sách phiếu soạn hợp đồng')
@@ -106,16 +112,19 @@ class ThCollaboratorSigningBatch(models.Model):
         self.ensure_one()
         if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_officer')):
             raise AccessError(_('Chỉ Nhân viên hợp đồng hoặc Quản lý mới có quyền thêm hợp đồng vào đợt ký.'))
+        ctx = {
+            'default_th_source_model': 'profile',
+            'default_th_signing_batch_id': self.id,
+        }
+        if self.th_collaborator_ids:
+            ctx['default_th_collaborator_ids'] = [(6, 0, self.th_collaborator_ids.ids)]
         return {
             'name': _('Thêm hợp đồng vào đợt ký - %s') % self.name,
             'type': 'ir.actions.act_window',
             'res_model': 'th.collaborator.contract.template.batch.wizard',
             'view_mode': 'form',
             'target': 'new',
-            'context': {
-                'default_th_source_model': 'profile',
-                'default_th_signing_batch_id': self.id,
-            },
+            'context': ctx,
         }
 
     def action_submit_all_drafts(self):

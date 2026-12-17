@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="th_collaborator_add_to_batch_wizard_form_view" model="ir.ui.view">
+        <field name="name">th.collaborator.add.to.batch.wizard.form</field>
+        <field name="model">th.collaborator.add.to.batch.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Thêm CTV vào đợt hợp đồng">
+                <group>
+                    <field name="th_signing_batch_id" options="{'no_open': True}"/>
+                </group>
+                <notebook>
+                    <page string="Danh sách CTV áp dụng (L4)" name="profiles">
+                        <field name="th_collaborator_ids">
+                            <tree>
+                                <field name="name" string="Họ và tên"/>
+                                <field name="th_phone" string="SĐT"/>
+                                <field name="th_department_id" string="Phòng ban"/>
+                                <field name="th_profile_level" widget="badge" string="Cấp độ"/>
+                            </tree>
+                        </field>
+                    </page>
+                </notebook>
+                <footer>
+                    <button name="action_confirm_add" string="Thêm vào đợt" type="object" class="btn-primary"/>
+                    <button string="Hủy bỏ" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_th_collaborator_add_to_batch_wizard" model="ir.actions.act_window">
+        <field name="name">Thêm CTV vào đợt hợp đồng</field>
+        <field name="res_model">th.collaborator.add.to.batch.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="binding_model_id" ref="model_th_collaborator_profile"/>
+        <field name="binding_view_types">list</field>
+        <field name="groups_id" eval="[(4, ref('th_collaborator.th_role_collaborator_officer'))]"/>
+    </record>
+</odoo>

@@ -78,6 +78,17 @@
                         <field name="th_note" placeholder="Ghi chú chung cho đợt ký..."/>
                     </group>
                     <notebook>
+                        <page string="Danh sách CTV áp dụng" name="collaborators">
+                            <field name="th_collaborator_ids" nolabel="1">
+                                <tree string="Danh sách CTV áp dụng">
+                                    <field name="name"/>
+                                    <field name="th_phone"/>
+                                    <field name="th_email"/>
+                                    <field name="th_department_id"/>
+                                    <field name="th_profile_level" widget="badge"/>
+                                </tree>
+                            </field>
+                        </page>
                         <page string="Danh sách hợp đồng trong đợt" name="drafts">
                             <field name="th_draft_ids" nolabel="1">
                                 <tree string="Phiếu soạn hợp đồng" create="0">
