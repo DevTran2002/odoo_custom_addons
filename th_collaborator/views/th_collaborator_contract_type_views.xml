@@ -4,15 +4,70 @@
         <field name="name">th.collaborator.contract.type.tree</field>
         <field name="model">th.collaborator.contract.type</field>
         <field name="arch" type="xml">
-            <tree string="Loại hợp đồng" editable="bottom">
+            <tree string="Loại hợp đồng">
                 <field name="sequence" widget="handle"/>
-                <field name="name" required="1"/>
+                <field name="name"/>
+                <field name="th_l1_required_field_ids" widget="many2many_tags" optional="show"/>
+                <field name="th_l2_required_field_ids" widget="many2many_tags" optional="show"/>
                 <field name="th_color" widget="color_picker"/>
                 <field name="active" widget="boolean_toggle"/>
-            </tree>
-        </field>
+            </tree></field>
     </record>
-
+    <record id="th_collaborator_contract_type_form_view" model="ir.ui.view">
+        <field name="name">th.collaborator.contract.type.form</field>
+        <field name="model">th.collaborator.contract.type</field>
+        <field name="arch" type="xml">
+            <form string="Loại hợp đồng">
+                <sheet>
+                    <widget name="web_ribbon" title="Đã lưu trữ" bg_color="bg-danger"
+                            attrs="{'invisible': [('active', '=', True)]}"/>
+                    <group>
+                        <group>
+                            <field name="name"/>
+                            <field name="sequence"/>
+                        </group>
+                        <group>
+                            <field name="th_color" widget="color_picker"/>
+                            <field name="active" widget="boolean_toggle"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Trường bắt buộc theo Level" name="th_required_fields">
+                            <group>
+                                <group string="Điều kiện đạt Level 1">
+                                    <field name="th_l1_required_field_ids" nolabel="1" colspan="2"
+                                           options="{'no_create': True, 'no_open': True}">
+                                        <tree string="Trường bắt buộc Level 1" create="0">
+                                            <field name="field_description" string="Tên trường"/>
+                                            <field name="name" string="Mã kỹ thuật" optional="show"/>
+                                            <field name="ttype" string="Kiểu" optional="hide"/>
+                                        </tree>
+                                    </field>
+                                </group>
+                                <group string="Điều kiện đạt Level 2">
+                                    <field name="th_l2_required_field_ids" nolabel="1" colspan="2"
+                                           options="{'no_create': True, 'no_open': True}">
+                                        <tree string="Trường bắt buộc Level 2" create="0">
+                                            <field name="field_description" string="Tên trường"/>
+                                            <field name="name" string="Mã kỹ thuật" optional="show"/>
+                                            <field name="ttype" string="Kiểu" optional="hide"/>
+                                        </tree>
+                                    </field>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Mẫu hợp đồng" name="th_templates">
+                            <field name="th_template_ids" readonly="1">
+                                <tree string="Mẫu hợp đồng">
+                                    <field name="th_code"/>
+                                    <field name="name"/>
+                                    <field name="state" widget="badge"/>
+                                </tree></field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form></field>
+    </record>
     <record id="th_collaborator_contract_type_search_view" model="ir.ui.view">
         <field name="name">th.collaborator.contract.type.search</field>
         <field name="model">th.collaborator.contract.type</field>
@@ -20,14 +75,12 @@
             <search string="Loại hợp đồng">
                 <field name="name"/>
                 <filter name="th_filter_archived" string="Đã lưu trữ" domain="[('active', '=', False)]"/>
-            </search>
-        </field>
+            </search></field>
     </record>
-
     <record id="th_collaborator_contract_type_action" model="ir.actions.act_window">
         <field name="name">Loại hợp đồng</field>
         <field name="res_model">th.collaborator.contract.type</field>
-        <field name="view_mode">tree</field>
+        <field name="view_mode">tree,form</field>
         <field name="search_view_id" ref="th_collaborator_contract_type_search_view"/>
     </record>
 </odoo>

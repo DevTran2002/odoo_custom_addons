@@ -207,10 +207,12 @@ class ThCollaboratorSigningBatch(models.Model):
             if collab.th_profile_level != 'L4':
                 skipped.append(f'- {collab.name}: Chưa đạt Level 4 ({collab.th_profile_level})')
                 continue
-            missing_info = collab._th_get_missing_profile_info_fields()
-            missing_docs = collab._th_get_missing_profile_documents()
-            if missing_info or missing_docs:
-                skipped.append(f'- {collab.name}: Thiếu thông tin/hồ sơ ({", ".join(missing_info + missing_docs)})')
+            if tpl.th_contract_type_id not in collab.th_contract_type_ids:
+                skipped.append(f'- {collab.name}: Hồ sơ chưa gắn loại hợp đồng "{tpl.th_contract_type_id.name}" (cần đưa về L1 bổ sung và duyệt lại)')
+                continue
+            missing = collab._th_get_missing_required_up_to_level('L4', contract_types=tpl.th_contract_type_id)
+            if missing:
+                skipped.append(f'- {collab.name}: Thiếu thông tin/hồ sơ theo loại HĐ "{tpl.th_contract_type_id.name}" ({", ".join(missing)})')
                 continue
             if not line.date_start or not line.date_end:
                 skipped.append(f'- {collab.name}: Chưa nhập Ngày bắt đầu / Ngày kết thúc')

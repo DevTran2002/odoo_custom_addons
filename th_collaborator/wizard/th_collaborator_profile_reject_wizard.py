@@ -37,9 +37,9 @@ class ThCollaboratorProfileRejectWizard(models.TransientModel):
         if not collab:
             raise UserError(_('Không tìm thấy hồ sơ cá nhân hợp tác.'))
         if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_officer')):
-            raise AccessError(_('Chỉ Nhân viên hợp đồng hoặc Quản lý mới có quyền từ chối hồ sơ.'))
-        if collab.th_profile_level not in ('L2', 'L3'):
-            raise UserError(_('Chỉ có thể từ chối hồ sơ đang ở Level 2 hoặc Level 3.'))
+            raise AccessError(_('Chỉ Nhân viên hợp đồng hoặc Quản lý mới có quyền chuyển hồ sơ về Level 1.'))
+        if collab.th_profile_level not in ('L2', 'L3', 'L4'):
+            raise UserError(_('Chỉ có thể chuyển về Level 1 khi hồ sơ đang ở Level 2, Level 3 hoặc Level 4.'))
 
         collab.check_access_rights('write')
         collab.check_access_rule('write')
@@ -49,9 +49,6 @@ class ThCollaboratorProfileRejectWizard(models.TransientModel):
             'th_profile_level': 'L1',
             'th_level_reject_reason': self.th_reason,
         })
-        collab._th_record_level_history(
-            old_level, 'L1', action_type='reject', note=self.th_reason
-        )
         collab.message_post(
             body=_('Hồ sơ bị từ chối từ <b>%s</b> về <b>L1</b> bởi <b>%s</b>.<br/><b>Lý do:</b> %s') % (
                 escape(old_level), escape(self.env.user.name or ''), escape(self.th_reason or '')

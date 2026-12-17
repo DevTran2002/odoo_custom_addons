@@ -15,8 +15,6 @@
         'data/th_collaborator_cron_data.xml',
         'data/th_collaborator_activity_type_data.xml',
         'data/th_collaborator_sequence_data.xml',
-        'data/th_collaborator_partner_type_data.xml',
-        'views/th_collaborator_partner_type_views.xml',
         'views/th_collaborator_contract_type_views.xml',
         'views/th_collaborator_approval_config_views.xml',
         'views/th_collaborator_profile_views.xml',

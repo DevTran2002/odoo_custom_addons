@@ -90,10 +90,20 @@ class ThCollaboratorAddToBatchWizard(models.TransientModel):
         batch.check_access_rights('write')
         batch.check_access_rule('write')
 
-        contract_type_id = (
-            self.th_contract_type_id.id
-            or (self.th_contract_template_id.th_contract_type_id.id if self.th_contract_template_id.th_contract_type_id else False)
-        )
+        contract_type = self.th_contract_type_id or self.th_contract_template_id.th_contract_type_id
+        contract_type_id = contract_type.id if contract_type else False
+        for profile in self.th_collaborator_ids:
+            if contract_type and contract_type not in profile.th_contract_type_ids:
+                raise UserError(_(
+                    'Hồ sơ "%s" chưa được gắn loại hợp đồng "%s". '
+                    'Vui lòng đưa hồ sơ về Level 1 để bổ sung loại hợp đồng và duyệt lại lên Level 4.'
+                ) % (profile.name, contract_type.name))
+            missing = profile._th_get_missing_required_up_to_level('L4', contract_types=contract_type)
+            if missing:
+                raise UserError(_(
+                    'Hồ sơ "%s" chưa đủ thông tin bắt buộc của loại hợp đồng "%s". '
+                    'Vui lòng đưa hồ sơ về Level 1 để bổ sung:\n- %s'
+                ) % (profile.name, contract_type.name if contract_type else '', '\n- '.join(missing)))
         existing_pairs = {
             (l.th_collaborator_id.id, l.th_contract_template_id.id)
             for l in batch.th_collaborator_line_ids

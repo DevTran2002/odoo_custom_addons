@@ -14,7 +14,7 @@
                 <field name="th_sequence" string="STT" optional="show"/>
                 <field name="name"/>
                 <field name="th_program" optional="show"/>
-                <field name="th_partner_type_id" optional="show"/>
+                <field name="th_contract_type_ids" widget="many2many_tags" options="{'color_field': 'th_color'}" optional="show"/>
                 <field name="th_department_id" optional="show"/>
                 <field name="th_profile_level" widget="badge"
                        decoration-muted="th_profile_level == 'L0'"
@@ -50,10 +50,14 @@
                             class="oe_highlight" icon="fa-check-circle"
                             groups="th_collaborator.th_role_collaborator_manager"
                             attrs="{'invisible': [('th_profile_level', '!=', 'L3')]}"/>
-                    <button name="action_open_level_reject_wizard" type="object" string="Từ chối hồ sơ"
+                    <button name="action_open_level_reject_wizard" type="object" string="Từ chối về L1"
                             class="btn-secondary" icon="fa-times"
                             groups="th_collaborator.th_role_collaborator_officer"
                             attrs="{'invisible': [('th_profile_level', 'not in', ('L2', 'L3'))]}"/>
+                    <button name="action_open_level_reject_wizard" type="object" string="Đưa về L1 chỉnh sửa"
+                            class="btn-secondary" icon="fa-unlock"
+                            groups="th_collaborator.th_role_collaborator_officer"
+                            attrs="{'invisible': [('th_profile_level', '!=', 'L4')]}"/>
                     <button name="action_create_contract_from_template" type="object" string="Tạo và soạn Hợp đồng"
                             class="oe_highlight" icon="fa-pencil-square-o"
                             groups="th_collaborator.th_role_collaborator_officer"
@@ -91,63 +95,69 @@
                         </button>
                     </div>
                     <field name="th_mail_failed_count" invisible="1"/>
-                    <field name="th_portrait_image" widget="image" class="oe_avatar"/>
+                    <field name="th_portrait_image" widget="image" class="oe_avatar"
+                           attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
                     <div class="oe_title">
                         <label for="name" class="oe_edit_only"/>
                         <h1>
-                            <field name="name" placeholder="Họ và tên CTV" required="1"/>
+                            <field name="name" placeholder="Họ và tên CTV" required="1"
+                                   attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
                         </h1>
                         <label for="th_program" class="oe_edit_only"/>
                         <h3>
-                            <field name="th_program" placeholder="Chương trình"/>
+                            <field name="th_program" placeholder="Chương trình"
+                                   attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
                         </h3>
                     </div>
                     <group>
                         <group string="Thông tin liên hệ">
-                            <field name="th_partner_type_id" options="{'no_create': True, 'no_open': True}"/>
-                            <field name="th_department_id" options="{'no_create': True}"/>
-                            <field name="th_sequence"/>
-                            <field name="th_phone" widget="phone" required="1"/>
-                            <field name="th_email" widget="email" required="1"/>
-                            <field name="th_email_cc" widget="email" help="Email của người phụ trách để khi gửi hợp đồng sẽ được cc"/>
+                            <field name="th_contract_type_ids" widget="many2many_tags" required="1"
+                                   options="{'no_create': True, 'color_field': 'th_color'}"
+                                   attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
+                            <field name="th_department_id" options="{'no_create': True}"
+                                   attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
+                            <field name="th_sequence" attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
+                            <field name="th_phone" widget="phone" required="1"
+                                   attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
+                            <field name="th_email" widget="email" required="1"
+                                   attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
+                            <field name="th_email_cc" widget="email"
+                                   help="Email của người phụ trách để khi gửi hợp đồng sẽ được cc"
+                                   attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
                             <field name="user_id" string="Người phụ trách hợp đồng" required="1"
                                    options="{'no_create': True, 'no_create_edit': True}"
-                                   groups="th_collaborator.th_role_collaborator_manager"/>
+                                   groups="th_collaborator.th_role_collaborator_manager"
+                                   attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
                             <field name="user_id" string="Người phụ trách hợp đồng" readonly="1"
                                    options="{'no_create': True,'no_open' : True, 'no_create_edit': True}"
                                    groups="!th_collaborator.th_role_collaborator_manager"/>
-                            <field name="th_birthday"/>
-                            <field name="th_education_level"/>
-                            <field name="th_education_note" placeholder="Chuyên ngành / Tên bằng cấp..."/>
+                            <field name="th_birthday" attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
+                            <field name="th_education_level" attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
                         </group>
                         <group string="Định danh &amp; Thuế">
-                            <field name="th_identification_id"/>
-                            <field name="th_id_issue_date"/>
-                            <field name="th_id_issue_place"/>
-                            <field name="th_permanent_address"/>
-                            <field name="th_tax_code"/>
+                            <field name="th_identification_id" attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
+                            <field name="th_id_issue_date" attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
+                            <field name="th_id_issue_place" attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
+                            <field name="th_permanent_address" attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
+                            <field name="th_tax_code" attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
                         </group>
                         <group string="Tài khoản ngân hàng">
-                            <field name="th_bank_account_number"/>
-                            <field name="th_bank_name"/>
-                            <field name="th_bank_branch"/>
+                            <field name="th_bank_account_number" attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
+                            <field name="th_bank_name" attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
+                            <field name="th_bank_branch" attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
+                        </group>
+                        <group string="Hồ sơ đính kèm">
+                            <field name="th_cv_attachment_ids" widget="many2many_binary"
+                                   attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
+                            <field name="th_degree_attachment_ids" widget="many2many_binary"
+                                   attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
+                            <field name="th_pedagogy_attachment_ids" widget="many2many_binary"
+                                   attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
+                            <field name="th_other_degree_attachment_ids" widget="many2many_binary"
+                                   attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
                         </group>
                     </group>
                     <notebook>
-                        <page string="Thông tin hồ sơ" name="th_profile_documents">
-                            <group>
-                                <group string="Bằng cấp &amp; Chuyên môn">
-                                    <field name="th_education_level"/>
-                                    <field name="th_education_note"/>
-                                </group>
-                                <group string="Hồ sơ đính kèm">
-                                    <field name="th_cv_attachment_ids" widget="many2many_binary"/>
-                                    <field name="th_degree_attachment_ids" widget="many2many_binary"/>
-                                    <field name="th_pedagogy_attachment_ids" widget="many2many_binary"/>
-                                    <field name="th_other_degree_attachment_ids" widget="many2many_binary"/>
-                                </group>
-                            </group>
-                        </page>
                         <page string="Hợp đồng đã hoàn tất" name="th_completed_contracts">
                             <field name="th_completed_contract_ids" readonly="1">
                                 <tree string="Hợp đồng hoàn tất" create="0" delete="0">
@@ -178,7 +188,8 @@
                                         </div>
                                         <div class="card-body p-2 bg-white">
                                             <div class="th_id_image_box">
-                                                <field name="th_id_front_image" widget="image" options="{'size': [520, 330], 'zoom': true}" nolabel="1"/>
+                                                <field name="th_id_front_image" widget="image" options="{'size': [520, 330], 'zoom': true}" nolabel="1"
+                                                       attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
                                             </div>
                                         </div>
                                     </div>
@@ -191,24 +202,13 @@
                                         </div>
                                         <div class="card-body p-2 bg-white">
                                             <div class="th_id_image_box">
-                                                <field name="th_id_back_image" widget="image" options="{'size': [520, 330], 'zoom': true}" nolabel="1"/>
+                                                <field name="th_id_back_image" widget="image" options="{'size': [520, 330], 'zoom': true}" nolabel="1"
+                                                       attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
                                             </div>
                                         </div>
                                     </div>
                                 </div>
                             </div>
-                        </page>
-                        <page string="Lịch sử thay đổi Level" name="th_level_history">
-                            <field name="th_level_history_ids" readonly="1">
-                                <tree string="Lịch sử Level" create="0" edit="0" delete="0">
-                                    <field name="th_change_date"/>
-                                    <field name="th_from_level" widget="badge"/>
-                                    <field name="th_to_level" widget="badge"/>
-                                    <field name="th_action_type"/>
-                                    <field name="th_user_id" widget="many2one_avatar_user"/>
-                                    <field name="th_note"/>
-                                </tree>
-                            </field>
                         </page>
                     </notebook>
                 </sheet>
@@ -242,7 +242,7 @@
                 <filter name="th_filter_qualified_l4" string="Đủ điều kiện ký HĐ (L4)" domain="[('th_profile_level', '=', 'L4')]"/>
                 <filter name="th_filter_not_qualified" string="Chưa đủ điều kiện tạo HĐ (L0–L3)" domain="[('th_profile_level', '!=', 'L4')]"/>
                 <group expand="0" string="Nhóm theo">
-                    <filter name="th_group_partner_type" string="Loại đối tượng" context="{'group_by': 'th_partner_type_id'}"/>
+                    <filter name="th_group_contract_types" string="Loại hợp đồng" context="{'group_by': 'th_contract_type_ids'}"/>
                     <filter name="th_group_department" string="Phòng ban" context="{'group_by': 'th_department_id'}"/>
                     <filter name="th_group_profile_level" string="Cấp độ hồ sơ" context="{'group_by': 'th_profile_level'}"/>
                     <filter name="th_group_user" string="Người phụ trách" context="{'group_by': 'user_id'}"/>

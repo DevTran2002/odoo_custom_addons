@@ -23,6 +23,24 @@ class ThCollaboratorContractType(models.Model):
         'th_contract_type_id',
         string='Danh sách mẫu hợp đồng'
     )
+    th_l1_required_field_ids = fields.Many2many(
+        'ir.model.fields',
+        'th_contract_type_l1_field_rel',
+        'th_contract_type_id',
+        'th_field_id',
+        string='Trường bắt buộc Level 1',
+        domain="[('model', '=', 'th.collaborator.profile'), ('store', '=', True), ('name', 'not in', ('id', 'create_uid', 'create_date', 'write_uid', 'write_date', '__last_update', 'message_main_attachment_id', 'th_profile_level', 'th_level_reject_reason', 'th_contract_type_ids'))]",
+        help='Các trường thông tin hồ sơ CTV bắt buộc phải có để đạt Level 1 đối với loại hợp đồng này.'
+    )
+    th_l2_required_field_ids = fields.Many2many(
+        'ir.model.fields',
+        'th_contract_type_l2_field_rel',
+        'th_contract_type_id',
+        'th_field_id',
+        string='Trường bắt buộc Level 2',
+        domain="[('model', '=', 'th.collaborator.profile'), ('store', '=', True), ('name', 'not in', ('id', 'create_uid', 'create_date', 'write_uid', 'write_date', '__last_update', 'message_main_attachment_id', 'th_profile_level', 'th_level_reject_reason', 'th_contract_type_ids'))]",
+        help='Các trường hồ sơ/chứng từ bắt buộc phải có để đạt Level 2 đối với loại hợp đồng này.'
+    )
 
     _sql_constraints = [
         ('th_name_uniq', 'unique(name)', 'Loại hợp đồng đã tồn tại.'),

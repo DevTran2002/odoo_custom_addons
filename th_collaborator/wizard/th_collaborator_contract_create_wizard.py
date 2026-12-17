@@ -117,14 +117,6 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
         if collab.th_profile_level != 'L4':
             raise UserError(_('Cộng tác viên "%s" chưa đạt cấp độ L4 để tạo hợp đồng.') % collab.name)
 
-        missing_info = collab._th_get_missing_profile_info_fields()
-        missing_docs = collab._th_get_missing_profile_documents()
-        if missing_info or missing_docs:
-            missing_all = missing_info + missing_docs
-            raise UserError(_(
-                'Hồ sơ của "%s" chưa đầy đủ thông tin/tài liệu bắt buộc để tạo hợp đồng:\n- %s'
-            ) % (collab.name, '\n- '.join(missing_all)))
-
         if not self.th_contract_type_id:
             raise UserError(_('Vui lòng chọn Loại hợp đồng.'))
 
@@ -135,6 +127,18 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
             raise UserError(_('Mẫu hợp đồng "%s" không thuộc Loại hợp đồng "%s".') % (
                 self.th_contract_template_id.name, self.th_contract_type_id.name
             ))
+
+        if self.th_contract_type_id not in collab.th_contract_type_ids:
+            raise UserError(_(
+                'Hồ sơ "%s" chưa được gắn loại hợp đồng "%s". '
+                'Vui lòng đưa hồ sơ về Level 1 để bổ sung loại hợp đồng và duyệt lại lên Level 4.'
+            ) % (collab.name, self.th_contract_type_id.name))
+
+        missing_all = collab._th_get_missing_required_up_to_level('L4', contract_types=self.th_contract_type_id)
+        if missing_all:
+            raise UserError(_(
+                'Hồ sơ của "%s" chưa đầy đủ thông tin/tài liệu bắt buộc cho loại hợp đồng "%s":\n- %s'
+            ) % (collab.name, self.th_contract_type_id.name, '\n- '.join(missing_all)))
 
         if self.date_start and self.date_end and self.date_start > self.date_end:
             raise UserError(_('Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu hiệu lực.'))

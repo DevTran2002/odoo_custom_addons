@@ -107,10 +107,14 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
                     skipped_records.append((collab, _('Chưa đạt cấp độ L4 (hiện tại: %s)') % collab.th_profile_level))
                     continue
 
-                missing_info = collab._th_get_missing_profile_info_fields()
-                missing_docs = collab._th_get_missing_profile_documents()
-                if missing_info or missing_docs:
-                    skipped_records.append((collab, _('Thiếu thông tin/hồ sơ bắt buộc: %s') % ', '.join(missing_info + missing_docs)))
+                contract_type = self.th_contract_template_id.th_contract_type_id
+                if contract_type and contract_type not in collab.th_contract_type_ids:
+                    skipped_records.append((collab, _('Chưa gắn loại hợp đồng "%s" trên hồ sơ CTV') % contract_type.name))
+                    continue
+
+                missing_all = collab._th_get_missing_required_up_to_level('L4', contract_types=contract_type)
+                if missing_all:
+                    skipped_records.append((collab, _('Thiếu thông tin/hồ sơ bắt buộc: %s') % ', '.join(missing_all)))
                     continue
 
                 if not collab.th_department_id:
