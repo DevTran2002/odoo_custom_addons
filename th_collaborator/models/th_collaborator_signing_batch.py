@@ -18,6 +18,8 @@ class ThCollaboratorSigningBatch(models.Model):
     th_batch_date = fields.Date(
         string='Ngày tạo đợt', required=True,
         default=fields.Date.context_today, tracking=True)
+    th_completion_deadline = fields.Date(
+        string='Hạn hoàn thiện hợp đồng', required=True, tracking=True)
     user_id = fields.Many2one(
         'res.users', string='Người tạo đợt ký',
         default=lambda self: self.env.user, required=True, tracking=True)
@@ -78,6 +80,16 @@ class ThCollaboratorSigningBatch(models.Model):
             if not vals.get('th_code') or vals.get('th_code') == _('Mới'):
                 vals['th_code'] = self.env['ir.sequence'].next_by_code('th.collaborator.signing.batch.code') or 'DK-AUTO'
         return super().create(vals_list)
+
+    def write(self, vals):
+        """Đồng bộ Hạn hoàn thiện hợp đồng xuống các phiếu soạn chưa duyệt khi cập nhật trên đợt ký."""
+        res = super().write(vals)
+        if 'th_completion_deadline' in vals:
+            for rec in self:
+                editable_drafts = rec.th_draft_ids.filtered(lambda d: d.state in ('draft', 'refused'))
+                if editable_drafts:
+                    editable_drafts.write({'th_completion_deadline': rec.th_completion_deadline})
+        return res
 
     def unlink(self):
         """Chặn xóa đợt ký khi vẫn còn hợp đồng/phiếu soạn thuộc đợt."""

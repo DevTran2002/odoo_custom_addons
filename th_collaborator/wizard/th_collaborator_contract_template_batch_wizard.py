@@ -44,10 +44,6 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
         string='Ngày kết thúc hiệu lực',
         required=True
     )
-    th_completion_deadline = fields.Date(
-        string='Hạn hoàn thiện hợp đồng',
-        required=True
-    )
     th_draft_ids = fields.Many2many(
         'th.collaborator.contract.draft',
         'th_collaborator_contract_template_batch_draft_rel',
@@ -134,7 +130,7 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
                             'th_signing_batch_id': self.th_signing_batch_id.id,
                             'date_start': self.date_start,
                             'date_end': self.date_end,
-                            'th_completion_deadline': self.th_completion_deadline,
+                            'th_completion_deadline': self.th_signing_batch_id.th_completion_deadline,
                             'state': 'draft',
                         }
                         draft = self.env['th.collaborator.contract.draft'].create(draft_vals)
@@ -161,7 +157,7 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
                             'th_signing_batch_id': self.th_signing_batch_id.id,
                             'date_start': self.date_start,
                             'date_end': self.date_end,
-                            'th_completion_deadline': self.th_completion_deadline,
+                            'th_completion_deadline': self.th_signing_batch_id.th_completion_deadline,
                         })
                         draft.action_render_from_template()
                         draft.action_generate_approvers()
