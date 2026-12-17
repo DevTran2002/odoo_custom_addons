@@ -71,11 +71,14 @@ class ThCollaboratorContract(models.Model):
         return super()._get_company_mail_attachments()
 
     def _get_contract_mail_template(self):
-        """Ưu tiên mẫu email kèm link ký số SmartCA khi hợp đồng đã hoàn tất chữ ký số Bên A."""
+        """Ưu tiên mẫu email mời ký số SmartCA theo cấu hình hoặc mẫu mặc định khi đã ký số Bên A."""
         if len(self) == 1 and self.th_company_sign_state == 'signed':
             config = self.env['th.collaborator.smartca.config']._get_active_config()
             if config:
-                smartca_tpl = self.env.ref('th_collaborator_smartca.th_smartca_invite_mail_template', raise_if_not_found=False)
+                smartca_tpl = self._get_mail_template_from_param(
+                    'th_collaborator_smartca.invite_mail_template_id',
+                    'th_collaborator_smartca.th_smartca_invite_mail_template',
+                )
                 if smartca_tpl:
                     return smartca_tpl
         return super()._get_contract_mail_template()

@@ -62,7 +62,7 @@
                         attrs="{'invisible': ['|', ('state', '!=', 'approved'), ('th_company_sign_state', '!=', 'error')]}"/>
             </xpath>
             <xpath expr="//header/button[@name='action_create_official_contract']" position="attributes">
-                <attribute name="attrs">{'invisible': ['|', ('state', 'not in', ('approved', 'company_signed')), ('th_company_sign_state', 'in', ('queued', 'signing'))]}</attribute>
+                <attribute name="attrs">{'invisible': ['|', ('state', '!=', 'company_signed'), ('th_company_sign_state', '!=', 'signed')]}</attribute>
             </xpath>
             <xpath expr="//header/field[@name='state']" position="attributes">
                 <attribute name="statusbar_visible">draft,pending,approved,company_signed,done</attribute>

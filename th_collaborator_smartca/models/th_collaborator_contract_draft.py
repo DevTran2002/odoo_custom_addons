@@ -123,14 +123,14 @@ class ThCollaboratorContractDraft(models.Model):
                 draft.th_approval_stage = 'company_signed'
 
     def _th_check_can_create_official_contract(self):
-        """Cho phép tạo hợp đồng chính thức từ trạng thái Đã duyệt hoặc Đã ký số, nhưng chặn khi đang ký nền."""
+        """Bắt buộc phiếu soạn phải hoàn tất ký số Bên A thành công mới được tạo Hợp đồng chính thức và gửi CTV."""
         self.ensure_one()
         if self.state == 'done':
             raise UserError(_('Phiếu soạn "%s" đã được tạo hợp đồng chính thức trước đó.') % (self.th_code or self.name))
-        if self.state not in ('approved', 'company_signed'):
-            raise UserError(_('Chỉ có thể tạo hợp đồng khi phiếu soạn ở trạng thái Đã duyệt hoặc Đã ký số.'))
         if self.th_company_sign_state in ('queued', 'signing'):
             raise UserError(_('Phiếu soạn "%s" đang xử lý ký số Bên A, vui lòng đợi hoàn tất trước khi tạo hợp đồng.') % (self.th_code or self.name))
+        if self.state != 'company_signed' or self.th_company_sign_state != 'signed':
+            raise UserError(_('Phiếu soạn "%s" chưa hoàn tất ký số Bên A (eSeal). Không thể chuyển sang Hợp đồng chính thức để gửi cho CTV.') % (self.th_code or self.name))
 
     def _th_after_official_contract_created(self, contract):
         """Đồng bộ lịch sử giao dịch, tệp PDF đã ký Bên A sang Hợp đồng chính thức và gửi email mời CTV nếu cấu hình bật."""

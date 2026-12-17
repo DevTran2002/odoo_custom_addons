@@ -28,6 +28,7 @@
         'views/res_config_settings_views.xml',
         'views/th_collaborator_smartca_config_views.xml',
         'views/th_collaborator_sign_transaction_views.xml',
+        'views/th_collaborator_signing_batch_views.xml',
         'views/th_collaborator_contract_draft_views.xml',
         'views/th_collaborator_contract_views.xml',
         'views/th_collaborator_contract_template_views.xml',

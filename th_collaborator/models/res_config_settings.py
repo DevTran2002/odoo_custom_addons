@@ -19,6 +19,12 @@ class ResConfigSettings(models.TransientModel):
         domain="[('model_id.model', '=', 'th.collaborator.contract')]",
         config_parameter='th_collaborator.contract_reminder_mail_template_id',
     )
+    th_contract_final_mail_template_id = fields.Many2one(
+        'mail.template',
+        string='Mẫu email gửi trả hợp đồng hoàn tất',
+        domain="[('model_id.model', '=', 'th.collaborator.contract')]",
+        config_parameter='th_collaborator.contract_final_mail_template_id',
+    )
 
     @api.model
     def get_values(self):
@@ -41,6 +47,13 @@ class ResConfigSettings(models.TransientModel):
                 'th_collaborator.th_collaborator_contract_reminder_mail_template', raise_if_not_found=False)
             if default_reminder:
                 res['th_contract_reminder_mail_template_id'] = default_reminder.id
+
+        template_final_id = icp.get_param('th_collaborator.contract_final_mail_template_id')
+        if not template_final_id:
+            default_final = self.env.ref(
+                'th_collaborator.th_collaborator_contract_final_mail_template', raise_if_not_found=False)
+            if default_final:
+                res['th_contract_final_mail_template_id'] = default_final.id
 
         return res
 

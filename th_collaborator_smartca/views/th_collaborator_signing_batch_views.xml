@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="th_collaborator_signing_batch_form_smartca_inherit" model="ir.ui.view">
+        <field name="name">th.collaborator.signing.batch.form.smartca.inherit</field>
+        <field name="model">th.collaborator.signing.batch</field>
+        <field name="inherit_id" ref="th_collaborator.th_collaborator_signing_batch_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header/field[@name='state']" position="before">
+                <button name="action_smartca_sign_company_batch" type="object"
+                        string="Ký số Bên A cả đợt" class="oe_highlight" icon="fa-pencil-square-o"
+                        groups="th_collaborator.th_role_collaborator_legal"
+                        attrs="{'invisible': [('th_approved_count', '=', 0)]}"
+                        confirm="Đẩy toàn bộ phiếu soạn đã duyệt Cấp 3 trong đợt vào hàng đợi ký số eSeal Bên A?"/>
+                <button name="action_create_official_contracts_batch" type="object"
+                        string="Tạo HĐ chính thức cả đợt" class="btn-primary" icon="fa-file-text-o"
+                        groups="th_collaborator.th_role_collaborator_legal"
+                        attrs="{'invisible': [('th_company_signed_count', '=', 0)]}"
+                        confirm="Tạo Hợp đồng chính thức cho các phiếu soạn đã ký số Bên A trong đợt?"/>
+            </xpath>
+            <xpath expr="//field[@name='th_done_count']" position="after">
+                <field name="th_company_signed_count"/>
+                <field name="th_company_sign_error_count"/>
+            </xpath>
+            <xpath expr="//field[@name='th_draft_ids']/tree/field[@name='th_approval_stage']" position="after">
+                <field name="th_company_sign_state" string="Ký số Bên A" widget="badge" optional="show"
+                       decoration-muted="th_company_sign_state == 'none'"
+                       decoration-info="th_company_sign_state in ('queued', 'signing')"
+                       decoration-success="th_company_sign_state == 'signed'"
+                       decoration-danger="th_company_sign_state == 'error'"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

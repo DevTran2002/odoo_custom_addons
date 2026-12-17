@@ -48,6 +48,19 @@
                         <div class="col-12 col-lg-6 o_setting_box">
                             <div class="o_setting_left_pane"/>
                             <div class="o_setting_right_pane">
+                                <span class="o_form_label">Mẫu email gửi trả bản hoàn tất</span>
+                                <div class="text-muted">
+                                    Mẫu email gửi trả bản hợp đồng đủ 2 chữ ký cho CTV sau khi hoàn tất.
+                                </div>
+                                <div class="content-group mt8">
+                                    <field name="th_contract_final_mail_template_id" class="w-100" options="{'no_create': True}"/>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-lg-6 o_setting_box">
+                            <div class="o_setting_left_pane"/>
+                            <div class="o_setting_right_pane">
                                 <span class="o_form_label">Danh sách tất cả mẫu email</span>
                                 <div class="text-muted">
                                     Xem và tùy biến toàn bộ các mẫu email áp dụng cho Hợp đồng CTV.

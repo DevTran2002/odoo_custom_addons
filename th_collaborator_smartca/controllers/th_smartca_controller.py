@@ -137,8 +137,8 @@ class ThSmartCAController(http.Controller):
         return request.render('th_collaborator_smartca.th_smartca_sign_portal_template', values)
 
     @http.route('/th_collaborator/smartca/pdf/<string:token>', type='http', auth='public', methods=['GET'])
-    def stream_contract_pdf(self, token, **kwargs):
-        """Truyền tệp PDF hợp đồng (ưu tiên bản hoàn tất, sau đó bản công ty đã ký) để hiển thị xem trước."""
+    def stream_contract_pdf(self, token, download=False, **kwargs):
+        """Truyền tệp PDF hợp đồng (ưu tiên bản hoàn tất, sau đó bản công ty đã ký) để xem trước hoặc tải xuống."""
         contract = self._get_contract_by_token(token)
         if not contract or contract.state in ('draft', 'cancel'):
             return request.not_found()
@@ -154,13 +154,15 @@ class ThSmartCAController(http.Controller):
         if not pdf_bytes:
             return request.not_found()
 
-        inline_disposition = content_disposition(filename).replace('attachment;', 'inline;', 1)
+        disposition = content_disposition(filename)
+        if not download:
+            disposition = disposition.replace('attachment;', 'inline;', 1)
         return request.make_response(
             pdf_bytes,
             headers=[
                 ('Content-Type', 'application/pdf'),
                 ('Content-Length', len(pdf_bytes)),
-                ('Content-Disposition', inline_disposition),
+                ('Content-Disposition', disposition),
                 ('Cache-Control', 'no-store, private'),
                 ('X-Content-Type-Options', 'nosniff'),
             ],

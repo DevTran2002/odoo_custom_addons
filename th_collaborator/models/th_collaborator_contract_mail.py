@@ -42,6 +42,14 @@ class ThCollaboratorContractMail(models.Model):
             'th_collaborator.th_collaborator_contract_reminder_mail_template',
         )
 
+    @api.model
+    def _get_contract_final_mail_template(self):
+        """Lấy mẫu email gửi trả bản hợp đồng hoàn tất theo cấu hình hệ thống hoặc mẫu mặc định."""
+        return self._get_mail_template_from_param(
+            'th_collaborator.contract_final_mail_template_id',
+            'th_collaborator.th_collaborator_contract_final_mail_template',
+        )
+
     def _get_company_mail_attachments(self):
         """Lấy danh sách tệp đính kèm do công ty cung cấp để gửi mail cho CTV."""
         self.ensure_one()
@@ -253,26 +261,26 @@ class ThCollaboratorContractMail(models.Model):
         if not self.th_email:
             raise UserError(_('CTV chưa có địa chỉ email để gửi hợp đồng.'))
 
-        mail_values = {
-            'model': self._name,
-            'res_id': self.id,
-            'subject': _('[%s] HỢP ĐỒNG HOÀN TẤT ĐỦ CHỮ KÝ - %s') % (self.env.company.name, self.name),
-            'body_html': _(
-                '<p>Kính gửi Anh/Chị <strong>%s</strong>,</p>'
-                '<p>Công ty xin gửi lại Anh/Chị bản hợp đồng <strong>"%s"</strong> (Mã: <strong>%s</strong>) '
-                'đã có đầy đủ chữ ký của hai bên trong tệp đính kèm để Anh/Chị lưu trữ.</p>'
-                '<p>Trân trọng cảm ơn sự hợp tác của Anh/Chị!</p>'
-            ) % (escape(self.th_collaborator_id.name or ''), escape(self.name or ''), escape(self.th_code or '')),
+        final_template = self._get_contract_final_mail_template()
+        if not final_template:
+            raise UserError(_('Không tìm thấy mẫu email gửi trả hợp đồng hoàn tất.'))
+
+        attachment_commands, _all_attachments = self._th_merge_mail_attachments(
+            final_template, self.th_final_attachment_id
+        )
+        email_values = {
             'email_from': self.user_id.email_formatted or self.env.company.email,
             'reply_to': self.user_id.email_formatted or self.env.company.email,
             'email_to': self.th_email,
-            'attachment_ids': [Command.link(self.th_final_attachment_id.id)],
+            'attachment_ids': attachment_commands,
         }
         email_cc = self._get_contract_mail_cc()
         if email_cc:
-            mail_values['email_cc'] = email_cc
-        mail = self.env['mail.mail'].sudo().create(mail_values)
-        mail.send()
+            email_values['email_cc'] = email_cc
+        mail_id = final_template.sudo().with_context(th_skip_mail_state_sync=True).send_mail(
+            self.id, force_send=True, email_values=email_values
+        )
+        mail = self.env['mail.mail'].sudo().browse(mail_id)
         if mail.exists() and mail.state == 'exception':
             raise UserError(mail.failure_reason or _('Máy chủ SMTP báo lỗi khi gửi email hợp đồng hoàn tất.'))
 

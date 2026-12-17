@@ -26,6 +26,12 @@ class ResConfigSettings(models.TransientModel):
         config_parameter='th_collaborator_smartca.auto_close_after_ctv_sign',
         default=True,
     )
+    th_smartca_invite_mail_template_id = fields.Many2one(
+        'mail.template',
+        string='Mẫu email mời ký số SmartCA',
+        domain="[('model_id.model', '=', 'th.collaborator.contract')]",
+        config_parameter='th_collaborator_smartca.invite_mail_template_id',
+    )
 
     @api.model
     def get_values(self):
@@ -42,4 +48,8 @@ class ResConfigSettings(models.TransientModel):
         for field_name, param_key in mapping.items():
             if icp.get_param(param_key, default=None) is None:
                 res[field_name] = True
+        if not icp.get_param('th_collaborator_smartca.invite_mail_template_id'):
+            default_tpl = self.env.ref('th_collaborator_smartca.th_smartca_invite_mail_template', raise_if_not_found=False)
+            if default_tpl:
+                res['th_smartca_invite_mail_template_id'] = default_tpl.id
         return res

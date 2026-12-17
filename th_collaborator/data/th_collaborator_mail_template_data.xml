@@ -111,5 +111,24 @@
                 </div>
             </field>
         </record>
+
+        <!-- Mẫu email gửi trả bản hợp đồng hoàn tất đủ 2 chữ ký -->
+        <record id="th_collaborator_contract_final_mail_template" model="mail.template">
+            <field name="name">CTV: Gửi trả hợp đồng hoàn tất đủ 2 chữ ký</field>
+            <field name="model_id" ref="model_th_collaborator_contract"/>
+            <field name="subject">[{{ object.env.company.name }}] HỢP ĐỒNG HOÀN TẤT ĐỦ CHỮ KÝ - {{ object.name }}</field>
+            <field name="email_from">{{ object.user_id.email_formatted or object.env.company.email }}</field>
+            <field name="reply_to">{{ object.user_id.email_formatted or object.env.company.email }}</field>
+            <field name="email_to">{{ object.th_email }}</field>
+            <field name="email_cc">{{ object.th_email_cc or '' }}</field>
+            <field name="auto_delete" eval="False"/>
+            <field name="body_html" type="html">
+                <div style="margin: 0px; padding: 0px; font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.6; color: #333333;">
+                    <p>Kính gửi Anh/Chị <strong t-out="object.th_collaborator_id.name or ''">Cộng tác viên</strong>,</p>
+                    <p>Công ty xin gửi lại Anh/Chị bản hợp đồng <strong t-out="object.name or ''"/> (Mã: <strong t-out="object.th_code or ''"/>) đã có đầy đủ chữ ký của hai bên trong tệp đính kèm để Anh/Chị lưu trữ.</p>
+                    <p>Trân trọng cảm ơn sự hợp tác của Anh/Chị!</p>
+                </div>
+            </field>
+        </record>
     </data>
 </odoo>

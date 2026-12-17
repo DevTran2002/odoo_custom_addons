@@ -798,8 +798,10 @@ class ThCollaboratorSignTransaction(models.Model):
         if not contract.th_completion_deadline:
             contract.write({'th_completion_deadline': contract.date_end or (fields.Date.context_today(contract) + timedelta(days=7))})
 
-        smartca_tpl = self.env.ref('th_collaborator_smartca.th_smartca_invite_mail_template', raise_if_not_found=False)
-        template = smartca_tpl or contract._get_contract_mail_template()
+        template = contract._get_mail_template_from_param(
+            'th_collaborator_smartca.invite_mail_template_id',
+            'th_collaborator_smartca.th_smartca_invite_mail_template',
+        ) or contract._get_contract_mail_template()
         if not template or not contract.th_email or not contract.user_id.email:
             err_msg = _('Không thể tự động gửi email mời ký SmartCA do thiếu thông tin email hoặc mẫu thư.')
             contract.write({'state': 'mail_error', 'th_mail_error': err_msg})

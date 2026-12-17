@@ -66,7 +66,10 @@
                         <div class="card border-0 shadow-sm rounded-3 overflow-hidden">
                             <div class="card-header bg-white py-2 px-3 border-bottom d-flex justify-content-between align-items-center">
                                 <span class="fw-semibold small">Xem trước tệp hợp đồng PDF</span>
-                                <a t-att-href="pdf_preview_url" target="_blank" class="small text-decoration-none">Mở tab mới</a>
+                                <div class="d-flex gap-3">
+                                    <a t-attf-href="/th_collaborator/smartca/pdf/#{token}?download=1" class="small text-decoration-none fw-medium">Tải xuống PDF</a>
+                                    <a t-att-href="pdf_preview_url" target="_blank" class="small text-decoration-none">Mở tab mới</a>
+                                </div>
                             </div>
                             <iframe t-att-src="pdf_preview_url" style="width: 100%; height: 80vh; min-height: 720px; border: none;" title="Xem trước hợp đồng"/>
                         </div>
@@ -81,7 +84,10 @@
                                         <div class="fw-semibold text-success mb-1">Ký số hoàn tất</div>
                                         <div class="small text-dark">Hợp đồng này đã có đầy đủ chữ ký số của Công ty và Cộng tác viên.</div>
                                     </div>
-                                    <p class="small text-muted mb-0">Bạn có thể xem trước hoặc tải xuống bản hợp đồng đã ký ở khung bên cạnh.</p>
+                                    <p class="small text-muted mb-3">Bạn có thể xem trước hoặc tải xuống bản hợp đồng đã ký về máy:</p>
+                                    <a t-attf-href="/th_collaborator/smartca/pdf/#{token}?download=1" class="btn btn-success btn-sm w-100">
+                                        Tải hợp đồng đã ký (PDF)
+                                    </a>
                                 </div>
                             </t>
                             <t t-else="">
