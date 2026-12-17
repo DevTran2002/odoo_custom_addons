@@ -54,7 +54,6 @@ class ThCollaboratorProfile(models.Model):
         ('L3', 'L3'),
         ('L4', 'L4'),
     ], string='Cấp độ hồ sơ', default='L0', tracking=True, index=True)
-    th_level_reject_reason = fields.Text(string='Lý do từ chối hồ sơ', tracking=True, copy=False)
 
     th_education_level = fields.Char(
         string='Bằng cấp', tracking=True,
@@ -318,7 +317,6 @@ class ThCollaboratorProfile(models.Model):
             if rec.th_profile_level != target_level:
                 rec.with_context(th_auto_level_update=True, th_skip_auto_level=True).sudo().write({
                     'th_profile_level': target_level,
-                    'th_level_reject_reason': False if target_level == 'L2' else rec.th_level_reject_reason,
                 })
 
     def action_confirm_level_l3(self):
@@ -337,7 +335,6 @@ class ThCollaboratorProfile(models.Model):
                 ))
             rec.with_context(th_auto_level_update=True, th_skip_auto_level=True).sudo().write({
                 'th_profile_level': 'L3',
-                'th_level_reject_reason': False,
             })
             rec.message_post(body=_('Hồ sơ đã được <b>%s</b> xác nhận chuyển lên <b>Level 3</b>.') % escape(self.env.user.name or ''))
 
@@ -357,7 +354,6 @@ class ThCollaboratorProfile(models.Model):
                 ))
             rec.with_context(th_auto_level_update=True, th_skip_auto_level=True).sudo().write({
                 'th_profile_level': 'L4',
-                'th_level_reject_reason': False,
             })
             rec.message_post(body=_('Hồ sơ đã được <b>%s</b> phê duyệt lên <b>Level 4</b> (Đủ điều kiện ký hợp đồng).') % escape(self.env.user.name or ''))
 

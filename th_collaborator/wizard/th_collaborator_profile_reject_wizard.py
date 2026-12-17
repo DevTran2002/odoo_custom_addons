@@ -47,7 +47,6 @@ class ThCollaboratorProfileRejectWizard(models.TransientModel):
         old_level = collab.th_profile_level
         collab.with_context(th_auto_level_update=True, th_skip_auto_level=True).sudo().write({
             'th_profile_level': 'L1',
-            'th_level_reject_reason': self.th_reason,
         })
         collab.message_post(
             body=_('Hồ sơ đã bị từ chối ở bước kiểm tra (từ <b>%s</b> về <b>L1</b>) bởi <b>%s</b>.<br/><b>Lý do:</b> %s') % (

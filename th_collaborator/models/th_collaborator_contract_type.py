@@ -29,7 +29,7 @@ class ThCollaboratorContractType(models.Model):
         'th_contract_type_id',
         'th_field_id',
         string='Trường bắt buộc Level 2',
-        domain="[('model', '=', 'th.collaborator.profile'), ('store', '=', True), ('name', 'not in', ('id', 'create_uid', 'create_date', 'write_uid', 'write_date', '__last_update', 'message_main_attachment_id', 'th_profile_level', 'th_level_reject_reason', 'th_contract_type_ids'))]",
+        domain="[('model', '=', 'th.collaborator.profile'), ('store', '=', True), ('name', 'not in', ('id', 'create_uid', 'create_date', 'write_uid', 'write_date', '__last_update', 'message_main_attachment_id', 'th_profile_level', 'th_contract_type_ids'))]",
         help='Các trường hồ sơ/chứng từ bắt buộc phải có để đạt Level 2 đối với loại hợp đồng này.'
     )
 
