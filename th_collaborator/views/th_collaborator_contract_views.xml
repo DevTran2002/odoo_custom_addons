@@ -130,32 +130,41 @@
 
                     <button name="th_action_create_draft" type="object" string="Soạn hợp đồng"
                             class="oe_highlight" icon="fa-pencil-square-o"
+                            groups="th_collaborator.th_role_collaborator_officer"
                             attrs="{'invisible': ['|', ('state', '!=', 'draft'), '|', ('th_is_readonly', '=', True), ('th_draft_id', '!=', False)]}"/>
                     <button name="action_preview_contract_pdf" type="object" string="Xem trước"
                             class="btn-secondary" icon="fa-eye"
                             attrs="{'invisible': [('th_can_preview', '=', False)]}"/>
                     <button name="action_open_upload_document_wizard" type="object"
                             string="Upload hợp đồng" class="oe_highlight" icon="fa-upload"
+                            groups="th_collaborator.th_role_collaborator_officer"
                             attrs="{'invisible': ['|', ('state', '!=', 'draft'), '|', ('th_is_readonly', '=', True), ('th_has_company_file', '=', True)]}"/>
                     <button name="action_open_upload_document_wizard" type="object"
                             string="Upload bổ sung" class="btn-secondary" icon="fa-upload"
+                            groups="th_collaborator.th_role_collaborator_officer"
                             attrs="{'invisible': ['|', ('state', '!=', 'draft'), '|', ('th_is_readonly', '=', True), ('th_has_company_file', '=', False)]}"/>
                     <button name="action_open_upload_document_wizard" type="object"
                             string="Upload bản 2 chữ ký" class="oe_highlight" icon="fa-upload"
+                            groups="th_collaborator.th_role_collaborator_officer"
                             attrs="{'invisible': ['|', ('state', 'not in', ('submitted', 'pending_sign')), '|', ('th_is_readonly', '=', True), ('th_has_final_file', '=', True)]}"/>
                     <button name="action_open_upload_document_wizard" type="object"
                             string="Upload bản 2 chữ ký" class="btn-secondary" icon="fa-upload"
+                            groups="th_collaborator.th_role_collaborator_officer"
                             attrs="{'invisible': ['|', ('state', 'not in', ('submitted', 'pending_sign')), '|', ('th_is_readonly', '=', True), ('th_has_final_file', '=', False)]}"/>
 
                     <button name="th_action_send_contract_mail" type="object" string="Gửi mail hợp đồng" class="oe_highlight" icon="fa-envelope"
+                            groups="th_collaborator.th_role_collaborator_officer"
                             attrs="{'invisible': ['|', ('state', '!=', 'draft'), '|', ('th_is_readonly', '=', True), ('th_has_company_file', '=', False)]}"/>
 
                     <button name="th_action_send_contract_mail" type="object" string="Gửi lại mail" class="oe_highlight" icon="fa-envelope"
+                            groups="th_collaborator.th_role_collaborator_officer"
                             attrs="{'invisible': ['|', ('state', '!=', 'mail_error'), ('th_is_readonly', '=', True)]}"/>
                     <button name="th_action_send_contract_mail" type="object" string="Gửi lại mail" class="btn-secondary" icon="fa-envelope"
+                            groups="th_collaborator.th_role_collaborator_officer"
                             attrs="{'invisible': ['|', ('state', '!=', 'sent'), ('th_is_readonly', '=', True)]}"
                             confirm="Hợp đồng này đã được gửi mail trước đó. Bạn có chắc muốn gửi lại?"/>
                     <button name="th_action_send_contract_reminder" type="object" string="Gửi mail nhắc nhở" class="btn-secondary" icon="fa-bell"
+                            groups="th_collaborator.th_role_collaborator_officer"
                             attrs="{'invisible': ['|', '|', ('state', '!=', 'sent'), ('th_is_signed', '=', True), ('th_is_readonly', '=', True)]}"
                             confirm="Bạn có chắc chắn muốn gửi email nhắc nhở hoàn thiện bản ký cho CTV này không?"/>
 
@@ -279,6 +288,7 @@
                                     <field name="th_upload_url" widget="CopyClipboardChar" readonly="1"/>
                                     <button name="th_action_regenerate_token" type="object"
                                             string="Tạo lại link" class="btn-link"
+                                            groups="th_collaborator.th_role_collaborator_officer"
                                             attrs="{'invisible': [('th_is_readonly', '=', True)]}"
                                             confirm="Tạo lại link upload sẽ vô hiệu hóa đường link cũ đã gửi cho CTV. Bạn có chắc muốn tiếp tục?"/>
                                 </div>

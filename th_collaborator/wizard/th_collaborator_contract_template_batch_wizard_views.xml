@@ -57,5 +57,6 @@
         <field name="target">new</field>
         <field name="binding_model_id" ref="model_th_collaborator_contract_draft"/>
         <field name="binding_view_types">list</field>
+        <field name="groups_id" eval="[(4, ref('th_collaborator.th_role_collaborator_officer'))]"/>
     </record>
 </odoo>

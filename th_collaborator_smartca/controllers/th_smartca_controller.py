@@ -5,6 +5,7 @@ import logging
 import time
 import uuid
 from datetime import timedelta
+from urllib.parse import quote
 
 from odoo import _, fields, http
 from odoo.http import content_disposition, request
@@ -134,7 +135,7 @@ class ThSmartCAController(http.Controller):
             'is_verified': is_verified,
             'confirm_timeout_sec': int(config.th_ctv_confirm_timeout_sec or 299) if config else 299,
             'upload_url': f'/th_collaborator/upload/{token}',
-            'pdf_preview_url': f'/th_collaborator/smartca/pdf/{token}' if is_verified else '',
+            'pdf_preview_url': f'/web/static/lib/pdfjs/web/viewer.html?file={quote(f"/th_collaborator/smartca/pdf/{token}", safe="")}' if is_verified else '',
         }
         return request.render('th_collaborator_smartca.th_smartca_sign_portal_template', values)
 

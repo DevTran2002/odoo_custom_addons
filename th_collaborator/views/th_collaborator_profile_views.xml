@@ -56,7 +56,7 @@
                             attrs="{'invisible': [('th_profile_level', 'not in', ('L2', 'L3'))]}"/>
                     <button name="action_open_level_reject_wizard" type="object" string="Chỉnh sửa"
                             class="btn-secondary" icon="fa-unlock"
-                            groups="th_collaborator.th_role_collaborator_officer"
+                            groups="th_collaborator.th_role_collaborator_manager"
                             attrs="{'invisible': [('th_profile_level', '!=', 'L4')]}"/>
                     <button name="action_open_add_to_batch_wizard" type="object" string="Thêm vào đợt ký hợp đồng"
                             class="oe_highlight" icon="fa-plus-circle"

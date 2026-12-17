@@ -2,7 +2,7 @@
 import logging
 
 from odoo import _, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 from odoo.fields import Command
 
 _logger = logging.getLogger(__name__)
@@ -60,6 +60,8 @@ class ThCollaboratorUploadWizard(models.TransientModel):
     def th_action_import_contracts(self):
         """Thực hiện xử lý nạp hàng loạt tệp hợp đồng theo chế độ bổ sung mới hoặc thay thế."""
         self.ensure_one()
+        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_officer')):
+            raise AccessError(_('Chỉ Nhân viên hợp đồng trở lên mới có quyền nạp hợp đồng hàng loạt.'))
         if not self.th_attachment_ids:
             raise UserError(_('Vui lòng chọn ít nhất 1 file hợp đồng cần tải lên.'))
         if len(self.th_attachment_ids) > MAX_UPLOAD_WIZARD_FILES:
@@ -102,9 +104,19 @@ class ThCollaboratorUploadWizard(models.TransientModel):
                 unmatched_errors.append(err_msg)
                 continue
 
-            profile = Profile.search([('th_phone_normalized', '=', phone)], limit=1)
+            profile = Profile.sudo().search([('th_phone_normalized', '=', phone)], limit=1)
             if not profile:
                 unmatched_errors.append(_('%s: Không tìm thấy CTV có số điện thoại %s.') % (att.name, phone))
+                continue
+            try:
+                profile.check_access_rights('write')
+                profile.check_access_rule('write')
+            except AccessError:
+                unmatched_errors.append(
+                    _('%s: CTV %s (SĐT: %s) thuộc phạm vi phụ trách của nhân viên khác.') % (
+                        att.name, profile.name, phone
+                    )
+                )
                 continue
 
             if existing_contract and existing_contract.th_collaborator_id.id != profile.id:

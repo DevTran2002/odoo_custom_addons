@@ -171,13 +171,13 @@ class ThCollaboratorContract(models.Model):
         self.ensure_one()
         self.check_access_rights('read')
         self.check_access_rule('read')
-        signed_doc = self.th_document_ids.filtered(
-            lambda d: d.th_document_type == 'final_signed' and d.th_attachment_id.datas
-        ).sorted('id', reverse=True)[:1]
-        if not signed_doc:
+        signed_doc = False
+        for doc_type in ('final_signed', 'company_signed', 'company_raw'):
             signed_doc = self.th_document_ids.filtered(
-                lambda d: d.th_document_type == 'company_signed' and d.th_attachment_id.datas
+                lambda d, dt=doc_type: d.th_document_type == dt and d.th_attachment_id.datas
             ).sorted('id', reverse=True)[:1]
+            if signed_doc:
+                break
         if signed_doc:
             att = signed_doc.th_attachment_id
             filename = signed_doc.name or att.name or f'{self.th_code or self.id}_signed.pdf'

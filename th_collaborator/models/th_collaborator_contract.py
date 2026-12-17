@@ -158,12 +158,13 @@ class ThCollaboratorContract(models.Model):
             rec.th_is_info_readonly = bool(rec.state != 'draft')
 
     def _is_legal_approver_user(self):
-        """Kiểm tra người dùng hiện tại có thuộc nhóm Nhân viên pháp chế (không phải Quản lý thuần túy) hoặc Admin CTV."""
+        """Kiểm tra người dùng hiện tại có thuộc nhóm Nhân viên pháp chế trở lên (Pháp chế, Quản lý, Quản trị viên CTV)."""
         user = self.env.user
-        is_collab_admin = user.has_group('th_collaborator.th_role_collaborator_admin')
-        is_legal = user.has_group('th_collaborator.th_role_collaborator_legal')
-        is_manager = user.has_group('th_collaborator.th_role_collaborator_manager')
-        return bool(is_collab_admin or (is_legal and not is_manager))
+        return bool(
+            user.has_group('th_collaborator.th_role_collaborator_legal')
+            or user.has_group('th_collaborator.th_role_collaborator_manager')
+            or user.has_group('th_collaborator.th_role_collaborator_admin')
+        )
 
     @api.depends_context('uid')
     def _compute_can_legal_approve(self):
@@ -173,10 +174,10 @@ class ThCollaboratorContract(models.Model):
             rec.th_can_legal_approve = can_approve
 
     def _check_legal_approval_rights(self):
-        """Kiểm tra quyền thực hiện phê duyệt/từ chối kiểm duyệt pháp chế."""
+        """Kiểm tra quyền thực hiện phê duyệt/từ chối hoặc khôi phục dự thảo hợp đồng."""
         if self._is_legal_approver_user() or self.env.is_superuser():
             return True
-        raise UserError(_('Chỉ Nhân viên pháp chế hoặc Quản trị viên module Hợp đồng CTV mới có quyền kiểm duyệt hợp đồng.'))
+        raise UserError(_('Chỉ Nhân viên pháp chế, Quản lý hoặc Quản trị viên module Hợp đồng CTV mới có quyền thực hiện thao tác này.'))
 
     def _add_sql_constraints(self):
         """Khởi tạo token upload ngẫu nhiên duy nhất cho các bản ghi cũ trước khi gán ràng buộc unique (dùng SQL thô trong giai đoạn init schema trước khi ORM sẵn sàng)."""

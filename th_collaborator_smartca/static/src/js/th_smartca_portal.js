@@ -81,7 +81,8 @@
         }
 
         function mountVerifiedPdfViewer() {
-            var pdfUrl = '/th_collaborator/smartca/pdf/' + encodedToken;
+            var pdfStreamUrl = '/th_collaborator/smartca/pdf/' + encodedToken;
+            var pdfUrl = '/web/static/lib/pdfjs/web/viewer.html?file=' + encodeURIComponent(pdfStreamUrl);
             var bodyEl = document.getElementById('smartca_pdf_body');
             if (bodyEl && !bodyEl.querySelector('iframe')) {
                 var iframe = document.createElement('iframe');

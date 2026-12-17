@@ -97,12 +97,12 @@
             <field name="perm_unlink" eval="0"/>
         </record>
 
-        <!-- Nhân viên: Chỉ xem và thao tác trên phiếu soạn hợp đồng của CTV phụ trách hoặc được phân công duyệt -->
+        <!-- Nhân viên: Chỉ xem và thao tác trên phiếu soạn hợp đồng của CTV phụ trách -->
         <record id="th_collaborator_contract_draft_officer_rule" model="ir.rule">
-            <field name="name">Phiếu soạn HĐ: Nhân viên chỉ xem phiếu soạn của CTV phụ trách</field>
+            <field name="name">Phiếu soạn HĐ: Nhân viên chỉ thao tác phiếu soạn của CTV phụ trách</field>
             <field name="model_id" ref="model_th_collaborator_contract_draft"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_officer'))]"/>
-            <field name="domain_force">['|', '|', ('user_id', '=', user.id), ('user_id', '=', False), ('th_approver_ids.th_user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', ('user_id', '=', user.id), ('user_id', '=', False)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="1"/>
             <field name="perm_create" eval="1"/>
@@ -254,17 +254,6 @@
             <field name="perm_unlink" eval="0"/>
         </record>
 
-        <record id="th_collaborator_contract_draft_approver_manager_rule" model="ir.rule">
-            <field name="name">Người duyệt phiếu soạn: Cấp trên xem và quản lý toàn bộ</field>
-            <field name="model_id" ref="model_th_collaborator_contract_draft_approver"/>
-            <field name="groups" eval="[(4, ref('th_role_collaborator_legal'))]"/>
-            <field name="domain_force">[(1, '=', 1)]</field>
-            <field name="perm_read" eval="1"/>
-            <field name="perm_write" eval="1"/>
-            <field name="perm_create" eval="1"/>
-            <field name="perm_unlink" eval="1"/>
-        </record>
-
         <!-- Đợt ký hợp đồng -->
         <record id="th_collaborator_signing_batch_base_user_rule" model="ir.rule">
             <field name="name">Đợt ký: Quyền cơ sở chỉ xem đợt mình tạo hoặc có phiếu liên quan</field>
@@ -316,6 +305,17 @@
             <field name="model_id" ref="model_th_collaborator_signing_batch_line"/>
             <field name="groups" eval="[(4, ref('th_access_collaborator_user'))]"/>
             <field name="domain_force">['|', ('th_batch_id.user_id', '=', user.id), ('th_collaborator_id.user_id', '=', user.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_signing_batch_line_department_rule" model="ir.rule">
+            <field name="name">Chi tiết CTV đợt ký: Nhân viên phòng ban xem theo phòng ban</field>
+            <field name="model_id" ref="model_th_collaborator_signing_batch_line"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
+            <field name="domain_force">['|', ('th_batch_id.create_uid', '=', user.id), '&amp;', ('th_collaborator_id.th_department_id', '!=', False), ('th_collaborator_id.th_department_id', '=', user.department_id.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>

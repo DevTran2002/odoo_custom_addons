@@ -15,7 +15,7 @@
                        decoration-warning="state == 'pending_approval'"
                        decoration-success="state == 'approved'"
                        decoration-muted="state == 'deprecated'"/>
-                <field name="active" widget="boolean_toggle"/>
+                <field name="active" widget="boolean_toggle" groups="th_collaborator.th_role_collaborator_manager"/>
             </tree>
         </field>
     </record>
@@ -69,7 +69,7 @@
                                    options="{'no_create_edit': True, 'no_open': True}"
                                    placeholder="Chọn loại hợp đồng áp dụng..."
                                    attrs="{'readonly': [('state', '!=', 'draft')]}"/>
-                            <field name="active" widget="boolean_toggle"/>
+                            <field name="active" widget="boolean_toggle" groups="th_collaborator.th_role_collaborator_manager" attrs="{'readonly': [('state', '=', 'approved')]}"/>
                         </group>
                     </group>
                     <div class="mt-3">

@@ -55,8 +55,14 @@ class ThCollaboratorProfile(models.Model):
         ('L4', 'L4'),
     ], string='Cấp độ hồ sơ', default='L0', tracking=True, index=True)
 
-    th_education_level = fields.Char(
-        string='Bằng cấp', tracking=True,
+    th_education_level = fields.Selection([
+        ('intermediate', 'Trung cấp'),
+        ('college', 'Cao đẳng'),
+        ('university', 'Đại học'),
+        ('master', 'Thạc sĩ'),
+        ('doctor', 'Tiến sĩ'),
+        ('other', 'Khác'),
+    ], string='Bằng cấp', tracking=True,
         groups='th_collaborator.th_access_collaborator_user')
 
     th_identification_id = fields.Char(
@@ -358,9 +364,12 @@ class ThCollaboratorProfile(models.Model):
             rec.message_post(body=_('Hồ sơ đã được <b>%s</b> phê duyệt lên <b>Level 4</b> (Đủ điều kiện ký hợp đồng).') % escape(self.env.user.name or ''))
 
     def action_open_level_reject_wizard(self):
-        """Mở popup nhập lý do từ chối / đưa hồ sơ về Level 1 cho cả Nhân viên hợp đồng và Quản lý."""
+        """Mở popup nhập lý do từ chối / đưa hồ sơ về Level 1 theo đúng thẩm quyền từng cấp."""
         self.ensure_one()
-        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_officer')):
+        if self.th_profile_level == 'L4':
+            if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_manager')):
+                raise AccessError(_('Chỉ Quản lý mới có quyền mở khóa chỉnh sửa hồ sơ đã phê duyệt Level 4.'))
+        elif not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_officer')):
             raise AccessError(_('Chỉ Nhân viên hợp đồng hoặc Quản lý mới có quyền chuyển hồ sơ về Level 1.'))
         if self.th_profile_level not in ('L2', 'L3', 'L4'):
             raise UserError(_('Chỉ có thể chuyển về Level 1 khi hồ sơ đang ở Level 2, Level 3 hoặc Level 4.'))

@@ -109,11 +109,11 @@ class ThCollaboratorSignTransaction(models.Model):
     th_request_payload = fields.Text(
         string='Request Payload',
         readonly=True,
-        groups='base.group_system')
+        groups='th_collaborator.th_role_collaborator_admin')
     th_response_payload = fields.Text(
         string='Response Payload',
         readonly=True,
-        groups='base.group_system')
+        groups='th_collaborator.th_role_collaborator_admin')
 
     _sql_constraints = [
         ('th_tx_id_uniq', 'unique(th_transaction_id)', 'Mã giao dịch SmartCA đã tồn tại.'),

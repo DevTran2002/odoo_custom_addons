@@ -36,3 +36,17 @@ class ThCollaboratorContractType(models.Model):
     _sql_constraints = [
         ('th_name_uniq', 'unique(name)', 'Loại hợp đồng đã tồn tại.'),
     ]
+
+    def _register_hook(self):
+        """Dọn dẹp menu và action mồ côi còn sót lại từ model cũ th.collaborator.partner.type."""
+        res = super()._register_hook()
+        orphan_actions = self.env['ir.actions.act_window'].sudo().search([
+            ('res_model', '=', 'th.collaborator.partner.type'),
+        ])
+        if orphan_actions:
+            action_refs = [f'ir.actions.act_window,{act.id}' for act in orphan_actions]
+            orphan_menus = self.env['ir.ui.menu'].sudo().search([('action', 'in', action_refs)])
+            if orphan_menus:
+                orphan_menus.unlink()
+            orphan_actions.unlink()
+        return res
