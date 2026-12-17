@@ -175,25 +175,34 @@ class ThCollaboratorProfile(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        """Khởi tạo hồ sơ CTV, đảm bảo chỉ Quản lý mới được chỉ định người phụ trách khác."""
+        """Khởi tạo hồ sơ CTV, đảm bảo chỉ Quản lý mới được chỉ định người phụ trách khác và Nhân viên phòng ban không tự gán Level cao."""
         is_manager = self.env.user.has_group('th_collaborator.th_role_collaborator_manager') or self.env.is_superuser()
-        if not is_manager:
-            current_user_id = self.env.user.id
-            for vals in vals_list:
+        is_officer = self.env.user.has_group('th_collaborator.th_role_collaborator_officer') or self.env.is_superuser()
+        for vals in vals_list:
+            if not is_manager:
+                current_user_id = self.env.user.id
                 if 'user_id' in vals and vals.get('user_id') and vals.get('user_id') != current_user_id:
                     raise UserError(_('Chỉ người dùng có quyền Quản lý mới được phép phân công Người phụ trách CTV cho nhân sự khác.'))
                 if not vals.get('user_id'):
                     vals['user_id'] = current_user_id
+            if not is_officer and vals.get('th_profile_level') and vals.get('th_profile_level') != 'L0':
+                raise UserError(_('Nhân viên phòng ban không có quyền tự gán cấp độ hồ sơ khác L0.'))
         return super().create(vals_list)
 
     def write(self, vals):
-        """Cập nhật hồ sơ CTV, chỉ cho phép Quản lý thay đổi Người phụ trách và đồng bộ thông tin sang hợp đồng chưa duyệt."""
-        if 'user_id' in vals:
-            is_manager = self.env.user.has_group('th_collaborator.th_role_collaborator_manager') or self.env.is_superuser()
-            if not is_manager:
-                for rec in self:
-                    if vals.get('user_id') != rec.user_id.id:
-                        raise UserError(_('Chỉ người dùng có quyền Quản lý mới được phép thay đổi Người phụ trách CTV.'))
+        """Cập nhật hồ sơ CTV, kiểm soát phạm vi Nhân viên phòng ban và đồng bộ thông tin sang hợp đồng chưa duyệt."""
+        is_manager = self.env.user.has_group('th_collaborator.th_role_collaborator_manager') or self.env.is_superuser()
+        is_officer = self.env.user.has_group('th_collaborator.th_role_collaborator_officer') or self.env.is_superuser()
+        if not is_officer:
+            if 'th_profile_level' in vals and not self.env.context.get('th_auto_level_update'):
+                raise UserError(_('Nhân viên phòng ban không có quyền tự thay đổi cấp độ hồ sơ CTV.'))
+            for rec in self:
+                if rec.th_profile_level not in ('L0', 'L1', 'L2'):
+                    raise UserError(_('Hồ sơ "%s" đã qua bước kiểm tra (Level %s), Nhân viên phòng ban không thể chỉnh sửa.') % (rec.name, rec.th_profile_level))
+        if 'user_id' in vals and not is_manager:
+            for rec in self:
+                if vals.get('user_id') != rec.user_id.id:
+                    raise UserError(_('Chỉ người dùng có quyền Quản lý mới được phép thay đổi Người phụ trách CTV.'))
         res = super().write(vals)
 
         contact_fields = {'th_phone', 'th_email', 'th_email_cc'}

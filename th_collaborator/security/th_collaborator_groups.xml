@@ -8,6 +8,11 @@
         <field name="name">[Access] Hợp đồng CTV - Quyền cơ sở</field>
         <field name="category_id" ref="base.module_category_hidden"/>
     </record>
+    <record id="th_role_collaborator_department" model="res.groups">
+        <field name="name">Nhân viên phòng ban</field>
+        <field name="category_id" ref="th_module_category_collaborator"/>
+        <field name="implied_ids" eval="[(6, 0, [ref('th_access_collaborator_user')])]"/>
+    </record>
     <record id="th_role_collaborator_officer" model="res.groups">
         <field name="name">Nhân viên</field>
         <field name="category_id" ref="th_module_category_collaborator"/>

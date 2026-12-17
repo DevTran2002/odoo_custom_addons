@@ -120,16 +120,16 @@
             <field name="perm_create" eval="1"/>
             <field name="perm_unlink" eval="1"/>
         </record>
-        <!-- Quyền cơ sở: Chỉ thao tác trên dữ liệu thuộc phạm vi phụ trách hoặc được phân công -->
+        <!-- Quyền cơ sở: Chỉ đọc trên dữ liệu thuộc phạm vi phụ trách hoặc được phân công -->
         <record id="th_collaborator_profile_base_user_rule" model="ir.rule">
             <field name="name">Cộng tác viên: Quyền cơ sở chỉ xem hồ sơ phụ trách</field>
             <field name="model_id" ref="model_th_collaborator_profile"/>
             <field name="groups" eval="[(4, ref('th_access_collaborator_user'))]"/>
             <field name="domain_force">[('user_id', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
-            <field name="perm_write" eval="1"/>
-            <field name="perm_create" eval="1"/>
-            <field name="perm_unlink" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
         </record>
 
         <record id="th_collaborator_contract_base_user_rule" model="ir.rule">
@@ -138,9 +138,9 @@
             <field name="groups" eval="[(4, ref('th_access_collaborator_user'))]"/>
             <field name="domain_force">[('th_collaborator_id.user_id', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
-            <field name="perm_write" eval="1"/>
-            <field name="perm_create" eval="1"/>
-            <field name="perm_unlink" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
         </record>
 
         <record id="th_collaborator_contract_document_base_user_rule" model="ir.rule">
@@ -149,9 +149,9 @@
             <field name="groups" eval="[(4, ref('th_access_collaborator_user'))]"/>
             <field name="domain_force">[('th_contract_id.th_collaborator_id.user_id', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
-            <field name="perm_write" eval="1"/>
-            <field name="perm_create" eval="1"/>
-            <field name="perm_unlink" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
         </record>
 
         <record id="th_collaborator_mail_sent_base_user_rule" model="ir.rule">
@@ -171,9 +171,65 @@
             <field name="groups" eval="[(4, ref('th_access_collaborator_user'))]"/>
             <field name="domain_force">['|', ('user_id', '=', user.id), ('th_approver_ids.th_user_id', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <!-- Nhân viên phòng ban: Tạo/sửa hồ sơ CTV theo phòng ban hoặc tự phụ trách, chỉ xem trạng thái HĐ/Phiếu soạn -->
+        <record id="th_collaborator_profile_department_rule" model="ir.rule">
+            <field name="name">Cộng tác viên: Nhân viên phòng ban thao tác hồ sơ trong phòng ban</field>
+            <field name="model_id" ref="model_th_collaborator_profile"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
+            <field name="domain_force">['|', '|', ('user_id', '=', user.id), ('create_uid', '=', user.id), '&amp;', ('th_department_id', '!=', False), ('th_department_id', '=', user.department_id.id)]</field>
+            <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="1"/>
             <field name="perm_create" eval="1"/>
-            <field name="perm_unlink" eval="1"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_contract_department_rule" model="ir.rule">
+            <field name="name">Hợp đồng: Nhân viên phòng ban chỉ xem hợp đồng thuộc phòng ban</field>
+            <field name="model_id" ref="model_th_collaborator_contract"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
+            <field name="domain_force">['|', '|', ('th_collaborator_id.user_id', '=', user.id), ('th_collaborator_id.create_uid', '=', user.id), '&amp;', ('th_department_id', '!=', False), ('th_department_id', '=', user.department_id.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_contract_draft_department_rule" model="ir.rule">
+            <field name="name">Phiếu soạn HĐ: Nhân viên phòng ban chỉ xem phiếu soạn thuộc phòng ban</field>
+            <field name="model_id" ref="model_th_collaborator_contract_draft"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
+            <field name="domain_force">['|', '|', '|', ('user_id', '=', user.id), ('create_uid', '=', user.id), ('th_approver_ids.th_user_id', '=', user.id), '&amp;', ('th_department_id', '!=', False), ('th_department_id', '=', user.department_id.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_contract_document_department_rule" model="ir.rule">
+            <field name="name">Tệp hợp đồng: Nhân viên phòng ban chỉ xem tệp thuộc phòng ban</field>
+            <field name="model_id" ref="model_th_collaborator_contract_document"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
+            <field name="domain_force">['|', '|', ('th_contract_id.th_collaborator_id.user_id', '=', user.id), ('th_contract_id.th_collaborator_id.create_uid', '=', user.id), '&amp;', ('th_contract_id.th_department_id', '!=', False), ('th_contract_id.th_department_id', '=', user.department_id.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_mail_sent_department_rule" model="ir.rule">
+            <field name="name">Mail đã gửi: Nhân viên phòng ban chỉ xem mail thuộc phòng ban</field>
+            <field name="model_id" ref="model_th_collaborator_mail_sent"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
+            <field name="domain_force">['|', '|', ('th_collaborator_id.user_id', '=', user.id), ('th_collaborator_id.create_uid', '=', user.id), '&amp;', ('th_collaborator_id.th_department_id', '!=', False), ('th_collaborator_id.th_department_id', '=', user.department_id.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
         </record>
 
         <record id="th_collaborator_contract_draft_approver_base_user_rule" model="ir.rule">
