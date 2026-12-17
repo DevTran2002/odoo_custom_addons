@@ -80,7 +80,7 @@
                     <notebook>
                         <page string="Danh sách CTV áp dụng" name="collaborators">
                             <field name="th_collaborator_line_ids" nolabel="1">
-                                <tree string="Danh sách CTV áp dụng" editable="bottom">
+                                <tree string="Danh sách CTV áp dụng" editable="bottom" create="0">
                                     <field name="th_collaborator_id" options="{'no_create': True}"/>
                                     <field name="th_phone" optional="show"/>
                                     <field name="th_department_id" optional="show"/>
