@@ -1,6 +1,58 @@
 # -*- coding: utf-8 -*-
-from odoo import _, api, fields, models
+from odoo import _, api, Command, fields, models
 from odoo.exceptions import AccessError, UserError
+
+
+class ThCollaboratorSigningBatchLine(models.Model):
+    """Lưu danh sách CTV áp dụng kèm mẫu hợp đồng tương ứng trong Đợt ký."""
+    _name = 'th.collaborator.signing.batch.line'
+    _description = 'Chi tiết CTV trong đợt ký hợp đồng'
+    _order = 'id'
+
+    th_batch_id = fields.Many2one(
+        'th.collaborator.signing.batch', string='Đợt ký hợp đồng',
+        required=True, ondelete='cascade', index=True)
+    th_collaborator_id = fields.Many2one(
+        'th.collaborator.profile', string='Cộng tác viên',
+        required=True, domain=[('th_profile_level', '=', 'L4')], index=True)
+    th_phone = fields.Char(related='th_collaborator_id.th_phone', string='SĐT', readonly=True)
+    th_email = fields.Char(related='th_collaborator_id.th_email', string='Email', readonly=True)
+    th_department_id = fields.Many2one(
+        'hr.department', related='th_collaborator_id.th_department_id',
+        string='Phòng ban', readonly=True)
+    th_profile_level = fields.Selection(
+        related='th_collaborator_id.th_profile_level', string='Cấp độ', readonly=True)
+    th_contract_type_id = fields.Many2one(
+        'th.collaborator.contract.type', string='Loại hợp đồng')
+    th_contract_template_id = fields.Many2one(
+        'th.collaborator.contract.template', string='Mẫu hợp đồng áp dụng',
+        domain="[('state', '=', 'approved'), ('th_contract_type_id', '=?', th_contract_type_id)]")
+    date_start = fields.Date(
+        string='Ngày bắt đầu', default=fields.Date.context_today)
+    date_end = fields.Date(string='Ngày kết thúc')
+    th_draft_id = fields.Many2one(
+        'th.collaborator.contract.draft', string='Phiếu soạn đã tạo',
+        readonly=True, copy=False)
+
+    @api.onchange('th_contract_type_id')
+    def _onchange_contract_type_id(self):
+        """Tự động điền Mẫu hợp đồng nếu Loại hợp đồng chỉ có 1 mẫu đang áp dụng."""
+        if not self.th_contract_type_id:
+            return
+        templates = self.env['th.collaborator.contract.template'].search([
+            ('state', '=', 'approved'),
+            ('th_contract_type_id', '=', self.th_contract_type_id.id),
+        ])
+        if len(templates) == 1:
+            self.th_contract_template_id = templates[0]
+        elif self.th_contract_template_id and self.th_contract_template_id.th_contract_type_id != self.th_contract_type_id:
+            self.th_contract_template_id = False
+
+    @api.onchange('th_contract_template_id')
+    def _onchange_contract_template_id(self):
+        """Tự động cập nhật Loại hợp đồng theo Mẫu hợp đồng đã chọn."""
+        if self.th_contract_template_id and self.th_contract_template_id.th_contract_type_id:
+            self.th_contract_type_id = self.th_contract_template_id.th_contract_type_id
 
 
 class ThCollaboratorSigningBatch(models.Model):
@@ -25,12 +77,9 @@ class ThCollaboratorSigningBatch(models.Model):
         default=lambda self: self.env.user, required=True, tracking=True)
     th_note = fields.Text(string='Ghi chú')
 
-    th_collaborator_ids = fields.Many2many(
-        'th.collaborator.profile',
-        'th_collaborator_signing_batch_profile_rel',
-        'th_batch_id', 'th_profile_id',
-        string='Danh sách CTV áp dụng',
-        domain=[('th_profile_level', '=', 'L4')])
+    th_collaborator_line_ids = fields.One2many(
+        'th.collaborator.signing.batch.line', 'th_batch_id',
+        string='Danh sách CTV áp dụng')
     th_draft_ids = fields.One2many(
         'th.collaborator.contract.draft', 'th_signing_batch_id',
         string='Danh sách phiếu soạn hợp đồng')
@@ -108,23 +157,88 @@ class ThCollaboratorSigningBatch(models.Model):
         return super().unlink()
 
     def action_add_drafts_wizard(self):
-        """Mở wizard chọn CTV Level 4 và loại hợp đồng để tạo hàng loạt phiếu soạn gắn vào đợt ký."""
+        """Tạo hàng loạt phiếu soạn hợp đồng từ Danh sách CTV áp dụng (mỗi dòng theo đúng mẫu đã gán)."""
         self.ensure_one()
         if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_officer')):
-            raise AccessError(_('Chỉ Nhân viên hợp đồng hoặc Quản lý mới có quyền thêm hợp đồng vào đợt ký.'))
-        ctx = {
-            'default_th_source_model': 'profile',
-            'default_th_signing_batch_id': self.id,
-        }
-        if self.th_collaborator_ids:
-            ctx['default_th_collaborator_ids'] = [(6, 0, self.th_collaborator_ids.ids)]
+            raise AccessError(_('Chỉ Nhân viên hợp đồng hoặc Quản lý mới có quyền tạo hợp đồng trong đợt ký.'))
+
+        pending_lines = self.th_collaborator_line_ids.filtered(lambda l: not l.th_draft_id)
+        if not pending_lines:
+            return {
+                'name': _('Thêm hợp đồng vào đợt ký - %s') % self.name,
+                'type': 'ir.actions.act_window',
+                'res_model': 'th.collaborator.contract.template.batch.wizard',
+                'view_mode': 'form',
+                'target': 'new',
+                'context': {
+                    'default_th_source_model': 'profile',
+                    'default_th_signing_batch_id': self.id,
+                },
+            }
+
+        created_count = 0
+        skipped = []
+        DraftModel = self.env['th.collaborator.contract.draft']
+        for line in pending_lines:
+            collab = line.th_collaborator_id
+            tpl = line.th_contract_template_id
+            if not tpl:
+                skipped.append(f'- {collab.name}: Chưa chọn Mẫu hợp đồng áp dụng')
+                continue
+            if not tpl.th_contract_type_id:
+                skipped.append(f'- {collab.name}: Mẫu "{tpl.name}" chưa gắn Loại hợp đồng')
+                continue
+            if collab.th_profile_level != 'L4':
+                skipped.append(f'- {collab.name}: Chưa đạt Level 4 ({collab.th_profile_level})')
+                continue
+            missing_info = collab._th_get_missing_profile_info_fields()
+            missing_docs = collab._th_get_missing_profile_documents()
+            if missing_info or missing_docs:
+                skipped.append(f'- {collab.name}: Thiếu thông tin/hồ sơ ({", ".join(missing_info + missing_docs)})')
+                continue
+            if not line.date_start or not line.date_end:
+                skipped.append(f'- {collab.name}: Chưa nhập Ngày bắt đầu / Ngày kết thúc')
+                continue
+            if line.date_end < line.date_start:
+                skipped.append(f'- {collab.name}: Ngày kết thúc nhỏ hơn Ngày bắt đầu')
+                continue
+            try:
+                with self.env.cr.savepoint():
+                    code_seq = self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or f"HDCTV-{collab.th_sequence or collab.id}"
+                    draft = DraftModel.create({
+                        'name': f"Soạn HĐ CTV {tpl.name} - {collab.name}",
+                        'th_code': code_seq,
+                        'th_collaborator_id': collab.id,
+                        'th_department_id': collab.th_department_id.id if collab.th_department_id else False,
+                        'th_contract_template_id': tpl.id,
+                        'th_contract_type_ids': [Command.set([tpl.th_contract_type_id.id])],
+                        'th_signing_batch_id': self.id,
+                        'date_start': line.date_start,
+                        'date_end': line.date_end,
+                        'th_completion_deadline': self.th_completion_deadline,
+                        'state': 'draft',
+                    })
+                    line.write({'th_draft_id': draft.id})
+                    created_count += 1
+            except Exception as exc:
+                skipped.append(f'- {collab.name}: {exc}')
+
+        if not created_count:
+            raise UserError(_('Không thể tạo hợp đồng cho CTV nào trong danh sách áp dụng.\n%s') % '\n'.join(skipped[:10]))
+
+        msg = _('Đã tạo thành công %s/%s phiếu soạn hợp đồng trong đợt "%s".') % (created_count, len(pending_lines), self.name)
+        if skipped:
+            msg += _('\nCác dòng bỏ qua (%s):\n%s') % (len(skipped), '\n'.join(skipped[:10]))
         return {
-            'name': _('Thêm hợp đồng vào đợt ký - %s') % self.name,
-            'type': 'ir.actions.act_window',
-            'res_model': 'th.collaborator.contract.template.batch.wizard',
-            'view_mode': 'form',
-            'target': 'new',
-            'context': ctx,
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Tạo hợp đồng từ danh sách CTV'),
+                'message': msg,
+                'type': 'warning' if skipped else 'success',
+                'sticky': bool(skipped),
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            },
         }
 
     def action_submit_all_drafts(self):

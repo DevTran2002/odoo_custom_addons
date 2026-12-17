@@ -30,7 +30,7 @@
             <form string="Đợt ký hợp đồng CTV">
                 <header>
                     <field name="th_can_my_approve_count" invisible="1"/>
-                    <button name="action_add_drafts_wizard" type="object" string="Thêm hợp đồng vào đợt"
+                    <button name="action_add_drafts_wizard" type="object" string="Tạo hợp đồng từ DS CTV"
                             class="oe_highlight" icon="fa-plus"
                             groups="th_collaborator.th_role_collaborator_officer"/>
                     <button name="action_submit_all_drafts" type="object" string="Gửi duyệt cả đợt"
@@ -79,13 +79,17 @@
                     </group>
                     <notebook>
                         <page string="Danh sách CTV áp dụng" name="collaborators">
-                            <field name="th_collaborator_ids" nolabel="1">
-                                <tree string="Danh sách CTV áp dụng">
-                                    <field name="name"/>
-                                    <field name="th_phone"/>
-                                    <field name="th_email"/>
-                                    <field name="th_department_id"/>
-                                    <field name="th_profile_level" widget="badge"/>
+                            <field name="th_collaborator_line_ids" nolabel="1">
+                                <tree string="Danh sách CTV áp dụng" editable="bottom">
+                                    <field name="th_collaborator_id" options="{'no_create': True}"/>
+                                    <field name="th_phone" optional="show"/>
+                                    <field name="th_department_id" optional="show"/>
+                                    <field name="th_profile_level" widget="badge" optional="show"/>
+                                    <field name="th_contract_type_id" options="{'no_create': True, 'no_open': True}"/>
+                                    <field name="th_contract_template_id" options="{'no_create': True, 'no_open': True}"/>
+                                    <field name="date_start"/>
+                                    <field name="date_end"/>
+                                    <field name="th_draft_id" readonly="1" optional="show"/>
                                 </tree>
                             </field>
                         </page>

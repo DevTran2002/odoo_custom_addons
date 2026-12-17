@@ -14,6 +14,26 @@ class ThCollaboratorAddToBatchWizard(models.TransientModel):
         string='Đợt ký hợp đồng',
         required=True,
     )
+    th_contract_type_id = fields.Many2one(
+        'th.collaborator.contract.type',
+        string='Loại hợp đồng',
+        help='Chọn loại hợp đồng để tự động lọc và điền mẫu hợp đồng áp dụng.',
+    )
+    th_contract_template_id = fields.Many2one(
+        'th.collaborator.contract.template',
+        string='Mẫu hợp đồng áp dụng',
+        required=True,
+        domain="[('state', '=', 'approved'), ('th_contract_type_id', '=?', th_contract_type_id)]",
+    )
+    date_start = fields.Date(
+        string='Ngày bắt đầu hiệu lực',
+        required=True,
+        default=fields.Date.context_today,
+    )
+    date_end = fields.Date(
+        string='Ngày kết thúc hiệu lực',
+        required=True,
+    )
     th_collaborator_ids = fields.Many2many(
         'th.collaborator.profile',
         'th_collaborator_add_to_batch_profile_rel',
@@ -21,6 +41,26 @@ class ThCollaboratorAddToBatchWizard(models.TransientModel):
         string='Danh sách CTV áp dụng',
         domain=[('th_profile_level', '=', 'L4')],
     )
+
+    @api.onchange('th_contract_type_id')
+    def _onchange_contract_type_id(self):
+        """Tự động điền Mẫu hợp đồng nếu Loại hợp đồng chỉ có 1 mẫu đang áp dụng."""
+        if not self.th_contract_type_id:
+            return
+        templates = self.env['th.collaborator.contract.template'].search([
+            ('state', '=', 'approved'),
+            ('th_contract_type_id', '=', self.th_contract_type_id.id),
+        ])
+        if len(templates) == 1:
+            self.th_contract_template_id = templates[0]
+        elif self.th_contract_template_id and self.th_contract_template_id.th_contract_type_id != self.th_contract_type_id:
+            self.th_contract_template_id = False
+
+    @api.onchange('th_contract_template_id')
+    def _onchange_contract_template_id(self):
+        """Tự động điền Loại hợp đồng theo Mẫu hợp đồng đã chọn."""
+        if self.th_contract_template_id and self.th_contract_template_id.th_contract_type_id:
+            self.th_contract_type_id = self.th_contract_template_id.th_contract_type_id
 
     @api.model
     def default_get(self, fields_list):
@@ -33,12 +73,14 @@ class ThCollaboratorAddToBatchWizard(models.TransientModel):
         return res
 
     def action_confirm_add(self):
-        """Thêm các CTV L4 đã chọn vào danh sách CTV áp dụng của Đợt ký."""
+        """Thêm các CTV L4 đã chọn kèm mẫu hợp đồng áp dụng vào bảng Danh sách CTV của Đợt ký."""
         self.ensure_one()
         if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_officer')):
             raise AccessError(_('Chỉ Nhân viên hợp đồng hoặc Quản lý mới có quyền thêm CTV vào đợt hợp đồng.'))
         if not self.th_collaborator_ids:
             raise UserError(_('Không có Cộng tác viên nào đạt Level 4 để thêm vào đợt hợp đồng.'))
+        if self.date_end < self.date_start:
+            raise UserError(_('Ngày kết thúc hiệu lực không được nhỏ hơn ngày bắt đầu hiệu lực.'))
 
         invalid = self.th_collaborator_ids.filtered(lambda p: p.th_profile_level != 'L4')
         if invalid:
@@ -48,17 +90,40 @@ class ThCollaboratorAddToBatchWizard(models.TransientModel):
         batch.check_access_rights('write')
         batch.check_access_rule('write')
 
-        existing_ids = set(batch.th_collaborator_ids.ids)
-        new_profiles = self.th_collaborator_ids.filtered(lambda p: p.id not in existing_ids)
-        if new_profiles:
-            batch.write({'th_collaborator_ids': [Command.link(pid) for pid in new_profiles.ids]})
+        contract_type_id = (
+            self.th_contract_type_id.id
+            or (self.th_contract_template_id.th_contract_type_id.id if self.th_contract_template_id.th_contract_type_id else False)
+        )
+        existing_pairs = {
+            (l.th_collaborator_id.id, l.th_contract_template_id.id)
+            for l in batch.th_collaborator_line_ids
+            if not l.th_draft_id
+        }
+        line_cmds = []
+        added_count = 0
+        for profile in self.th_collaborator_ids:
+            if (profile.id, self.th_contract_template_id.id) in existing_pairs:
+                continue
+            line_cmds.append(Command.create({
+                'th_collaborator_id': profile.id,
+                'th_contract_type_id': contract_type_id,
+                'th_contract_template_id': self.th_contract_template_id.id,
+                'date_start': self.date_start,
+                'date_end': self.date_end,
+            }))
+            added_count += 1
+
+        if line_cmds:
+            batch.write({'th_collaborator_line_ids': line_cmds})
 
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {
                 'title': _('Đã thêm vào đợt hợp đồng'),
-                'message': _('Đã thêm %s CTV vào danh sách áp dụng của đợt "%s".') % (len(new_profiles), batch.name),
+                'message': _('Đã thêm %s CTV kèm mẫu "%s" vào danh sách áp dụng của đợt "%s".') % (
+                    added_count, self.th_contract_template_id.name, batch.name
+                ),
                 'type': 'success',
                 'sticky': False,
                 'next': {'type': 'ir.actions.act_window_close'},
