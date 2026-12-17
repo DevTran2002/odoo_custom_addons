@@ -89,12 +89,21 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
 
     @api.onchange('th_contract_type_id')
     def _onchange_contract_type_id(self):
-        """Khi thay đổi Loại hợp đồng, đặt lại Mẫu hợp đồng nếu không thuộc loại đã chọn."""
-        if self.th_contract_template_id and self.th_contract_template_id.th_contract_type_id != self.th_contract_type_id:
+        """Tự động chọn Mẫu hợp đồng nếu Loại hợp đồng chỉ có 1 mẫu đang áp dụng; ngược lại đặt lại để người dùng chọn."""
+        if not self.th_contract_type_id:
+            self.th_contract_template_id = False
+            return
+        templates = self.env['th.collaborator.contract.template'].search([
+            ('state', '=', 'approved'),
+            ('th_contract_type_id', '=', self.th_contract_type_id.id),
+        ])
+        if len(templates) == 1:
+            self.th_contract_template_id = templates[0]
+        elif self.th_contract_template_id and self.th_contract_template_id.th_contract_type_id != self.th_contract_type_id:
             self.th_contract_template_id = False
 
     def action_confirm_create(self):
-        """Xác nhận tạo phiếu soạn hợp đồng, trộn dữ liệu từ mẫu và mở giao diện soạn thảo full layout."""
+        """Xác nhận tạo phiếu soạn hợp đồng, kiểm tra đủ hồ sơ bắt buộc và trộn dữ liệu từ mẫu."""
         self.ensure_one()
         collab = self.th_collaborator_id
         if not collab:
@@ -102,6 +111,14 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
 
         if collab.th_profile_level != 'L4':
             raise UserError(_('Cộng tác viên "%s" chưa đạt cấp độ L4 để tạo hợp đồng.') % collab.name)
+
+        missing_info = collab._th_get_missing_profile_info_fields()
+        missing_docs = collab._th_get_missing_profile_documents()
+        if missing_info or missing_docs:
+            missing_all = missing_info + missing_docs
+            raise UserError(_(
+                'Hồ sơ của "%s" chưa đầy đủ thông tin/tài liệu bắt buộc để tạo hợp đồng:\n- %s'
+            ) % (collab.name, '\n- '.join(missing_all)))
 
         if not self.th_contract_type_id:
             raise UserError(_('Vui lòng chọn Loại hợp đồng.'))

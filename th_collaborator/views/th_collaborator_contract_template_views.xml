@@ -12,6 +12,7 @@
                 <field name="th_contract_count"/>
                 <field name="state" widget="badge"
                        decoration-info="state == 'draft'"
+                       decoration-warning="state == 'pending_approval'"
                        decoration-success="state == 'approved'"
                        decoration-muted="state == 'deprecated'"/>
                 <field name="active" widget="boolean_toggle"/>
@@ -26,13 +27,17 @@
         <field name="arch" type="xml">
             <form string="Mẫu hợp đồng CTV">
                 <header>
+                    <button name="action_submit_for_approval" string="Gửi duyệt"
+                            type="object" class="oe_highlight"
+                            states="draft"
+                            groups="th_collaborator.th_role_collaborator_legal"/>
                     <button name="action_set_approved" string="Phê duyệt áp dụng"
                             type="object" class="btn-primary"
-                            states="draft"
+                            states="draft,pending_approval"
                             groups="th_collaborator.th_role_collaborator_manager"/>
                     <button name="action_set_draft" string="Chuyển về dự thảo"
                             type="object"
-                            states="approved,deprecated"
+                            states="pending_approval,approved,deprecated"
                             groups="th_collaborator.th_role_collaborator_manager"/>
                     <button name="action_set_deprecated" string="Ngừng áp dụng"
                             type="object"
@@ -41,7 +46,7 @@
                     <button name="action_preview_docx_template" string="Xem thử"
                             type="object" class="btn-secondary" icon="fa-eye"
                             attrs="{'invisible': [('th_docx_file', '=', False)]}"/>
-                    <field name="state" widget="statusbar" statusbar_visible="draft,approved,deprecated"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,pending_approval,approved,deprecated"/>
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
@@ -55,12 +60,14 @@
                     <div class="oe_title">
                         <label for="name" string="Tên mẫu hợp đồng" class="oe_edit_only"/>
                         <h1>
-                            <field name="name" placeholder="Ví dụ: Mẫu Hợp đồng CTV Truyền thông 3 tháng"/>
+                            <field name="name" placeholder="Ví dụ: Mẫu Hợp đồng CTV Truyền thông 3 tháng"
+                                   attrs="{'readonly': [('state', '!=', 'draft')]}"/>
                         </h1>
                     </div>
                     <group>
                         <group>
-                            <field name="th_code" placeholder="HDCTV-MKT-3T"/>
+                            <field name="th_code" placeholder="HDCTV-MKT-3T"
+                                   attrs="{'readonly': [('state', '!=', 'draft')]}"/>
                             <field name="th_docx_filename" invisible="1"/>
                             <field name="th_docx_file" string="Tệp Word (.docx)" filename="th_docx_filename"
                                    attrs="{'readonly': [('state', '!=', 'draft')]}"/>
@@ -68,7 +75,8 @@
                         <group>
                             <field name="th_contract_type_id" required="1"
                                    options="{'no_create_edit': True, 'no_open': True}"
-                                   placeholder="Chọn loại hợp đồng áp dụng..."/>
+                                   placeholder="Chọn loại hợp đồng áp dụng..."
+                                   attrs="{'readonly': [('state', '!=', 'draft')]}"/>
                             <field name="active" widget="boolean_toggle"/>
                         </group>
                     </group>

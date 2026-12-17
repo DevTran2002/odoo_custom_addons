@@ -34,6 +34,7 @@ class ThCollaboratorContractTemplate(models.Model):
     th_docx_placements_json = fields.Text(string='Danh sách vị trí trường đã đặt (JSON)', default='[]', copy=False)
     state = fields.Selection([
         ('draft', 'Dự thảo'),
+        ('pending_approval', 'Chờ duyệt'),
         ('approved', 'Đang áp dụng'),
         ('deprecated', 'Ngừng áp dụng'),
     ], string='Trạng thái', default='draft', readonly=True, tracking=True)
@@ -241,10 +242,33 @@ class ThCollaboratorContractTemplate(models.Model):
         if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_manager')):
             raise AccessError(_('Chỉ Quản lý hoặc Quản trị viên mới có quyền thay đổi trạng thái mẫu hợp đồng.'))
 
+    def action_submit_for_approval(self):
+        """Nhân viên pháp chế gửi mẫu hợp đồng lên Quản lý chuyên môn phê duyệt."""
+        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')):
+            raise AccessError(_('Chỉ Nhân viên pháp chế hoặc Quản lý mới có quyền gửi duyệt mẫu hợp đồng.'))
+        for rec in self:
+            if rec.state != 'draft':
+                raise UserError(_('Chỉ có thể gửi duyệt mẫu hợp đồng "%s" khi đang ở trạng thái Dự thảo.') % rec.name)
+            if not rec.th_contract_type_id:
+                raise UserError(_('Mẫu hợp đồng "%s" chưa chọn Loại hợp đồng.') % rec.name)
+            raw_b64 = rec.th_docx_mapped_file or rec.th_docx_file
+            if not raw_b64:
+                raise UserError(_('Mẫu hợp đồng "%s" chưa có tệp Word (.docx).') % rec.name)
+            has_a, has_b = th_docx_helper.check_docx_signature_tags(base64.b64decode(raw_b64))
+            if not has_a or not has_b:
+                raise UserError(_(
+                    'Tệp Word của mẫu "%s" chưa có đủ thẻ vị trí chữ ký Bên A ({{ signature_company }}) '
+                    'và Bên B ({{ signature_collaborator }}).'
+                ) % rec.name)
+            rec.sudo().write({'state': 'pending_approval'})
+            rec.message_post(body=_('Mẫu hợp đồng đã được gửi phê duyệt áp dụng.'))
+
     def action_set_approved(self):
         """Phê duyệt ban hành mẫu hợp đồng đưa vào áp dụng."""
         self._check_template_manage_rights()
         for rec in self:
+            if rec.state not in ('draft', 'pending_approval'):
+                raise UserError(_('Chỉ có thể phê duyệt mẫu "%s" từ trạng thái Dự thảo hoặc Chờ duyệt.') % rec.name)
             if not rec.th_contract_type_id:
                 raise UserError(_('Mẫu hợp đồng "%s" chưa chọn Loại hợp đồng. Vui lòng cập nhật trước khi duyệt.') % rec.name)
             raw_b64 = rec.th_docx_mapped_file or rec.th_docx_file
@@ -268,5 +292,21 @@ class ThCollaboratorContractTemplate(models.Model):
         """Ngừng áp dụng mẫu hợp đồng khi hết hiệu lực."""
         self._check_template_manage_rights()
         self.sudo().write({'state': 'deprecated'})
+
+    def unlink(self):
+        """Chặn xóa mẫu hợp đồng đã được sử dụng để tạo phiếu soạn hoặc hợp đồng nhằm bảo đảm lưu vết."""
+        if not self.env.su:
+            self.check_access_rights('unlink')
+            self.check_access_rule('unlink')
+        DraftModel = self.env['th.collaborator.contract.draft'].sudo()
+        ContractModel = self.env['th.collaborator.contract'].sudo()
+        for rec in self:
+            used_draft = DraftModel.search_count([('th_contract_template_id', '=', rec.id)])
+            used_contract = ContractModel.search_count([('th_contract_template_id', '=', rec.id)])
+            if used_draft or used_contract:
+                raise UserError(_(
+                    'Không thể xóa mẫu hợp đồng "%s" vì đã được sử dụng để tạo phiếu soạn hoặc hợp đồng.'
+                ) % rec.name)
+        return super().unlink()
 
 

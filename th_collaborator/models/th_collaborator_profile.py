@@ -267,18 +267,6 @@ class ThCollaboratorProfile(models.Model):
         if not self.env.context.get('th_skip_auto_level') and not self.env.context.get('th_auto_level_update'):
             self._th_evaluate_profile_level()
 
-        contact_fields = {'th_phone', 'th_email', 'th_email_cc'}
-        changed_contacts = contact_fields.intersection(vals.keys())
-        if changed_contacts and self.ids:
-            unapproved_contracts = self.env['th.collaborator.contract'].search([
-                ('th_collaborator_id', 'in', self.ids),
-                ('state', '=', 'draft'),
-            ])
-            for contract in unapproved_contracts:
-                profile = contract.th_collaborator_id
-                contract_vals = {fname: profile[fname] for fname in changed_contacts}
-                if contract_vals:
-                    contract.write(contract_vals)
         return res
 
     def _th_record_level_history(self, from_level, to_level, action_type='auto', note=False):

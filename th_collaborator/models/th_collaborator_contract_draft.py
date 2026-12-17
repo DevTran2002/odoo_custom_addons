@@ -29,11 +29,11 @@ class ThCollaboratorContractDraft(models.Model):
         related='th_collaborator_id.user_id', store=True, readonly=True)
     th_department_id = fields.Many2one(
         'hr.department', string='Phòng ban phụ trách',
-        related='th_collaborator_id.th_department_id', store=True, readonly=True, tracking=True)
+        tracking=True)
     th_phone = fields.Char(
-        string='Số điện thoại', related='th_collaborator_id.th_phone', readonly=True)
+        string='Số điện thoại', readonly=True)
     th_email = fields.Char(
-        string='Email', related='th_collaborator_id.th_email', readonly=True)
+        string='Email', readonly=True)
     th_contract_template_id = fields.Many2one(
         'th.collaborator.contract.template', string='Mẫu hợp đồng áp dụng',
         required=True, domain="[('state', '=', 'approved')]", tracking=True)
@@ -159,12 +159,14 @@ class ThCollaboratorContractDraft(models.Model):
         """Cập nhật phòng ban và tiêu đề phiếu theo CTV."""
         if self.th_collaborator_id:
             self.th_department_id = self.th_collaborator_id.th_department_id
+            self.th_phone = self.th_collaborator_id.th_phone
+            self.th_email = self.th_collaborator_id.th_email
             if not self.name or self.name.startswith('Soạn HĐ CTV'):
                 self.name = f"Soạn HĐ CTV - {self.th_collaborator_id.name}"
 
     @api.model_create_multi
     def create(self, vals_list):
-        """Tự động sinh mã hợp đồng dự kiến, chặn ghi trường hệ thống, tạo hợp đồng liên kết 2 chiều, trộn văn bản và sinh người duyệt."""
+        """Tự động sinh mã hợp đồng dự kiến, cố định snapshot thông tin CTV, tạo hợp đồng liên kết 2 chiều và trộn văn bản."""
         if not self.env.su:
             for vals in vals_list:
                 if vals.get('state') and vals.get('state') != 'draft':
@@ -175,9 +177,18 @@ class ThCollaboratorContractDraft(models.Model):
                     target_contract = self.env['th.collaborator.contract'].browse(vals['th_contract_id']).exists()
                     if not target_contract or target_contract.state != 'draft' or target_contract.th_draft_id:
                         raise UserError(_('Chỉ được phép gắn phiếu soạn vào hợp đồng đang ở trạng thái Dự thảo và chưa có phiếu soạn.'))
+        collab_ids = list({vals['th_collaborator_id'] for vals in vals_list if vals.get('th_collaborator_id')})
+        collabs_by_id = {
+            c.id: c for c in self.env['th.collaborator.profile'].browse(collab_ids).exists()
+        } if collab_ids else {}
         for vals in vals_list:
             if not vals.get('th_code'):
                 vals['th_code'] = self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or 'HDCTV-AUTO'
+            collab = collabs_by_id.get(vals.get('th_collaborator_id'))
+            if collab:
+                vals.setdefault('th_department_id', collab.th_department_id.id if collab.th_department_id else False)
+                vals.setdefault('th_phone', collab.th_phone)
+                vals.setdefault('th_email', collab.th_email)
 
         records = super().create(vals_list)
         for rec in records:

@@ -123,7 +123,8 @@ class ThCollaboratorContract(models.Model):
         string='Đã có HĐ hoàn tất', compute='_compute_contract_file_info', store=True)
 
     th_contract_template_id = fields.Many2one(
-        'th.collaborator.contract.template', string='Mẫu hợp đồng', tracking=True)
+        'th.collaborator.contract.template', string='Mẫu hợp đồng',
+        ondelete='restrict', tracking=True)
     th_contract_html = fields.Html(string='Nội dung hợp đồng sau khi merge')
     th_can_preview = fields.Boolean(
         string='Có thể xem trước', compute='_compute_can_preview')

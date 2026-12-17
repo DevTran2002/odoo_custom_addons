@@ -17,11 +17,16 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
         ('profile', 'Từ Hồ sơ Cộng tác viên'),
     ], string='Nguồn thực hiện', default='profile')
 
+    th_contract_type_id = fields.Many2one(
+        'th.collaborator.contract.type',
+        string='Loại hợp đồng',
+        help='Chọn loại hợp đồng để hệ thống lọc và tự động xác định mẫu tương ứng.'
+    )
     th_contract_template_id = fields.Many2one(
         'th.collaborator.contract.template',
         string='Mẫu hợp đồng áp dụng',
         required=True,
-        domain=[('state', '=', 'approved')],
+        domain="[('state', '=', 'approved'), ('th_contract_type_id', '=?', th_contract_type_id)]",
         help='Chỉ các mẫu hợp đồng đang ở trạng thái Đang áp dụng mới có thể sử dụng.'
     )
     th_department_id = fields.Many2one(
@@ -79,6 +84,20 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
             res['th_collaborator_ids'] = [fields.Command.set(active_ids)]
         return res
 
+    @api.onchange('th_contract_type_id')
+    def _onchange_contract_type_id(self):
+        """Tự động điền mẫu hợp đồng nếu loại đã chọn chỉ có đúng 1 mẫu đang áp dụng."""
+        if not self.th_contract_type_id:
+            return
+        templates = self.env['th.collaborator.contract.template'].search([
+            ('state', '=', 'approved'),
+            ('th_contract_type_id', '=', self.th_contract_type_id.id),
+        ])
+        if len(templates) == 1:
+            self.th_contract_template_id = templates[0]
+        elif self.th_contract_template_id and self.th_contract_template_id.th_contract_type_id != self.th_contract_type_id:
+            self.th_contract_template_id = False
+
     @api.depends(
         'th_source_model', 'th_department_id', 'th_draft_ids', 'th_collaborator_ids',
         'th_draft_ids.state', 'th_draft_ids.th_department_id',
@@ -123,6 +142,12 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
             for collab in profiles:
                 if collab.th_profile_level != 'L4':
                     skipped_records.append((collab, _('Chưa đạt cấp độ L4 (hiện tại: %s)') % collab.th_profile_level))
+                    continue
+
+                missing_info = collab._th_get_missing_profile_info_fields()
+                missing_docs = collab._th_get_missing_profile_documents()
+                if missing_info or missing_docs:
+                    skipped_records.append((collab, _('Thiếu thông tin/hồ sơ bắt buộc: %s') % ', '.join(missing_info + missing_docs)))
                     continue
 
                 if not collab.th_department_id:
