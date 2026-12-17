@@ -121,6 +121,7 @@ class ThSmartCAController(http.Controller):
         is_completed = (contract.state == 'close') or (not is_cancelled and contract.th_ctv_sign_state == 'signed')
         is_blocked_state = contract.state in ('draft', 'submitted', 'pending_sign')
 
+        is_verified = bool(self._get_verified_cccd_from_session(contract.id))
         values = {
             'token': token,
             'contract': contract,
@@ -130,18 +131,29 @@ class ThSmartCAController(http.Controller):
             'is_cancelled': is_cancelled,
             'is_completed': is_completed,
             'is_blocked_state': is_blocked_state,
+            'is_verified': is_verified,
             'confirm_timeout_sec': int(config.th_ctv_confirm_timeout_sec or 299) if config else 299,
             'upload_url': f'/th_collaborator/upload/{token}',
-            'pdf_preview_url': f'/th_collaborator/smartca/pdf/{token}',
+            'pdf_preview_url': f'/th_collaborator/smartca/pdf/{token}' if is_verified else '',
         }
         return request.render('th_collaborator_smartca.th_smartca_sign_portal_template', values)
 
     @http.route('/th_collaborator/smartca/pdf/<string:token>', type='http', auth='public', methods=['GET'])
     def stream_contract_pdf(self, token, download=False, **kwargs):
-        """Truyền tệp PDF hợp đồng (ưu tiên bản hoàn tất, sau đó bản công ty đã ký) để xem trước hoặc tải xuống."""
+        """Truyền tệp PDF hợp đồng (ưu tiên bản hoàn tất, sau đó bản công ty đã ký) sau khi đã xác thực định danh."""
         contract = self._get_contract_by_token(token)
         if not contract or contract.state in ('draft', 'cancel'):
             return request.not_found()
+
+        if not self._get_verified_cccd_from_session(contract.id):
+            return request.make_response(
+                _('Vui lòng xác thực Số điện thoại và Số CCCD trước khi xem hoặc tải hợp đồng.'),
+                headers=[
+                    ('Content-Type', 'text/plain; charset=utf-8'),
+                    ('Cache-Control', 'no-store, private'),
+                ],
+                status=403,
+            )
 
         pdf_bytes = False
         filename = f'{contract.th_code or contract.id}.pdf'
@@ -176,11 +188,11 @@ class ThSmartCAController(http.Controller):
             return {'ok': False, 'error': _('Không tìm thấy hợp đồng hợp lệ.')}
         if contract.state == 'cancel':
             return {'ok': False, 'error': _('Hợp đồng này đã bị hủy.')}
-        if contract.state == 'close' or contract.th_ctv_sign_state == 'signed':
-            return {'ok': False, 'error': _('Hợp đồng này đã hoàn tất ký số trước đó.')}
+        is_completed = (contract.state == 'close') or (contract.th_ctv_sign_state == 'signed')
         if contract.state in ('draft', 'submitted', 'pending_sign'):
             return {'ok': False, 'error': _('Hợp đồng hiện không ở trạng thái cho phép ký số.')}
-        if not self._get_company_signed_pdf_bytes(contract):
+        has_final_pdf = bool(contract.th_final_attachment_id and contract.th_final_attachment_id.raw)
+        if not self._get_company_signed_pdf_bytes(contract) and not (is_completed and has_final_pdf):
             return {'ok': False, 'error': _('Hợp đồng chưa hoàn tất chữ ký số Bên A (Công ty).')}
 
         now_ts = time.time()
@@ -220,9 +232,12 @@ class ThSmartCAController(http.Controller):
         _VERIFY_ATTEMPTS_CACHE.pop(contract.id, None)
         request.session[f'smartca_verified_{contract.id}'] = {'cccd': input_cccd, 'ts': now_ts}
 
+        if is_completed:
+            return {'ok': True, 'is_completed': True}
+
         config = request.env['th.collaborator.smartca.config']._get_active_config()
         if not config:
-            return {'ok': False, 'error': _('Hệ thống chưa kích hoạt cấu hình kết nối VNPT SmartCA.')}
+            return {'ok': True, 'smartca_disabled': True}
 
         waiting_tx = self._get_active_waiting_tx(contract)
         waiting_info = None
@@ -475,7 +490,6 @@ class ThSmartCAController(http.Controller):
                 contract.invalidate_recordset()
 
         if tx.state == 'signed':
-            request.session.pop(f'smartca_verified_{contract.id}', None)
             request.session.pop(f'smartca_last_poll_{tx.id}', None)
 
         remaining = 0

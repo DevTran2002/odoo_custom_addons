@@ -80,6 +80,21 @@
             });
         }
 
+        function mountVerifiedPdfViewer() {
+            var pdfUrl = '/th_collaborator/smartca/pdf/' + encodedToken;
+            var bodyEl = document.getElementById('smartca_pdf_body');
+            if (bodyEl && !bodyEl.querySelector('iframe')) {
+                var iframe = document.createElement('iframe');
+                iframe.src = pdfUrl;
+                iframe.style.width = '100%';
+                iframe.style.height = '80vh';
+                iframe.style.minHeight = '720px';
+                iframe.style.border = 'none';
+                iframe.title = 'Xem trước hợp đồng';
+                bodyEl.replaceChildren(iframe);
+            }
+        }
+
         function pollOnce(isFinalCheck) {
             if (isPolling) {
                 return Promise.resolve();
@@ -167,6 +182,11 @@
                         showError(res.error);
                         return;
                     }
+                    if (res.is_completed || res.smartca_disabled) {
+                        window.location.reload();
+                        return;
+                    }
+                    mountVerifiedPdfViewer();
                     renderCertOptions(res.certificates);
                     if (res.waiting_tx) {
                         startWaiting(res.waiting_tx.transaction_id, res.waiting_tx.doc_id, res.waiting_tx.remaining_seconds);
