@@ -59,13 +59,14 @@
         <field name="binding_view_types">list</field>
     </record>
 
-    <!-- Action Window cho Wizard trên List Cộng tác viên (Tạo HĐ hàng loạt cho CTV L4) -->
+    <!-- Action Window cho Wizard trên List Cộng tác viên (Thêm CTV L4 vào Đợt ký hợp đồng) -->
     <record id="action_th_collaborator_profile_batch_create_contract" model="ir.actions.act_window">
-        <field name="name">Soạn hợp đồng hàng loạt</field>
+        <field name="name">Thêm CTV vào đợt hợp đồng</field>
         <field name="res_model">th.collaborator.contract.template.batch.wizard</field>
         <field name="view_mode">form</field>
         <field name="target">new</field>
         <field name="binding_model_id" ref="model_th_collaborator_profile"/>
         <field name="binding_view_types">list</field>
+        <field name="groups_id" eval="[(4, ref('th_collaborator.th_role_collaborator_officer'))]"/>
     </record>
 </odoo>
