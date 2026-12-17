@@ -43,34 +43,28 @@
             <form string="Cộng tác viên">
                 <header>
                     <button name="action_confirm_level_l3" type="object" string="Xác nhận L3"
-                            class="oe_highlight" icon="fa-check"
+                            class="oe_highlight"
                             groups="th_collaborator.th_role_collaborator_officer"
                             attrs="{'invisible': [('th_profile_level', '!=', 'L2')]}"/>
                     <button name="action_approve_level_l4" type="object" string="Phê duyệt L4"
-                            class="oe_highlight" icon="fa-check-circle"
+                            class="oe_highlight"
                             groups="th_collaborator.th_role_collaborator_manager"
                             attrs="{'invisible': [('th_profile_level', '!=', 'L3')]}"/>
-                    <button name="action_open_level_reject_wizard" type="object" string="Từ chối về L1"
-                            class="btn-secondary" icon="fa-times"
+                    <button name="action_open_level_reject_wizard" type="object" string="Từ chối"
+                            class="btn-secondary" 
                             groups="th_collaborator.th_role_collaborator_officer"
                             attrs="{'invisible': [('th_profile_level', 'not in', ('L2', 'L3'))]}"/>
-                    <button name="action_open_level_reject_wizard" type="object" string="Đưa về L1 chỉnh sửa"
+                    <button name="action_open_level_reject_wizard" type="object" string="Chỉnh sửa"
                             class="btn-secondary" icon="fa-unlock"
                             groups="th_collaborator.th_role_collaborator_officer"
                             attrs="{'invisible': [('th_profile_level', '!=', 'L4')]}"/>
-                    <button name="action_create_contract_from_template" type="object" string="Tạo và soạn Hợp đồng"
-                            class="oe_highlight" icon="fa-pencil-square-o"
+                    <button name="action_open_add_to_batch_wizard" type="object" string="Thêm vào đợt ký hợp đồng"
+                            class="oe_highlight" icon="fa-plus-circle"
                             groups="th_collaborator.th_role_collaborator_officer"
                             attrs="{'invisible': [('th_profile_level', '!=', 'L4')]}"/>
                     <field name="th_profile_level" widget="statusbar" statusbar_visible="L0,L1,L2,L3,L4"/>
                 </header>
                 <sheet>
-                    <div class="alert alert-danger mb-3" role="alert" attrs="{'invisible': [('th_level_reject_reason', '=', False)]}">
-                        <strong>Hồ sơ đã bị từ chối ở bước kiểm tra!</strong>
-                        <div class="mt-1">
-                            <b>Lý do: </b><field name="th_level_reject_reason" readonly="1" nolabel="1"/>
-                        </div>
-                    </div>
                     <div class="oe_button_box" name="button_box">
                         <button name="action_open_collaborator_contracts" type="object"
                                 class="oe_stat_button" icon="fa-file-text-o">
@@ -112,9 +106,10 @@
                     <group>
                         <group string="Thông tin liên hệ">
                             <field name="th_contract_type_ids" widget="many2many_tags" required="1"
-                                   options="{'no_create': True, 'color_field': 'th_color'}"
+                                   options="{'no_create': True, 'no_open': True, 'no_create_edit': True, 'color_field': 'th_color'}"
                                    attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
-                            <field name="th_department_id" options="{'no_create': True}"
+                            <field name="th_department_id"
+                                   options="{'no_create': True, 'no_open': True, 'no_create_edit': True}"
                                    attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
                             <field name="th_sequence" attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
                             <field name="th_phone" widget="phone" required="1"
@@ -125,7 +120,7 @@
                                    help="Email của người phụ trách để khi gửi hợp đồng sẽ được cc"
                                    attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
                             <field name="user_id" string="Người phụ trách hợp đồng" required="1"
-                                   options="{'no_create': True, 'no_create_edit': True}"
+                                   options="{'no_create': True, 'no_open': True, 'no_create_edit': True}"
                                    groups="th_collaborator.th_role_collaborator_manager"
                                    attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
                             <field name="user_id" string="Người phụ trách hợp đồng" readonly="1"

@@ -50,8 +50,9 @@ class ThCollaboratorProfileRejectWizard(models.TransientModel):
             'th_level_reject_reason': self.th_reason,
         })
         collab.message_post(
-            body=_('Hồ sơ bị từ chối từ <b>%s</b> về <b>L1</b> bởi <b>%s</b>.<br/><b>Lý do:</b> %s') % (
+            body=_('Hồ sơ đã bị từ chối ở bước kiểm tra (từ <b>%s</b> về <b>L1</b>) bởi <b>%s</b>.<br/><b>Lý do:</b> %s') % (
                 escape(old_level), escape(self.env.user.name or ''), escape(self.th_reason or '')
-            )
+            ),
+            subtype_xmlid='mail.mt_note',
         )
         return {'type': 'ir.actions.act_window_close'}

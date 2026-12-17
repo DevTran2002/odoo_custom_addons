@@ -10,7 +10,7 @@
                     <field name="th_reason" placeholder="Nhập lý do từ chối để bộ phận phụ trách cập nhật lại hồ sơ..."/>
                 </group>
                 <footer>
-                    <button name="action_confirm_reject" string="Xác nhận từ chối" type="object" class="btn-danger"/>
+                    <button name="action_confirm_reject" string="Xác nhận từ chối" type="object" class="btn-primary"/>
                     <button string="Hủy" class="btn-secondary" special="cancel"/>
                 </footer>
             </form>

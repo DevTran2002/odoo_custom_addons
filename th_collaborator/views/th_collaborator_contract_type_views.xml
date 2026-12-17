@@ -7,8 +7,7 @@
             <tree string="Loại hợp đồng">
                 <field name="sequence" widget="handle"/>
                 <field name="name"/>
-                <field name="th_l1_required_field_ids" widget="many2many_tags" optional="show"/>
-                <field name="th_l2_required_field_ids" widget="many2many_tags" optional="show"/>
+                <field name="th_l2_required_field_ids" widget="many2many_tags" string="Điều kiện Level 2" optional="show"/>
                 <field name="th_color" widget="color_picker"/>
                 <field name="active" widget="boolean_toggle"/>
             </tree></field>
@@ -32,28 +31,16 @@
                         </group>
                     </group>
                     <notebook>
-                        <page string="Trường bắt buộc theo Level" name="th_required_fields">
-                            <group>
-                                <group string="Điều kiện đạt Level 1">
-                                    <field name="th_l1_required_field_ids" nolabel="1" colspan="2"
-                                           options="{'no_create': True, 'no_open': True}">
-                                        <tree string="Trường bắt buộc Level 1" create="0">
-                                            <field name="field_description" string="Tên trường"/>
-                                            <field name="name" string="Mã kỹ thuật" optional="show"/>
-                                            <field name="ttype" string="Kiểu" optional="hide"/>
-                                        </tree>
-                                    </field>
-                                </group>
-                                <group string="Điều kiện đạt Level 2">
-                                    <field name="th_l2_required_field_ids" nolabel="1" colspan="2"
-                                           options="{'no_create': True, 'no_open': True}">
-                                        <tree string="Trường bắt buộc Level 2" create="0">
-                                            <field name="field_description" string="Tên trường"/>
-                                            <field name="name" string="Mã kỹ thuật" optional="show"/>
-                                            <field name="ttype" string="Kiểu" optional="hide"/>
-                                        </tree>
-                                    </field>
-                                </group>
+                        <page string="Điều kiện đạt Level 2" name="th_required_fields">
+                            <group string="Các trường bắt buộc trên Hồ sơ CTV để tự động chuyển từ L1 sang L2">
+                                <field name="th_l2_required_field_ids" nolabel="1" colspan="2"
+                                       options="{'no_create': True, 'no_open': True}">
+                                    <tree string="Trường bắt buộc Level 2" create="0">
+                                        <field name="field_description" string="Tên trường"/>
+                                        <field name="name" string="Mã kỹ thuật" optional="show"/>
+                                        <field name="ttype" string="Kiểu" optional="hide"/>
+                                    </tree>
+                                </field>
                             </group>
                         </page>
                         <page string="Mẫu hợp đồng" name="th_templates">

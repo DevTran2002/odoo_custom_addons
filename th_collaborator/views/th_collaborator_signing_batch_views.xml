@@ -34,7 +34,7 @@
                             class="btn-secondary" icon="fa-user-plus"
                             groups="th_collaborator.th_role_collaborator_officer"/>
                     <button name="action_add_drafts_wizard" type="object" string="Tạo hợp đồng"
-                            class="oe_highlight" icon="fa-plus"
+                            class="oe_highlight"
                             groups="th_collaborator.th_role_collaborator_officer"/>
                     <button name="action_submit_all_drafts" type="object" string="Gửi duyệt cả đợt"
                             class="btn-secondary" icon="fa-paper-plane"

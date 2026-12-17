@@ -150,22 +150,6 @@ class ThCollaboratorProfile(models.Model):
         for rec in self:
             rec.th_contract_count = count_map.get(rec.id, 0)
 
-    def action_create_contract_from_template(self):
-        """Mở wizard tạo và soạn hợp đồng từ mẫu cho CTV đạt cấp độ L4."""
-        self.ensure_one()
-        if self.th_profile_level != 'L4':
-            raise UserError(_('Chỉ cho phép tạo hợp đồng từ mẫu khi CTV đạt cấp độ L4.'))
-        return {
-            'name': _('Tạo và soạn Hợp đồng CTV'),
-            'type': 'ir.actions.act_window',
-            'res_model': 'th.collaborator.contract.create.wizard',
-            'view_mode': 'form',
-            'target': 'new',
-            'context': {
-                'default_th_collaborator_id': self.id,
-            }
-        }
-
     def action_open_add_to_batch_wizard(self):
         """Mở wizard thêm các CTV đạt Level 4 đã chọn trên danh sách vào Đợt ký hợp đồng."""
         if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_officer')):
@@ -273,19 +257,27 @@ class ThCollaboratorProfile(models.Model):
         return res
 
     def _th_get_missing_fields_by_level(self, level_code, contract_types=None):
-        """Trả về danh sách nhãn các trường bắt buộc còn thiếu theo cấu hình của Loại hợp đồng cho từng Level."""
+        """Trả về danh sách nhãn các trường bắt buộc còn thiếu cho L1 (mặc định hệ thống) hoặc L2 (setup trên Loại HĐ)."""
         self.ensure_one()
-        level_field_map = {
-            'L1': 'th_l1_required_field_ids',
-            'L2': 'th_l2_required_field_ids',
-        }
-        rel_field = level_field_map.get(level_code)
-        types = contract_types if contract_types is not None else self.th_contract_type_ids
-        configured_fields = types.sudo().mapped(rel_field) if (types and rel_field) else self.env['ir.model.fields']
-
         rec_su = self.sudo()
         missing = []
-        if configured_fields:
+
+        if level_code == 'L1':
+            required_l1 = [
+                ('name', _('Họ và tên')),
+                ('th_contract_type_ids', _('Loại hợp đồng áp dụng')),
+                ('th_phone', _('Số điện thoại')),
+                ('th_email', _('Email')),
+                ('user_id', _('Người phụ trách hợp đồng')),
+            ]
+            for field_name, label in required_l1:
+                if not rec_su[field_name]:
+                    missing.append(label)
+            return missing
+
+        if level_code == 'L2':
+            types = contract_types if contract_types is not None else self.th_contract_type_ids
+            configured_fields = types.sudo().mapped('th_l2_required_field_ids') if types else self.env['ir.model.fields']
             seen_names = set()
             for ir_field in configured_fields:
                 if ir_field.name in seen_names or ir_field.name not in self._fields:
@@ -295,32 +287,6 @@ class ThCollaboratorProfile(models.Model):
                     missing.append(ir_field.field_description or ir_field.name)
             return missing
 
-        if level_code == 'L1':
-            default_l1 = [
-                ('name', _('Họ và tên')),
-                ('th_program', _('Chương trình')),
-                ('th_phone', _('Số điện thoại')),
-                ('th_email', _('Email')),
-                ('th_birthday', _('Ngày sinh')),
-                ('th_education_level', _('Bằng cấp')),
-                ('th_identification_id', _('Số CCCD')),
-                ('th_id_issue_date', _('Ngày cấp CCCD')),
-                ('th_id_issue_place', _('Nơi cấp CCCD')),
-                ('th_permanent_address', _('Địa chỉ thường trú')),
-                ('th_tax_code', _('Mã số thuế')),
-                ('th_bank_account_number', _('Số tài khoản ngân hàng')),
-                ('th_bank_name', _('Tại ngân hàng')),
-            ]
-            for field_name, label in default_l1:
-                if not rec_su[field_name]:
-                    missing.append(label)
-        elif level_code == 'L2':
-            if not rec_su.th_id_front_image or not rec_su.th_id_back_image:
-                missing.append(_('Ảnh CCCD mặt trước & mặt sau'))
-            if not rec_su.th_cv_attachment_ids:
-                missing.append(_('Sơ yếu lý lịch'))
-            if not rec_su.th_degree_attachment_ids:
-                missing.append(_('Bằng cấp/Chứng chỉ chuyên môn'))
         return missing
 
     def _th_get_missing_required_up_to_level(self, max_level='L2', contract_types=None):
