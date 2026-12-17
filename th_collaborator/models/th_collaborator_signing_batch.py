@@ -91,6 +91,10 @@ class ThCollaboratorSigningBatch(models.Model):
     th_done_count = fields.Integer(string='Đã tạo HĐ', compute='_compute_batch_stats', store=True)
     th_can_my_approve_count = fields.Integer(
         string='Số HĐ đến lượt tôi duyệt', compute='_compute_can_my_approve_count')
+    th_pending_line_count = fields.Integer(
+        string='Số CTV chờ tạo HĐ', compute='_compute_batch_action_counts')
+    th_submittable_count = fields.Integer(
+        string='Số phiếu chờ gửi duyệt', compute='_compute_batch_action_counts')
 
     state = fields.Selection([
         ('draft', 'Dự thảo'),
@@ -127,6 +131,13 @@ class ThCollaboratorSigningBatch(models.Model):
             rec.th_can_my_approve_count = len(rec.th_draft_ids.filtered(
                 lambda d: d.state == 'pending' and d.th_user_status == 'pending'
             ))
+
+    @api.depends('th_collaborator_line_ids.th_draft_id', 'th_draft_ids.state')
+    def _compute_batch_action_counts(self):
+        """Đếm số dòng CTV chưa tạo phiếu soạn và số phiếu có thể gửi duyệt để điều khiển hiển thị nút."""
+        for rec in self:
+            rec.th_pending_line_count = len(rec.th_collaborator_line_ids.filtered(lambda l: not l.th_draft_id))
+            rec.th_submittable_count = len(rec.th_draft_ids.filtered(lambda d: d.state in ('draft', 'refused')))
 
     @api.model_create_multi
     def create(self, vals_list):

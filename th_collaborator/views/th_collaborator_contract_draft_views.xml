@@ -309,7 +309,7 @@
     <record id="th_collaborator_contract_draft_action" model="ir.actions.act_window">
         <field name="name">Soạn hợp đồng</field>
         <field name="res_model">th.collaborator.contract.draft</field>
-        <field name="view_mode">kanban,tree,form</field>
+        <field name="view_mode">tree,kanban,form</field>
         <field name="search_view_id" ref="th_collaborator_contract_draft_search_view"/>
         <field name="context">{'create': False}</field>
         <field name="help" type="html">

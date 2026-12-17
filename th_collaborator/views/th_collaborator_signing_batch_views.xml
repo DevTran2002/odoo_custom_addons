@@ -30,16 +30,20 @@
             <form string="Đợt ký hợp đồng CTV">
                 <header>
                     <field name="th_can_my_approve_count" invisible="1"/>
+                    <field name="th_pending_line_count" invisible="1"/>
+                    <field name="th_submittable_count" invisible="1"/>
                     <button name="action_open_add_collaborator_wizard" type="object" string="Thêm CTV"
                             class="btn-secondary" icon="fa-user-plus"
-                            groups="th_collaborator.th_role_collaborator_officer"/>
+                            groups="th_collaborator.th_role_collaborator_officer"
+                            attrs="{'invisible': ['|', ('id', '=', False), ('state', '=', 'done')]}"/>
                     <button name="action_add_drafts_wizard" type="object" string="Tạo hợp đồng"
                             class="oe_highlight"
-                            groups="th_collaborator.th_role_collaborator_officer"/>
+                            groups="th_collaborator.th_role_collaborator_officer"
+                            attrs="{'invisible': [('th_pending_line_count', '=', 0)]}"/>
                     <button name="action_submit_all_drafts" type="object" string="Gửi duyệt cả đợt"
                             class="btn-secondary" icon="fa-paper-plane"
                             groups="th_collaborator.th_role_collaborator_officer"
-                            attrs="{'invisible': [('th_draft_count', '=', 0)]}"/>
+                            attrs="{'invisible': [('th_submittable_count', '=', 0)]}"/>
                     <button name="action_approve_batch_my_turn" type="object" string="Duyệt HĐ đến lượt tôi"
                             class="oe_highlight" icon="fa-check"
                             attrs="{'invisible': [('th_can_my_approve_count', '=', 0)]}"

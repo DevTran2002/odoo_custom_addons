@@ -11,10 +11,14 @@ class ThCollaboratorSigningBatch(models.Model):
         string='Đã ký số Bên A', compute='_compute_smartca_batch_stats')
     th_company_sign_error_count = fields.Integer(
         string='Lỗi ký số Bên A', compute='_compute_smartca_batch_stats')
+    th_ready_to_sign_count = fields.Integer(
+        string='Số phiếu chờ ký số Bên A', compute='_compute_smartca_batch_stats')
+    th_ready_to_create_contract_count = fields.Integer(
+        string='Số phiếu chờ tạo HĐ chính thức', compute='_compute_smartca_batch_stats')
 
     @api.depends('th_draft_ids.state', 'th_draft_ids.th_company_sign_state')
     def _compute_smartca_batch_stats(self):
-        """Đếm số lượng phiếu soạn đã ký số Bên A hoặc bị lỗi ký số trong đợt."""
+        """Đếm số lượng phiếu soạn đã ký số Bên A, bị lỗi ký số hoặc sẵn sàng cho bước tiếp theo trong đợt."""
         for rec in self:
             drafts = rec.th_draft_ids
             rec.th_company_signed_count = len(drafts.filtered(
@@ -22,6 +26,12 @@ class ThCollaboratorSigningBatch(models.Model):
             ))
             rec.th_company_sign_error_count = len(drafts.filtered(
                 lambda d: d.th_company_sign_state == 'error'
+            ))
+            rec.th_ready_to_sign_count = len(drafts.filtered(
+                lambda d: d.state == 'approved' and d.th_company_sign_state in ('none', 'error')
+            ))
+            rec.th_ready_to_create_contract_count = len(drafts.filtered(
+                lambda d: d.state == 'company_signed' and d.th_company_sign_state == 'signed'
             ))
 
     def action_smartca_sign_company_batch(self):
