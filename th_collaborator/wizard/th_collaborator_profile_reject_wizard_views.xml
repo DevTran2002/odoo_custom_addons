@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="th_collaborator_profile_reject_wizard_form_view" model="ir.ui.view">
+        <field name="name">th.collaborator.profile.reject.wizard.form</field>
+        <field name="model">th.collaborator.profile.reject.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Từ chối hồ sơ cá nhân hợp tác">
+                <group>
+                    <field name="th_collaborator_id" readonly="1"/>
+                    <field name="th_reason" placeholder="Nhập lý do từ chối để bộ phận phụ trách cập nhật lại hồ sơ..."/>
+                </group>
+                <footer>
+                    <button name="action_confirm_reject" string="Xác nhận từ chối" type="object" class="btn-danger"/>
+                    <button string="Hủy" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

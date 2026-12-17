@@ -9,6 +9,7 @@
                 <field name="th_sequence" string="STT" optional="show"/>
                 <field name="name"/>
                 <field name="th_program" optional="show"/>
+                <field name="th_partner_type_id" optional="show"/>
                 <field name="th_department_id" optional="show"/>
                 <field name="th_profile_level" widget="badge"
                        decoration-muted="th_profile_level == 'L0'"
@@ -36,13 +37,31 @@
         <field name="arch" type="xml">
             <form string="Cộng tác viên">
                 <header>
+                    <button name="action_confirm_level_l3" type="object" string="Xác nhận L3"
+                            class="oe_highlight" icon="fa-check"
+                            groups="th_collaborator.th_role_collaborator_officer"
+                            attrs="{'invisible': [('th_profile_level', '!=', 'L2')]}"/>
+                    <button name="action_approve_level_l4" type="object" string="Phê duyệt L4"
+                            class="oe_highlight" icon="fa-check-circle"
+                            groups="th_collaborator.th_role_collaborator_manager"
+                            attrs="{'invisible': [('th_profile_level', '!=', 'L3')]}"/>
+                    <button name="action_open_level_reject_wizard" type="object" string="Từ chối hồ sơ"
+                            class="btn-secondary" icon="fa-times"
+                            groups="th_collaborator.th_role_collaborator_officer"
+                            attrs="{'invisible': [('th_profile_level', 'not in', ('L2', 'L3'))]}"/>
                     <button name="action_create_contract_from_template" type="object" string="Tạo và soạn Hợp đồng"
                             class="oe_highlight" icon="fa-pencil-square-o"
                             groups="th_collaborator.th_role_collaborator_officer"
                             attrs="{'invisible': [('th_profile_level', '!=', 'L4')]}"/>
-                    <field name="th_profile_level" widget="statusbar" statusbar_visible="L0,L1,L2,L3,L4" options="{'clickable': '1'}"/>
+                    <field name="th_profile_level" widget="statusbar" statusbar_visible="L0,L1,L2,L3,L4"/>
                 </header>
                 <sheet>
+                    <div class="alert alert-danger mb-3" role="alert" attrs="{'invisible': [('th_level_reject_reason', '=', False)]}">
+                        <strong>Hồ sơ đã bị từ chối ở bước kiểm tra!</strong>
+                        <div class="mt-1">
+                            <b>Lý do: </b><field name="th_level_reject_reason" readonly="1" nolabel="1"/>
+                        </div>
+                    </div>
                     <div class="oe_button_box" name="button_box">
                         <button name="action_open_collaborator_contracts" type="object"
                                 class="oe_stat_button" icon="fa-file-text-o">
@@ -75,11 +94,12 @@
                         </h1>
                         <label for="th_program" class="oe_edit_only"/>
                         <h3>
-                            <field name="th_program" placeholder="Chương trình" required="1"/>
+                            <field name="th_program" placeholder="Chương trình"/>
                         </h3>
                     </div>
                     <group>
                         <group string="Thông tin liên hệ">
+                            <field name="th_partner_type_id" options="{'no_create': True, 'no_open': True}"/>
                             <field name="th_department_id" options="{'no_create': True}"/>
                             <field name="th_sequence"/>
                             <field name="th_phone" widget="phone" required="1"/>
@@ -91,22 +111,38 @@
                             <field name="user_id" string="Người phụ trách hợp đồng" readonly="1"
                                    options="{'no_create': True,'no_open' : True, 'no_create_edit': True}"
                                    groups="!th_collaborator.th_role_collaborator_manager"/>
-                            <field name="th_birthday" required="1"/>
+                            <field name="th_birthday"/>
+                            <field name="th_education_level"/>
+                            <field name="th_education_note" placeholder="Chuyên ngành / Tên bằng cấp..."/>
                         </group>
                         <group string="Định danh &amp; Thuế">
-                            <field name="th_identification_id" required="1"/>
-                            <field name="th_id_issue_date" required="1"/>
-                            <field name="th_id_issue_place" required="1"/>
+                            <field name="th_identification_id"/>
+                            <field name="th_id_issue_date"/>
+                            <field name="th_id_issue_place"/>
                             <field name="th_permanent_address"/>
-                            <field name="th_tax_code" required="1"/>
+                            <field name="th_tax_code"/>
                         </group>
                         <group string="Tài khoản ngân hàng">
-                            <field name="th_bank_account_number" required="1"/>
-                            <field name="th_bank_name" required="1"/>
+                            <field name="th_bank_account_number"/>
+                            <field name="th_bank_name"/>
                             <field name="th_bank_branch"/>
                         </group>
                     </group>
                     <notebook>
+                        <page string="Thông tin hồ sơ" name="th_profile_documents">
+                            <group>
+                                <group string="Bằng cấp &amp; Chuyên môn">
+                                    <field name="th_education_level"/>
+                                    <field name="th_education_note"/>
+                                </group>
+                                <group string="Hồ sơ đính kèm">
+                                    <field name="th_cv_attachment_ids" widget="many2many_binary"/>
+                                    <field name="th_degree_attachment_ids" widget="many2many_binary"/>
+                                    <field name="th_pedagogy_attachment_ids" widget="many2many_binary"/>
+                                    <field name="th_other_degree_attachment_ids" widget="many2many_binary"/>
+                                </group>
+                            </group>
+                        </page>
                         <page string="Hợp đồng đã hoàn tất" name="th_completed_contracts">
                             <field name="th_completed_contract_ids" readonly="1">
                                 <tree string="Hợp đồng hoàn tất" create="0" delete="0">
@@ -157,6 +193,18 @@
                                 </div>
                             </div>
                         </page>
+                        <page string="Lịch sử thay đổi Level" name="th_level_history">
+                            <field name="th_level_history_ids" readonly="1">
+                                <tree string="Lịch sử Level" create="0" edit="0" delete="0">
+                                    <field name="th_change_date"/>
+                                    <field name="th_from_level" widget="badge"/>
+                                    <field name="th_to_level" widget="badge"/>
+                                    <field name="th_action_type"/>
+                                    <field name="th_user_id" widget="many2one_avatar_user"/>
+                                    <field name="th_note"/>
+                                </tree>
+                            </field>
+                        </page>
                     </notebook>
                 </sheet>
                 <div class="oe_chatter">
@@ -187,7 +235,9 @@
                 <field name="user_id"/>
                 <filter name="th_filter_my" string="CTV của tôi" domain="[('user_id', '=', uid)]"/>
                 <filter name="th_filter_qualified_l4" string="Đủ điều kiện ký HĐ (L4)" domain="[('th_profile_level', '=', 'L4')]"/>
+                <filter name="th_filter_not_qualified" string="Chưa đủ điều kiện tạo HĐ (L0–L3)" domain="[('th_profile_level', '!=', 'L4')]"/>
                 <group expand="0" string="Nhóm theo">
+                    <filter name="th_group_partner_type" string="Loại đối tượng" context="{'group_by': 'th_partner_type_id'}"/>
                     <filter name="th_group_department" string="Phòng ban" context="{'group_by': 'th_department_id'}"/>
                     <filter name="th_group_profile_level" string="Cấp độ hồ sơ" context="{'group_by': 'th_profile_level'}"/>
                     <filter name="th_group_user" string="Người phụ trách" context="{'group_by': 'user_id'}"/>
