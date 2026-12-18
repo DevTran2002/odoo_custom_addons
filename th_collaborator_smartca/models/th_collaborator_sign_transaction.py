@@ -532,11 +532,6 @@ class ThCollaboratorSignTransaction(models.Model):
             'th_company_sign_state': 'signed',
             'state': 'company_signed',
         })
-        result_att = self.env['ir.attachment'].sudo().search([
-            ('res_model', '=', draft._name),
-            ('res_id', '=', draft.id),
-            ('res_field', '=', 'th_company_signed_pdf'),
-        ], order='id desc', limit=1)
         self.write({
             'state': 'signed',
             'th_confirm_method': 'sync_confirm',
@@ -544,7 +539,6 @@ class ThCollaboratorSignTransaction(models.Model):
             'th_duration_ms': max(0, duration_ms),
             'th_error_code': False,
             'th_error_message': False,
-            'th_result_attachment_id': result_att.id if result_att else False,
         })
         draft.message_post(
             body=_('Hệ thống đã hoàn tất ký số Bên A (eSeal VNPT SmartCA) và lưu tệp "%s".') % file_name

@@ -49,7 +49,7 @@ class ThCollaboratorContractDraft(models.Model):
     th_completion_deadline = fields.Date(
         string='Hạn hoàn thiện hợp đồng', tracking=True)
     th_contract_html = fields.Html(string='Nội dung văn bản hợp đồng')
-    th_reject_reason = fields.Text(string='Lý do từ chối', tracking=True)
+    th_reject_reason = fields.Text(string='Lý do chỉnh sửa', tracking=True)
     th_contract_id = fields.Many2one(
         'th.collaborator.contract', string='Hợp đồng chính thức',
         readonly=True, copy=False, tracking=True)

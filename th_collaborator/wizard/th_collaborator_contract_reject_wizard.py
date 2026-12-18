@@ -15,9 +15,9 @@ class ThCollaboratorContractRejectWizard(models.TransientModel):
         readonly=True
     )
     th_reason = fields.Text(
-        string='Lý do từ chối',
+        string='Lý do chỉnh sửa',
         required=True,
-        help='Nhập chi tiết lý do từ chối để người phụ trách nắm thông tin và điều chỉnh lại.'
+        help='Nhập chi tiết lý do chỉnh sửa để người phụ trách nắm thông tin và điều chỉnh lại.'
     )
 
     @api.model
