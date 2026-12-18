@@ -28,7 +28,7 @@ class ResUsers(models.Model):
     )
 
     th_is_collaborator_legal = fields.Boolean(
-        string='Nhân viên pháp chế',
+        string='Quyền pháp chế',
         compute='_compute_th_is_collaborator_legal',
         inverse='_inverse_th_is_collaborator_legal',
         groups='base.group_erp_manager',
