@@ -18,9 +18,13 @@
     <menuitem id="th_collaborator_contract_menu" name="Hợp đồng" parent="th_collaborator_root_menu"
               action="th_collaborator_contract_action" sequence="20"/>
 
-    <menuitem id="th_collaborator_contract_template_menu" name="Mẫu hợp đồng" parent="th_collaborator_root_menu"
-              action="th_collaborator_contract_template_action" sequence="25"
-              groups="th_collaborator.th_access_collaborator_user"/>
+    <record id="th_collaborator_contract_template_menu" model="ir.ui.menu">
+        <field name="name">Mẫu hợp đồng</field>
+        <field name="parent_id" ref="th_collaborator_root_menu"/>
+        <field name="action" ref="th_collaborator_contract_template_action"/>
+        <field name="sequence" eval="25"/>
+        <field name="groups_id" eval="[(6, 0, [ref('th_collaborator.th_role_collaborator_officer')])]"/>
+    </record>
 
     <menuitem id="th_collaborator_upload_wizard_menu" name="Upload hợp đồng" parent="th_collaborator_root_menu"
               action="th_collaborator_upload_wizard_action" sequence="30"

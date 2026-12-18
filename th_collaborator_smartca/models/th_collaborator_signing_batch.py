@@ -37,8 +37,8 @@ class ThCollaboratorSigningBatch(models.Model):
     def action_smartca_sign_company_batch(self):
         """Đẩy toàn bộ các phiếu soạn đã duyệt (chưa ký hoặc lỗi ký) trong đợt vào hàng đợi ký số eSeal Bên A."""
         self.ensure_one()
-        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')):
-            raise AccessError(_('Chỉ Nhân viên pháp chế, Quản lý hoặc Quản trị viên mới có quyền ký số Bên A.'))
+        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_manager')):
+            raise AccessError(_('Chỉ Quản lý hoặc Quản trị viên mới có quyền ký số Bên A.'))
         target_drafts = self.th_draft_ids.filtered(
             lambda d: d.state == 'approved' and d.th_company_sign_state in ('none', 'error')
         )
@@ -49,8 +49,8 @@ class ThCollaboratorSigningBatch(models.Model):
     def action_create_official_contracts_batch(self):
         """Tạo Hợp đồng chính thức hàng loạt cho các phiếu soạn đã hoàn tất ký số Bên A trong đợt."""
         self.ensure_one()
-        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')):
-            raise AccessError(_('Chỉ Nhân viên pháp chế, Quản lý hoặc Quản trị viên mới có quyền tạo hợp đồng chính thức.'))
+        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_manager')):
+            raise AccessError(_('Chỉ Quản lý hoặc Quản trị viên mới có quyền tạo hợp đồng chính thức.'))
         target_drafts = self.th_draft_ids.filtered(
             lambda d: d.state == 'company_signed' and d.th_company_sign_state == 'signed'
         )

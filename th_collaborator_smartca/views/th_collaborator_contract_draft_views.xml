@@ -8,7 +8,7 @@
             <xpath expr="//header" position="inside">
                 <button name="action_smartca_sign_company_batch" type="object"
                         string="Ký số Bên A hàng loạt"
-                        groups="th_collaborator.th_role_collaborator_legal"
+                        groups="th_collaborator.th_role_collaborator_manager"
                         confirm="Bạn có chắc chắn muốn đẩy các phiếu soạn đã chọn vào hàng đợi ký số eSeal Bên A không?"/>
             </xpath>
             <xpath expr="//field[@name='state']" position="after">
@@ -54,11 +54,11 @@
                 <field name="th_company_sign_state" invisible="1"/>
                 <button name="action_smartca_sign_company" type="object"
                         string="Ký số Bên A (eSeal)" class="oe_highlight" icon="fa-pencil-square-o"
-                        groups="th_collaborator.th_role_collaborator_legal"
+                        groups="th_collaborator.th_role_collaborator_manager"
                         attrs="{'invisible': ['|', ('state', '!=', 'approved'), ('th_company_sign_state', 'in', ('queued', 'signing', 'signed', 'error'))]}"/>
                 <button name="action_smartca_sign_company" type="object"
                         string="Ký lại Bên A" class="oe_highlight" icon="fa-repeat"
-                        groups="th_collaborator.th_role_collaborator_legal"
+                        groups="th_collaborator.th_role_collaborator_manager"
                         attrs="{'invisible': ['|', ('state', '!=', 'approved'), ('th_company_sign_state', '!=', 'error')]}"/>
             </xpath>
             <xpath expr="//header/button[@name='action_create_official_contract']" position="attributes">

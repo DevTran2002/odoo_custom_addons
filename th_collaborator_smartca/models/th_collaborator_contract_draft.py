@@ -209,12 +209,12 @@ class ThCollaboratorContractDraft(models.Model):
         }
 
     def _th_check_company_sign_rights(self):
-        """Kiểm tra người dùng có quyền Pháp chế/Quản lý/Admin trước khi kích hoạt ký số eSeal công ty."""
+        """Kiểm tra người dùng có quyền Quản lý hoặc Quản trị viên trước khi kích hoạt ký số eSeal công ty."""
         if not (
             self.env.is_superuser()
-            or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')
+            or self.env.user.has_group('th_collaborator.th_role_collaborator_manager')
         ):
-            raise AccessError(_('Chỉ Nhân viên pháp chế, Quản lý hoặc Quản trị viên mới có quyền kích hoạt ký số Bên A.'))
+            raise AccessError(_('Chỉ Quản lý hoặc Quản trị viên mới có quyền kích hoạt ký số Bên A.'))
         self.check_access_rights('write')
         self.check_access_rule('write')
 

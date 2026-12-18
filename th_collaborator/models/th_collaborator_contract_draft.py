@@ -718,8 +718,8 @@ class ThCollaboratorContractDraft(models.Model):
     def action_create_official_contract(self):
         """Bấm tạo Hợp đồng chính thức từ phiếu soạn đã duyệt hoặc đã ký số."""
         self.ensure_one()
-        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')):
-            raise AccessError(_('Chỉ Nhân viên pháp chế, Quản lý hoặc Quản trị viên mới có quyền tạo hợp đồng chính thức.'))
+        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_manager')):
+            raise AccessError(_('Chỉ Quản lý hoặc Quản trị viên mới có quyền tạo hợp đồng chính thức.'))
         contract = self._action_create_official_contract()
         return {
             'type': 'ir.actions.client',
@@ -737,8 +737,8 @@ class ThCollaboratorContractDraft(models.Model):
         """Tạo Hợp đồng chính thức hàng loạt cho các phiếu soạn đã chọn trên danh sách."""
         if not self:
             raise UserError(_('Vui lòng chọn ít nhất một phiếu soạn để tạo hợp đồng.'))
-        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')):
-            raise AccessError(_('Chỉ Nhân viên pháp chế, Quản lý hoặc Quản trị viên mới có quyền tạo hợp đồng hàng loạt.'))
+        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_manager')):
+            raise AccessError(_('Chỉ Quản lý hoặc Quản trị viên mới có quyền tạo hợp đồng hàng loạt.'))
 
         created_count = 0
         skipped = []

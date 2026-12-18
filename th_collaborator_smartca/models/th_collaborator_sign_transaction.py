@@ -404,8 +404,8 @@ class ThCollaboratorSignTransaction(models.Model):
     def action_manual_retry_company_sign(self):
         """Bấm thử ký lại Bên A thủ công từ giao dịch ký số đã lỗi hoặc đã hủy trên phiếu soạn."""
         self.ensure_one()
-        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')):
-            raise AccessError(_('Chỉ Nhân viên pháp chế, Quản lý hoặc Quản trị viên mới được phép ký lại Bên A.'))
+        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_manager')):
+            raise AccessError(_('Chỉ Quản lý hoặc Quản trị viên mới được phép ký lại Bên A.'))
         if self.th_sign_side != 'company':
             raise UserError(_('Chức năng này chỉ áp dụng cho giao dịch ký số Bên A (eSeal).'))
         if not self.th_draft_id:
@@ -416,8 +416,8 @@ class ThCollaboratorSignTransaction(models.Model):
         """Ký lại Bên A hàng loạt cho các phiếu soạn tương ứng với những dòng lịch sử giao dịch đã chọn."""
         if not self:
             raise UserError(_('Vui lòng chọn ít nhất một giao dịch ký số để ký lại Bên A.'))
-        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_legal')):
-            raise AccessError(_('Chỉ Nhân viên pháp chế, Quản lý hoặc Quản trị viên mới được phép ký lại Bên A.'))
+        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_manager')):
+            raise AccessError(_('Chỉ Quản lý hoặc Quản trị viên mới được phép ký lại Bên A.'))
         company_txs = self.filtered(lambda tx: tx.th_sign_side == 'company' and tx.th_draft_id)
         if not company_txs:
             raise UserError(_('Không có giao dịch ký số Bên A nào gắn với phiếu soạn trong các dòng đã chọn.'))

@@ -76,7 +76,7 @@
                             confirm="Bạn có chắc chắn muốn phê duyệt đồng loạt các phiếu soạn đang ở lượt duyệt của bạn không?"/>
                     <button name="action_create_official_contract_batch" type="object"
                             string="Tạo hợp đồng hàng loạt"
-                            groups="th_collaborator.th_role_collaborator_legal"
+                            groups="th_collaborator.th_role_collaborator_manager"
                             confirm="Bạn có chắc chắn muốn tạo Hợp đồng chính thức cho các phiếu soạn đã chọn không?"/>
                 </header>
                 <field name="th_code"/>
@@ -150,7 +150,7 @@
                     <!-- Tạo hợp đồng chính thức -->
                     <button name="action_create_official_contract" type="object" string="Tạo hợp đồng"
                             class="btn-primary" icon="fa-file-text-o"
-                            groups="th_collaborator.th_role_collaborator_legal"
+                            groups="th_collaborator.th_role_collaborator_manager"
                             attrs="{'invisible': [('state', '!=', 'approved')]}"
                             confirm="Bạn có chắc chắn muốn tạo bản ghi Hợp đồng chính thức từ phiếu soạn này không?"/>
 

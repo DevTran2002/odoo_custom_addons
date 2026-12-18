@@ -10,12 +10,12 @@
                 <field name="th_ready_to_create_contract_count" invisible="1"/>
                 <button name="action_smartca_sign_company_batch" type="object"
                         string="Ký số Bên A cả đợt" class="oe_highlight" icon="fa-pencil-square-o"
-                        groups="th_collaborator.th_role_collaborator_legal"
+                        groups="th_collaborator.th_role_collaborator_manager"
                         attrs="{'invisible': [('th_ready_to_sign_count', '=', 0)]}"
                         confirm="Đẩy toàn bộ phiếu soạn đã duyệt Cấp 3 trong đợt vào hàng đợi ký số eSeal Bên A?"/>
                 <button name="action_create_official_contracts_batch" type="object"
                         string="Tạo HĐ chính thức cả đợt" class="btn-primary" icon="fa-file-text-o"
-                        groups="th_collaborator.th_role_collaborator_legal"
+                        groups="th_collaborator.th_role_collaborator_manager"
                         attrs="{'invisible': [('th_ready_to_create_contract_count', '=', 0)]}"
                         confirm="Tạo Hợp đồng chính thức cho các phiếu soạn đã ký số Bên A trong đợt?"/>
             </xpath>

@@ -49,9 +49,7 @@
                                options="{'no_create': True}"
                                placeholder="Chọn Ban Giám đốc có quyền phê duyệt Cấp 3..."/>
                     </group>
-                    <group string="Ghi chú &amp; Hướng dẫn">
-                        <field name="th_note" nolabel="1" placeholder="Nhập ghi chú hoặc quy định phê duyệt nội bộ..."/>
-                    </group>
+                        <field name="th_note" placeholder="Nhập ghi chú hoặc quy định phê duyệt nội bộ..."/>
                 </sheet>
                 <div class="oe_chatter">
                     <field name="message_follower_ids"/>
