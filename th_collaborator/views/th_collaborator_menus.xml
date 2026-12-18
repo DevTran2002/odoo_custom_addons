@@ -23,7 +23,7 @@
         <field name="parent_id" ref="th_collaborator_root_menu"/>
         <field name="action" ref="th_collaborator_contract_template_action"/>
         <field name="sequence" eval="25"/>
-        <field name="groups_id" eval="[(6, 0, [ref('th_collaborator.th_role_collaborator_officer')])]"/>
+        <field name="groups_id" eval="[(6, 0, [ref('th_collaborator.th_role_collaborator_officer'), ref('th_collaborator.th_role_collaborator_legal')])]"/>
     </record>
 
     <menuitem id="th_collaborator_upload_wizard_menu" name="Upload hợp đồng" parent="th_collaborator_root_menu"

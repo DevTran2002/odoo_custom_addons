@@ -10,27 +10,27 @@
     </record>
     <record id="th_role_collaborator_department" model="res.groups">
         <field name="name">Nhân viên phòng ban</field>
-        <field name="category_id" ref="th_module_category_collaborator"/>
+        <field name="category_id" ref="base.module_category_hidden"/>
         <field name="implied_ids" eval="[(6, 0, [ref('th_access_collaborator_user')])]"/>
     </record>
     <record id="th_role_collaborator_officer" model="res.groups">
         <field name="name">Nhân viên hợp đồng</field>
-        <field name="category_id" ref="th_module_category_collaborator"/>
+        <field name="category_id" ref="base.module_category_hidden"/>
         <field name="implied_ids" eval="[(6, 0, [ref('th_role_collaborator_department')])]"/>
     </record>
     <record id="th_role_collaborator_legal" model="res.groups">
         <field name="name">Nhân viên pháp chế</field>
-        <field name="category_id" ref="th_module_category_collaborator"/>
-        <field name="implied_ids" eval="[(6, 0, [ref('th_role_collaborator_officer')])]"/>
+        <field name="category_id" ref="base.module_category_hidden"/>
+        <field name="implied_ids" eval="[(6, 0, [ref('th_access_collaborator_user')])]"/>
     </record>
     <record id="th_role_collaborator_manager" model="res.groups">
         <field name="name">Quản lý hợp đồng</field>
-        <field name="category_id" ref="th_module_category_collaborator"/>
-        <field name="implied_ids" eval="[(6, 0, [ref('th_role_collaborator_legal'), ref('mail.group_mail_template_editor')])]"/>
+        <field name="category_id" ref="base.module_category_hidden"/>
+        <field name="implied_ids" eval="[(6, 0, [ref('th_role_collaborator_officer'), ref('th_role_collaborator_legal'), ref('mail.group_mail_template_editor')])]"/>
     </record>
     <record id="th_role_collaborator_admin" model="res.groups">
         <field name="name">Quản trị viên</field>
-        <field name="category_id" ref="th_module_category_collaborator"/>
+        <field name="category_id" ref="base.module_category_hidden"/>
         <field name="implied_ids" eval="[(6, 0, [ref('th_role_collaborator_manager')])]"/>
         <field name="users" eval="[(4, ref('base.user_root')), (4, ref('base.user_admin'))]"/>
     </record>

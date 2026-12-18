@@ -36,6 +36,7 @@
         'wizard/th_collaborator_add_to_batch_wizard_views.xml',
         'views/th_collaborator_mail_sent_views.xml',
         'views/res_config_settings_views.xml',
+        'views/res_users_views.xml',
         'views/th_collaborator_menus.xml',
     ],
     'assets': {
