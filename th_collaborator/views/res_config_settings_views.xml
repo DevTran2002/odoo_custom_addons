@@ -16,7 +16,7 @@
                             <div class="o_setting_right_pane">
                                 <span class="o_form_label">Mẫu email mời ký hợp đồng</span>
                                 <div class="text-muted">
-                                    Mẫu email phát hành gửi cho CTV kèm liên kết tải lên hợp đồng trực tuyến.
+                                    Mẫu email gửi cho CTV để mời hoàn thiện hoặc ký số hợp đồng trực tuyến.
                                 </div>
                                 <div class="content-group mt8">
                                     <field name="th_contract_mail_template_id" class="w-100" options="{'no_create': True}"/>
@@ -44,37 +44,72 @@
                                 </div>
                             </div>
                         </div>
-
-                        <div class="col-12 col-lg-6 o_setting_box">
-                            <div class="o_setting_left_pane"/>
-                            <div class="o_setting_right_pane">
-                                <span class="o_form_label">Mẫu email gửi trả bản hoàn tất</span>
-                                <div class="text-muted">
-                                    Mẫu email gửi trả bản hợp đồng đủ 2 chữ ký cho CTV sau khi hoàn tất.
-                                </div>
-                                <div class="content-group mt8">
-                                    <field name="th_contract_final_mail_template_id" class="w-100" options="{'no_create': True}"/>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="col-12 col-lg-6 o_setting_box">
-                            <div class="o_setting_left_pane"/>
-                            <div class="o_setting_right_pane">
-                                <span class="o_form_label">Danh sách tất cả mẫu email</span>
-                                <div class="text-muted">
-                                    Xem và tùy biến toàn bộ các mẫu email áp dụng cho Hợp đồng CTV.
-                                </div>
-                                <div class="mt8">
-                                    <button name="action_open_all_collaborator_mail_templates" type="object"
-                                            string="Quản lý danh sách mẫu email" icon="fa-list" class="btn-secondary"/>
-                                </div>
-                            </div>
-                        </div>
                     </div>
                 </div>
             </xpath>
         </field>
+    </record>
+
+    <!-- Giao diện Thiết lập Hợp đồng CTV cho Quản lý hợp đồng -->
+    <record id="th_collaborator_settings_view_form" model="ir.ui.view">
+        <field name="name">th.collaborator.settings.view.form</field>
+        <field name="model">th.collaborator.settings</field>
+        <field name="arch" type="xml">
+            <form string="Thiết lập Hợp đồng CTV" create="0" delete="0">
+                <header>
+                    <button name="action_save_settings" type="object" string="Lưu thiết lập" class="oe_highlight"/>
+                </header>
+                <sheet>
+                    <div class="app_settings_block" name="collaborator_settings_root">
+                        <h2>Cấu hình Email Hợp đồng Cộng tác viên</h2>
+                        <div class="row mt16 o_settings_container" name="collaborator_mail_settings">
+                            <div class="col-12 col-lg-6 o_setting_box">
+                                <div class="o_setting_left_pane"/>
+                                <div class="o_setting_right_pane">
+                                    <span class="o_form_label">Mẫu email mời ký hợp đồng</span>
+                                    <div class="text-muted">
+                                        Mẫu email gửi cho CTV để mời hoàn thiện hoặc ký số hợp đồng trực tuyến.
+                                    </div>
+                                    <div class="content-group mt8">
+                                        <field name="th_contract_mail_template_id" class="w-100" options="{'no_create': True}"/>
+                                        <div class="mt4">
+                                            <button name="action_open_contract_mail_template" type="object"
+                                                    string="Chỉnh sửa nội dung mẫu email này" icon="fa-arrow-right" class="btn-link p-0"/>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-lg-6 o_setting_box">
+                                <div class="o_setting_left_pane"/>
+                                <div class="o_setting_right_pane">
+                                    <span class="o_form_label">Mẫu email nhắc nhở nộp hợp đồng</span>
+                                    <div class="text-muted">
+                                        Mẫu email tự động gửi khi hợp đồng đang thực hiện gần đến hạn hoặc quá hạn nộp.
+                                    </div>
+                                    <div class="content-group mt8">
+                                        <field name="th_contract_reminder_mail_template_id" class="w-100" options="{'no_create': True}"/>
+                                        <div class="mt4">
+                                            <button name="action_open_contract_reminder_mail_template" type="object"
+                                                    string="Chỉnh sửa nội dung mẫu email này" icon="fa-arrow-right" class="btn-link p-0"/>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- Action mở màn hình Thiết lập phân hệ Hợp đồng CTV cho Quản lý hợp đồng -->
+    <record id="th_collaborator_settings_manager_action" model="ir.actions.act_window">
+        <field name="name">Thiết lập Hợp đồng CTV</field>
+        <field name="type">ir.actions.act_window</field>
+        <field name="res_model">th.collaborator.settings</field>
+        <field name="view_mode">form</field>
+        <field name="target">current</field>
     </record>
 
     <!-- Action mở màn hình Thiết lập phân hệ Hợp đồng CTV -->

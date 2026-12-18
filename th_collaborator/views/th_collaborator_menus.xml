@@ -30,18 +30,38 @@
               action="th_collaborator_upload_wizard_action" sequence="30"
               groups="th_collaborator.th_role_collaborator_officer"/>
 
-    <menuitem id="th_collaborator_config_menu" name="Cấu hình" parent="th_collaborator_root_menu" sequence="90"
-              groups="th_collaborator.th_role_collaborator_manager"/>
-    <menuitem id="th_collaborator_settings_menu" name="Thiết lập" parent="th_collaborator_config_menu"
-              action="th_collaborator_config_settings_action" sequence="5"
-              groups="base.group_system"/>
-    <menuitem id="th_collaborator_mail_template_menu" name="Mẫu email" parent="th_collaborator_config_menu"
-              action="th_collaborator_mail_template_action" sequence="15"
-              groups="th_collaborator.th_role_collaborator_manager"/>
-    <menuitem id="th_collaborator_contract_type_menu" name="Loại hợp đồng" parent="th_collaborator_config_menu"
-              action="th_collaborator_contract_type_action" sequence="20"
-              groups="th_collaborator.th_role_collaborator_manager"/>
-    <menuitem id="th_collaborator_approval_config_menu" name="Phê duyệt theo phòng ban" parent="th_collaborator_config_menu"
-              action="th_collaborator_approval_config_action" sequence="22"
-              groups="th_collaborator.th_role_collaborator_manager"/>
+    <record id="th_collaborator_config_menu" model="ir.ui.menu">
+        <field name="name">Cấu hình</field>
+        <field name="parent_id" ref="th_collaborator_root_menu"/>
+        <field name="sequence" eval="90"/>
+        <field name="groups_id" eval="[(6, 0, [ref('th_collaborator.th_role_collaborator_manager')])]"/>
+    </record>
+    <record id="th_collaborator_settings_menu" model="ir.ui.menu">
+        <field name="name">Thiết lập</field>
+        <field name="parent_id" ref="th_collaborator_config_menu"/>
+        <field name="action" ref="th_collaborator_settings_manager_action"/>
+        <field name="sequence" eval="5"/>
+        <field name="groups_id" eval="[(6, 0, [ref('th_collaborator.th_role_collaborator_manager')])]"/>
+    </record>
+    <record id="th_collaborator_mail_template_menu" model="ir.ui.menu">
+        <field name="name">Mẫu email</field>
+        <field name="parent_id" ref="th_collaborator_config_menu"/>
+        <field name="action" ref="th_collaborator_mail_template_action"/>
+        <field name="sequence" eval="15"/>
+        <field name="groups_id" eval="[(6, 0, [ref('th_collaborator.th_role_collaborator_manager')])]"/>
+    </record>
+    <record id="th_collaborator_contract_type_menu" model="ir.ui.menu">
+        <field name="name">Loại hợp đồng</field>
+        <field name="parent_id" ref="th_collaborator_config_menu"/>
+        <field name="action" ref="th_collaborator_contract_type_action"/>
+        <field name="sequence" eval="20"/>
+        <field name="groups_id" eval="[(6, 0, [ref('th_collaborator.th_role_collaborator_manager')])]"/>
+    </record>
+    <record id="th_collaborator_approval_config_menu" model="ir.ui.menu">
+        <field name="name">Phê duyệt theo phòng ban</field>
+        <field name="parent_id" ref="th_collaborator_config_menu"/>
+        <field name="action" ref="th_collaborator_approval_config_action"/>
+        <field name="sequence" eval="22"/>
+        <field name="groups_id" eval="[(6, 0, [ref('th_collaborator.th_role_collaborator_manager')])]"/>
+    </record>
 </odoo>

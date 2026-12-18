@@ -108,9 +108,9 @@ class ThCollaboratorSmartCAConfig(models.Model):
     th_auto_create_contract_after_sign = fields.Boolean(
         string='Tự động tạo Hợp đồng sau khi ký số Bên A', default=False, tracking=True)
     th_auto_send_mail_after_company_sign = fields.Boolean(
-        string='Tự động gửi email mời CTV ký sau khi công ty ký xong', default=True, tracking=True)
+        string='Tự động gửi email mời CTV ký sau khi công ty ký xong', default=False, tracking=True)
     th_auto_close_after_ctv_sign = fields.Boolean(
-        string='Tự động hoàn tất hợp đồng và gửi mail khi đủ 2 chữ ký', default=True, tracking=True)
+        string='Tự động hoàn tất hợp đồng khi đủ 2 chữ ký', default=False, tracking=True)
 
     th_default_sign_a_page = fields.Integer(
         string='Trang dự phòng Bên A (-1 = trang cuối)', default=-1)
@@ -275,8 +275,8 @@ class ThCollaboratorSmartCAConfig(models.Model):
         raw = self.env['ir.config_parameter'].sudo().get_param(param_key, default=None)
         if raw is None:
             if config and fallback_field:
-                return bool(getattr(config, fallback_field, True))
-            return True
+                return bool(getattr(config, fallback_field, False))
+            return param_key == 'th_collaborator_smartca.auto_sign_on_approve'
         return str(raw).strip().lower() in ('1', 'true', 'yes', 'on')
 
     def _check_system_admin_rights(self):

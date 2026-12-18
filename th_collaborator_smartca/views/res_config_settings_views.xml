@@ -52,20 +52,67 @@
                         <div class="o_setting_right_pane">
                             <label for="th_smartca_auto_close_after_ctv_sign"/>
                             <div class="text-muted">
-                                Đóng hợp đồng sang trạng thái Hoàn tất và gửi bản hoàn chỉnh qua email sau khi đủ 2 chữ ký.
+                                Đóng hợp đồng sang trạng thái Hoàn tất ngay sau khi đủ 2 chữ ký.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="th_collaborator_settings_view_form_inherit_smartca" model="ir.ui.view">
+        <field name="name">th.collaborator.settings.view.form.inherit.smartca</field>
+        <field name="model">th.collaborator.settings</field>
+        <field name="inherit_id" ref="th_collaborator.th_collaborator_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='collaborator_settings_root']" position="inside">
+                <h2 class="mt24">Tự động hóa ký số Hợp đồng CTV</h2>
+                <div class="row mt16 o_settings_container" name="collaborator_smartca_automation_settings">
+                    <div class="col-12 col-lg-6 o_setting_box">
+                        <div class="o_setting_left_pane">
+                            <field name="th_smartca_auto_sign_on_approve"/>
+                        </div>
+                        <div class="o_setting_right_pane">
+                            <label for="th_smartca_auto_sign_on_approve"/>
+                            <div class="text-muted">
+                                Đẩy phiếu soạn vào hàng đợi ký số Bên A ngay sau khi hoàn tất duyệt 3 cấp.
                             </div>
                         </div>
                     </div>
 
                     <div class="col-12 col-lg-6 o_setting_box">
-                        <div class="o_setting_left_pane"/>
+                        <div class="o_setting_left_pane">
+                            <field name="th_smartca_auto_create_contract_after_sign"/>
+                        </div>
                         <div class="o_setting_right_pane">
-                            <span class="o_form_label">Mẫu email mời ký số SmartCA</span>
+                            <label for="th_smartca_auto_create_contract_after_sign"/>
                             <div class="text-muted">
-                                Mẫu email gửi đường link ký số SmartCA cho CTV sau khi doanh nghiệp ký số Bên A thành công.
+                                Tự động chuyển sang tạo Hợp đồng chính thức ngay sau khi phiếu soạn ký số Bên A thành công.
                             </div>
-                            <div class="content-group mt8">
-                                <field name="th_smartca_invite_mail_template_id" class="w-100" options="{'no_create': True}"/>
+                        </div>
+                    </div>
+
+                    <div class="col-12 col-lg-6 o_setting_box">
+                        <div class="o_setting_left_pane">
+                            <field name="th_smartca_auto_send_mail_after_company_sign"/>
+                        </div>
+                        <div class="o_setting_right_pane">
+                            <label for="th_smartca_auto_send_mail_after_company_sign"/>
+                            <div class="text-muted">
+                                Tự động gửi email mời cộng tác viên ký số ngay khi Hợp đồng đã ký Bên A được tạo.
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-12 col-lg-6 o_setting_box">
+                        <div class="o_setting_left_pane">
+                            <field name="th_smartca_auto_close_after_ctv_sign"/>
+                        </div>
+                        <div class="o_setting_right_pane">
+                            <label for="th_smartca_auto_close_after_ctv_sign"/>
+                            <div class="text-muted">
+                                Đóng hợp đồng sang trạng thái Hoàn tất ngay sau khi đủ 2 chữ ký.
                             </div>
                         </div>
                     </div>

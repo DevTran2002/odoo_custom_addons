@@ -804,10 +804,7 @@ class ThCollaboratorSignTransaction(models.Model):
         if not contract.th_completion_deadline:
             contract.write({'th_completion_deadline': contract.date_end or (fields.Date.context_today(contract) + timedelta(days=7))})
 
-        template = contract._get_mail_template_from_param(
-            'th_collaborator_smartca.invite_mail_template_id',
-            'th_collaborator_smartca.th_smartca_invite_mail_template',
-        ) or contract._get_contract_mail_template()
+        template = contract._get_contract_mail_template()
         if not template or not contract.th_email or not contract.user_id.email:
             err_msg = _('Không thể tự động gửi email mời ký SmartCA do thiếu thông tin email hoặc mẫu thư.')
             contract.write({'state': 'mail_error', 'th_mail_error': err_msg})
@@ -958,19 +955,8 @@ class ThCollaboratorSignTransaction(models.Model):
             fallback_field='th_auto_close_after_ctv_sign',
         )
         if config and auto_close and contract.state not in ('close', 'cancel'):
-            if contract.th_email and contract.th_final_attachment_id:
-                try:
-                    with self.env.cr.savepoint():
-                        contract.th_action_send_final_contract_mail()
-                except Exception as exc:
-                    _logger.warning(
-                        'Lưu chữ ký CTV thành công nhưng gửi email hoàn tất HĐ %s thất bại: %s',
-                        contract.id, th_crypto_helper.sanitize_log_text(str(exc), max_len=300),
-                    )
-                    contract.write({'state': 'close'})
-                    contract.message_post(body=_('Đã chốt Hoàn tất hợp đồng nhưng gửi email bản hoàn tất cho CTV thất bại.'))
-            else:
-                contract.write({'state': 'close'})
+            contract.write({'state': 'close'})
+            contract.message_post(body=_('Đã tự động chốt Hoàn tất hợp đồng sau khi đủ 2 chữ ký.'))
 
     def _th_verify_and_finalize_ctv_tx(self, confirm_method='webhook'):
         """Khóa advisory lock, gọi ngược API /status xác minh kết quả từ VNPT rồi nhúng PDF hoặc cập nhật từ chối/hết hạn."""
