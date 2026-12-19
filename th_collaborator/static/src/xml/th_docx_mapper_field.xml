@@ -8,11 +8,14 @@
         </div>
         <div t-else=""
              t-attf-class="th_docx_para {{ state.hoverParaKey === para.para_key ? 'th_docx_drop_hover' : '' }} {{ state.activeCursor and state.activeCursor.para_key === para.para_key ? 'th_docx_cursor_active' : '' }}"
-             t-att-style="'text-align: ' + para.align + ';'"
+             t-att-style="'text-align: ' + para.align + ';' + ((para.list_prefix and (para.align === 'left' || para.align === 'justify')) ? ((para.list_padding_left_pt ? 'padding-left:' + para.list_padding_left_pt + 'pt;' : '') + (para.list_text_indent_pt ? 'text-indent:' + para.list_text_indent_pt + 'pt;' : '')) : '')"
              t-att-data-para-key="para.para_key"
              t-on-click="(ev) => this.onParaClick(ev, para)"
              t-on-dragover="(ev) => this.onParaDragOver(ev, para)"
              t-on-drop="(ev) => this.onParaDrop(ev, para)">
+            <span t-if="para.list_prefix"
+                  class="th_docx_list_prefix"
+                  t-att-style="(para.list_prefix_bold ? 'font-weight:bold;' : '') + (para.list_prefix_italic ? 'font-style:italic;' : '') + (para.list_prefix_underline ? 'text-decoration:underline;' : '')"><t t-esc="para.list_prefix"/><t t-if="para.list_suffix" t-esc="para.list_suffix"/></span>
             <t t-foreach="getParagraphSegments(para)" t-as="seg" t-key="seg.key">
                 <t t-if="seg.kind === 'text'">
                     <span class="th_docx_text_seg"

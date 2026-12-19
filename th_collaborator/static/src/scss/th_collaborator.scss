@@ -212,6 +212,11 @@
             background-color: #fef9c3;
             outline: 1px solid #eab308;
         }
+
+        .th_docx_list_prefix {
+            user-select: none;
+            padding-right: 3px;
+        }
     }
 
     .th_docx_table {

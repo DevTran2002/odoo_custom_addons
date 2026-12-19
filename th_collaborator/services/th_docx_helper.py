@@ -256,10 +256,440 @@ def render_docx_template(docx_bytes, context_vals):
     return out.getvalue()
 
 
-def _render_paragraph_html(paragraph):
-    """Chuyển một đoạn văn bản Word sang thẻ HTML giữ nguyên căn lề, chữ đậm/nghiêng và khoảng trắng/tab."""
+_BULLET_CHAR_MAP = {
+    '\uf0b7': '•',
+    '\uf0a7': '▪',
+    '\uf071': '❑',
+    '\uf0d8': '➢',
+    '\uf0fc': '✓',
+    '\uf076': '❖',
+    '\uf0a8': '♦',
+    '\uf06e': '■',
+    '\uf0e0': '➔',
+    'o': '◦',
+}
+
+
+def _xml_val(el, attr='w:val'):
+    """Lấy giá trị thuộc tính XML theo namespace WordProcessingML nếu phần tử tồn tại."""
+    if el is None:
+        return None
+    return el.get(qn(attr))
+
+
+def _xml_flag(el):
+    """Đọc giá trị boolean từ thẻ cờ OOXML (như w:b, w:i, w:isLgl)."""
+    if el is None:
+        return None
+    val = el.get(qn('w:val'))
+    if val is None:
+        return True
+    return str(val).strip().lower() not in ('0', 'false', 'off', 'none')
+
+
+def _to_int(val, default=None):
+    """Chuyển đổi an toàn chuỗi XML sang số nguyên."""
+    if val is None:
+        return default
+    try:
+        return int(val)
+    except (ValueError, TypeError):
+        return default
+
+
+def _to_roman(num, upper=True):
+    """Quy đổi số nguyên dương sang chữ số La Mã chuẩn."""
+    if num <= 0 or num >= 4000:
+        return str(num)
+    table = (
+        (1000, 'M'), (900, 'CM'), (500, 'D'), (400, 'CD'),
+        (100, 'C'), (90, 'XC'), (50, 'L'), (40, 'XL'),
+        (10, 'X'), (9, 'IX'), (5, 'V'), (4, 'IV'), (1, 'I'),
+    )
+    res = []
+    rem = num
+    for val, sym in table:
+        while rem >= val:
+            res.append(sym)
+            rem -= val
+    out = ''.join(res)
+    return out if upper else out.lower()
+
+
+def _to_alpha(num, upper=True):
+    """Quy đổi số nguyên dương sang ký tự chữ cái theo quy ước đánh số của Word."""
+    if num <= 0:
+        return str(num)
+    base = ord('A') if upper else ord('a')
+    idx = (num - 1) % 26
+    repeat = ((num - 1) // 26) + 1
+    return chr(base + idx) * repeat
+
+
+def _format_number_value(val, num_fmt):
+    """Định dạng giá trị bộ đếm theo kiểu đánh số numFmt của OOXML."""
+    if num_fmt == 'none':
+        return ''
+    if num_fmt == 'decimalZero':
+        return f'{val:02d}'
+    if num_fmt == 'upperRoman':
+        return _to_roman(val, upper=True)
+    if num_fmt == 'lowerRoman':
+        return _to_roman(val, upper=False)
+    if num_fmt == 'upperLetter':
+        return _to_alpha(val, upper=True)
+    if num_fmt == 'lowerLetter':
+        return _to_alpha(val, upper=False)
+    if num_fmt == 'ordinal':
+        mod100 = val % 100
+        if 11 <= mod100 <= 13:
+            suffix = 'th'
+        else:
+            suffix = {1: 'st', 2: 'nd', 3: 'rd'}.get(val % 10, 'th')
+        return f'{val}{suffix}'
+    return str(val)
+
+
+def _normalize_bullet_text(lvl_text):
+    """Chuẩn hóa ký tự bullet từ bảng mã Symbol/Wingdings sang Unicode hiển thị chuẩn trên web và PDF."""
+    if not lvl_text:
+        return '•'
+    mapped = []
+    for ch in lvl_text:
+        if ch in _BULLET_CHAR_MAP:
+            mapped.append(_BULLET_CHAR_MAP[ch])
+        elif 0xF000 <= ord(ch) <= 0xF8FF:
+            mapped.append('•')
+        else:
+            mapped.append(ch)
+    return ''.join(mapped)
+
+
+def _parse_rpr_formatting(rpr_el):
+    """Trích xuất thuộc tính đậm, nghiêng, gạch chân và cỡ chữ từ thẻ w:rPr."""
+    if rpr_el is None:
+        return {'bold': None, 'italic': None, 'underline': None, 'size_pt': None}
+    u_el = rpr_el.find(qn('w:u'))
+    underline = None
+    if u_el is not None:
+        u_val = (_xml_val(u_el) or 'single').lower()
+        underline = u_val not in ('none', '0', 'false')
+    sz_val = _to_int(_xml_val(rpr_el.find(qn('w:sz'))))
+    return {
+        'bold': _xml_flag(rpr_el.find(qn('w:b'))),
+        'italic': _xml_flag(rpr_el.find(qn('w:i'))),
+        'underline': underline,
+        'size_pt': round(sz_val / 2.0, 1) if sz_val else None,
+    }
+
+
+def _parse_ind_twips(ppr_el):
+    """Đọc các thông số thụt lề (left, hanging, firstLine) tính bằng twips từ thẻ w:pPr."""
+    if ppr_el is None:
+        return {'left': None, 'hanging': None, 'firstLine': None}
+    ind_el = ppr_el.find(qn('w:ind'))
+    if ind_el is None:
+        return {'left': None, 'hanging': None, 'firstLine': None}
+    left = _to_int(_xml_val(ind_el, 'w:left'))
+    if left is None:
+        left = _to_int(_xml_val(ind_el, 'w:start'))
+    return {
+        'left': left,
+        'hanging': _to_int(_xml_val(ind_el, 'w:hanging')),
+        'firstLine': _to_int(_xml_val(ind_el, 'w:firstLine')),
+    }
+
+
+class _DocxNumberingResolver:
+    """Bộ phân giải đánh số đầu mục tự động (w:numPr, numbering.xml và styles.xml) theo chuẩn OOXML."""
+
+    def __init__(self, doc):
+        """Khởi tạo bảng tra style, cấu trúc abstractNum/num và bộ đếm theo từng numId."""
+        self.styles = {}
+        self.abstract_nums = {}
+        self.nums = {}
+        self.pstyle_to_num_level = {}
+        self.counters = {}
+        self._load_styles(doc)
+        self._load_numbering(doc)
+
+    def _find_part_root(self, doc, rel_suffix):
+        """Tìm phần tử XML gốc của một part phụ trợ (styles/numbering) mà không tạo mới quan hệ trong tệp."""
+        for rel in doc.part.rels.values():
+            if rel.reltype.endswith(rel_suffix):
+                return rel.target_part.element
+        return None
+
+    def _load_styles(self, doc):
+        """Đọc thông tin kế thừa, numPr, rPr và thụt lề từ word/styles.xml."""
+        root = self._find_part_root(doc, '/styles')
+        if root is None:
+            return
+        for st_el in root.findall(qn('w:style')):
+            if st_el.get(qn('w:type')) != 'paragraph':
+                continue
+            style_id = st_el.get(qn('w:styleId'))
+            if not style_id:
+                continue
+            ppr = st_el.find(qn('w:pPr'))
+            num_pr = ppr.find(qn('w:numPr')) if ppr is not None else None
+            num_id = _xml_val(num_pr.find(qn('w:numId'))) if num_pr is not None else None
+            ilvl = _to_int(_xml_val(num_pr.find(qn('w:ilvl')))) if num_pr is not None else None
+            self.styles[style_id] = {
+                'basedOn': _xml_val(st_el.find(qn('w:basedOn'))),
+                'numId': num_id,
+                'ilvl': ilvl,
+                'rPr': _parse_rpr_formatting(st_el.find(qn('w:rPr'))),
+                'ind': _parse_ind_twips(ppr),
+            }
+
+    def _parse_level(self, lvl_el):
+        """Phân tích cấu hình của một cấp đánh số w:lvl trong numbering.xml."""
+        ilvl = _to_int(lvl_el.get(qn('w:ilvl')), 0)
+        ppr = lvl_el.find(qn('w:pPr'))
+        lvl_txt_el = lvl_el.find(qn('w:lvlText'))
+        lvl_text = _xml_val(lvl_txt_el)
+        if lvl_text is None or (lvl_txt_el is not None and _xml_val(lvl_txt_el, 'w:null') in ('1', 'true')):
+            lvl_text = ''
+        return ilvl, {
+            'start': _to_int(_xml_val(lvl_el.find(qn('w:start'))), 1),
+            'numFmt': _xml_val(lvl_el.find(qn('w:numFmt'))) or 'decimal',
+            'lvlText': lvl_text,
+            'suff': _xml_val(lvl_el.find(qn('w:suff'))) or 'tab',
+            'lvlRestart': _to_int(_xml_val(lvl_el.find(qn('w:lvlRestart')))),
+            'isLgl': bool(_xml_flag(lvl_el.find(qn('w:isLgl')))),
+            'pStyle': _xml_val(lvl_el.find(qn('w:pStyle'))),
+            'rPr': _parse_rpr_formatting(lvl_el.find(qn('w:rPr'))),
+            'ind': _parse_ind_twips(ppr),
+        }
+
+    def _load_numbering(self, doc):
+        """Đọc các định nghĩa abstractNum, num và lvlOverride từ word/numbering.xml."""
+        root = self._find_part_root(doc, '/numbering')
+        if root is None:
+            return
+        style_linked_abstracts = {}
+        for an_el in root.findall(qn('w:abstractNum')):
+            aid = an_el.get(qn('w:abstractNumId'))
+            if aid is None:
+                continue
+            levels = {}
+            for lvl_el in an_el.findall(qn('w:lvl')):
+                ilvl, lvl_def = self._parse_level(lvl_el)
+                levels[ilvl] = lvl_def
+            style_link = _xml_val(an_el.find(qn('w:styleLink')))
+            num_style_link = _xml_val(an_el.find(qn('w:numStyleLink')))
+            self.abstract_nums[aid] = {
+                'levels': levels,
+                'numStyleLink': num_style_link,
+            }
+            if style_link:
+                style_linked_abstracts[style_link] = aid
+
+        for aid, an_data in self.abstract_nums.items():
+            if not an_data['levels'] and an_data['numStyleLink']:
+                target_aid = style_linked_abstracts.get(an_data['numStyleLink'])
+                if target_aid and target_aid in self.abstract_nums:
+                    an_data['levels'] = deepcopy(self.abstract_nums[target_aid]['levels'])
+
+        for num_el in root.findall(qn('w:num')):
+            num_id = num_el.get(qn('w:numId'))
+            aid = _xml_val(num_el.find(qn('w:abstractNumId')))
+            if not num_id or aid is None or aid not in self.abstract_nums:
+                continue
+            levels = deepcopy(self.abstract_nums[aid]['levels'])
+            for ov_el in num_el.findall(qn('w:lvlOverride')):
+                ov_ilvl = _to_int(ov_el.get(qn('w:ilvl')))
+                if ov_ilvl is None:
+                    continue
+                lvl_el = ov_el.find(qn('w:lvl'))
+                if lvl_el is not None:
+                    _, lvl_def = self._parse_level(lvl_el)
+                    levels[ov_ilvl] = lvl_def
+                start_ov = _to_int(_xml_val(ov_el.find(qn('w:startOverride'))))
+                if start_ov is not None and ov_ilvl in levels:
+                    levels[ov_ilvl]['start'] = start_ov
+            self.nums[num_id] = levels
+            for ilvl, lvl_def in levels.items():
+                p_style = lvl_def.get('pStyle')
+                if p_style and p_style not in self.pstyle_to_num_level:
+                    self.pstyle_to_num_level[p_style] = (num_id, ilvl)
+
+    def _get_style_chain(self, style_id):
+        """Trả về chuỗi style kế thừa từ style hiện tại lên style gốc, tránh vòng lặp."""
+        chain = []
+        visited = set()
+        curr = style_id
+        while curr and curr not in visited and curr in self.styles:
+            visited.add(curr)
+            st = self.styles[curr]
+            chain.append(st)
+            curr = st.get('basedOn')
+        return chain
+
+    def _resolve_num_ref(self, p_el):
+        """Xác định cặp (numId, ilvl) và chuỗi style áp dụng cho một đoạn văn bản."""
+        ppr = p_el.find(qn('w:pPr'))
+        p_style_id = _xml_val(ppr.find(qn('w:pStyle'))) if ppr is not None else None
+        style_chain = self._get_style_chain(p_style_id)
+
+        num_pr = ppr.find(qn('w:numPr')) if ppr is not None else None
+        num_id = _xml_val(num_pr.find(qn('w:numId'))) if num_pr is not None else None
+        ilvl = _to_int(_xml_val(num_pr.find(qn('w:ilvl')))) if num_pr is not None else None
+
+        if num_id == '0':
+            return None, None, style_chain
+
+        for st in style_chain:
+            if num_id is None and st.get('numId') is not None:
+                if st['numId'] == '0':
+                    return None, None, style_chain
+                num_id = st['numId']
+            if ilvl is None and st.get('ilvl') is not None:
+                ilvl = st['ilvl']
+
+        if num_id is None and p_style_id in self.pstyle_to_num_level:
+            mapped_num_id, mapped_ilvl = self.pstyle_to_num_level[p_style_id]
+            num_id = mapped_num_id
+            if ilvl is None:
+                ilvl = mapped_ilvl
+
+        if not num_id or num_id == '0' or num_id not in self.nums:
+            return None, None, style_chain
+
+        return num_id, (ilvl if ilvl is not None else 0), style_chain
+
+    def _merge_prefix_formatting(self, level_def, p_el, style_chain, paragraph):
+        """Tổng hợp định dạng chữ của nhãn đầu mục theo thứ tự ưu tiên lvl -> pPr -> style -> runs."""
+        ppr = p_el.find(qn('w:pPr'))
+        p_rpr = _parse_rpr_formatting(ppr.find(qn('w:rPr')) if ppr is not None else None)
+        sources = [level_def['rPr'], p_rpr] + [st['rPr'] for st in style_chain]
+
+        result = {'bold': None, 'italic': None, 'underline': None, 'size_pt': None}
+        for key in result:
+            for src in sources:
+                if src.get(key) is not None:
+                    result[key] = src[key]
+                    break
+
+        if result['bold'] is None:
+            non_empty_runs = [r for r in paragraph.runs if (r.text or '').strip()]
+            if non_empty_runs and all(r.bold is True for r in non_empty_runs):
+                result['bold'] = True
+        return result
+
+    def _merge_indent_pt(self, level_def, p_el, style_chain):
+        """Tính khoảng thụt lề trái và thụt dòng treo theo đơn vị pt cho đoạn thuộc danh sách."""
+        ppr = p_el.find(qn('w:pPr'))
+        sources = [_parse_ind_twips(ppr)] + [st['ind'] for st in style_chain] + [level_def['ind']]
+        merged = {'left': None, 'hanging': None, 'firstLine': None}
+        for key in merged:
+            for src in sources:
+                if src.get(key) is not None:
+                    merged[key] = src[key]
+                    break
+
+        left_pt = round(merged['left'] / 20.0, 1) if merged['left'] is not None else 0.0
+        hanging_pt = round(merged['hanging'] / 20.0, 1) if merged['hanging'] is not None else 0.0
+        first_line_pt = round(merged['firstLine'] / 20.0, 1) if merged['firstLine'] is not None else 0.0
+
+        if hanging_pt > 0:
+            if left_pt < hanging_pt:
+                left_pt = hanging_pt
+            text_indent_pt = -hanging_pt
+        elif first_line_pt > 0:
+            text_indent_pt = first_line_pt
+        else:
+            text_indent_pt = 0.0
+
+        return left_pt, text_indent_pt
+
+    def resolve_paragraph(self, paragraph):
+        """Tính toán chuỗi nhãn đầu mục và định dạng hiển thị cho một đoạn văn bản theo đúng thứ tự duyệt."""
+        if not self.nums:
+            return None
+        p_el = paragraph._p
+        num_id, ilvl, style_chain = self._resolve_num_ref(p_el)
+        if num_id is None:
+            return None
+
+        levels = self.nums.get(num_id)
+        if not levels or ilvl not in levels:
+            return None
+
+        level_def = levels[ilvl]
+        num_counters = self.counters.setdefault(num_id, {})
+
+        if num_counters.get(ilvl) is None:
+            num_counters[ilvl] = level_def['start']
+        else:
+            num_counters[ilvl] += 1
+
+        for sub_lvl, sub_def in levels.items():
+            if sub_lvl <= ilvl:
+                continue
+            restart_lvl = sub_def.get('lvlRestart')
+            if restart_lvl == 0:
+                continue
+            if restart_lvl is None or ilvl < restart_lvl:
+                num_counters[sub_lvl] = None
+
+        if level_def['numFmt'] == 'bullet':
+            label_text = _normalize_bullet_text(level_def['lvlText'])
+        elif level_def['numFmt'] == 'none':
+            label_text = ''
+        else:
+            def _replace_token(match):
+                token_ilvl = int(match.group(1)) - 1
+                target_def = levels.get(token_ilvl)
+                if not target_def:
+                    return ''
+                if num_counters.get(token_ilvl) is None:
+                    num_counters[token_ilvl] = target_def['start']
+                val = num_counters[token_ilvl]
+                target_fmt = 'decimal' if (level_def['isLgl'] and token_ilvl != ilvl) else target_def['numFmt']
+                return _format_number_value(val, target_fmt)
+
+            label_text = re.sub(r'%([1-9])', _replace_token, level_def['lvlText'])
+
+        fmt = self._merge_prefix_formatting(level_def, p_el, style_chain, paragraph)
+        padding_left_pt, text_indent_pt = self._merge_indent_pt(level_def, p_el, style_chain)
+
+        return {
+            'text': label_text,
+            'suffix_kind': level_def['suff'],
+            'bold': bool(fmt['bold']),
+            'italic': bool(fmt['italic']),
+            'underline': bool(fmt['underline']),
+            'size_pt': fmt['size_pt'],
+            'padding_left_pt': padding_left_pt,
+            'text_indent_pt': text_indent_pt,
+        }
+
+
+def _render_paragraph_html(paragraph, numbering_info=None):
+    """Chuyển một đoạn văn bản Word sang thẻ HTML giữ căn lề, đánh số đầu mục, định dạng chữ và khoảng trắng/tab."""
     _merge_adjacent_runs(paragraph)
     align = _get_alignment_name(paragraph)
+
+    prefix_html = ''
+    if numbering_info and numbering_info.get('text'):
+        p_styles = []
+        if numbering_info.get('bold'):
+            p_styles.append('font-weight: bold')
+        if numbering_info.get('italic'):
+            p_styles.append('font-style: italic')
+        if numbering_info.get('underline'):
+            p_styles.append('text-decoration: underline')
+        if numbering_info.get('size_pt'):
+            p_styles.append(f'font-size: {numbering_info["size_pt"]}pt')
+        suffix_kind = numbering_info.get('suffix_kind') or 'tab'
+        suffix_space = ' ' if suffix_kind in ('space', 'tab') else ''
+        if suffix_kind == 'tab':
+            p_styles.append('padding-right: 4pt')
+        p_style_attr = f' style="{"; ".join(p_styles)}"' if p_styles else ''
+        prefix_html = f'<span{p_style_attr}>{html.escape(numbering_info["text"] + suffix_space)}</span>'
+
     run_parts = []
     for run in paragraph.runs:
         txt = (run.text or '').replace('[[TH_SIGN_A]]', '').replace('[[TH_SIGN_B]]', '')
@@ -277,11 +707,16 @@ def _render_paragraph_html(paragraph):
         style_attr = f' style="{"; ".join(styles)}"' if styles else ''
         run_parts.append(f'<span{style_attr}>{html.escape(txt)}</span>')
 
-    inner = ''.join(run_parts) if run_parts else '&nbsp;'
-    return (
-        f'<p style="margin: 3px 0; text-align: {align}; white-space: pre-wrap; tab-size: 6;">'
-        f'{inner}</p>'
-    )
+    inner = (prefix_html + ''.join(run_parts)) if (prefix_html or run_parts) else '&nbsp;'
+    para_styles = ['margin: 3px 0', f'text-align: {align}', 'white-space: pre-wrap', 'tab-size: 6']
+    if numbering_info and align in ('left', 'justify'):
+        pad_left = numbering_info.get('padding_left_pt') or 0.0
+        txt_indent = numbering_info.get('text_indent_pt') or 0.0
+        if pad_left > 0:
+            para_styles.append(f'padding-left: {pad_left}pt')
+        if txt_indent != 0:
+            para_styles.append(f'text-indent: {txt_indent}pt')
+    return f'<p style="{"; ".join(para_styles)};">{inner}</p>'
 
 
 def _table_has_visible_borders(tbl):
@@ -338,10 +773,11 @@ def strip_trailing_empty_html_paragraphs(html_str):
 
 
 def extract_docx_preview_html(docx_bytes):
-    """Trích xuất bản xem trước HTML giữ căn lề, định dạng chữ và trạng thái viền bảng từ tệp .docx."""
+    """Trích xuất bản xem trước HTML giữ căn lề, đánh số đầu mục, định dạng chữ và trạng thái viền bảng từ tệp .docx."""
     _require_docx_libs()
     _validate_docx_bytes(docx_bytes)
     doc = Document(io.BytesIO(docx_bytes))
+    numbering_resolver = _DocxNumberingResolver(doc)
     parts = [
         '<div style="font-family: \'Times New Roman\', serif; font-size: 13pt; line-height: 1.45; '
         'color: #000; background: #fff;">'
@@ -362,7 +798,8 @@ def extract_docx_preview_html(docx_bytes):
 
     for tag, child in body_children:
         if tag == 'p':
-            parts.append(_render_paragraph_html(p_by_el[child]))
+            p = p_by_el[child]
+            parts.append(_render_paragraph_html(p, numbering_resolver.resolve_paragraph(p)))
         elif tag == 'tbl':
             tbl = tbl_by_el[child]
             has_border = _table_has_visible_borders(tbl)
@@ -382,7 +819,10 @@ def extract_docx_preview_html(docx_bytes):
                     if cell._tc in seen_tcs:
                         continue
                     seen_tcs.add(cell._tc)
-                    cell_html = ''.join(_render_paragraph_html(cp) for cp in cell.paragraphs)
+                    cell_html = ''.join(
+                        _render_paragraph_html(cp, numbering_resolver.resolve_paragraph(cp))
+                        for cp in cell.paragraphs
+                    )
                     parts.append(
                         f'<td style="padding: 3px 6px; vertical-align: top; {td_border}">'
                         f'{cell_html or "&nbsp;"}</td>'
@@ -422,7 +862,7 @@ def _get_table_col_widths_pct(tbl):
     return [round(w * 100.0 / total, 2) for w in widths]
 
 
-def _serialize_paragraph(para_key, paragraph):
+def _serialize_paragraph(para_key, paragraph, numbering_info=None):
     """Chuyển một đoạn văn bản Word thành dữ liệu JSON phục vụ hiển thị và đặt thẻ tương tác."""
     _merge_adjacent_runs(paragraph)
     runs_data = []
@@ -440,12 +880,24 @@ def _serialize_paragraph(para_key, paragraph):
             'underline': bool(run.underline),
             'size_pt': size_pt,
         })
-    return {
+    data = {
         'para_key': para_key,
         'align': _get_alignment_name(paragraph),
         'text': paragraph.text or '',
         'runs': runs_data,
     }
+    if numbering_info and numbering_info.get('text'):
+        suffix_kind = numbering_info.get('suffix_kind') or 'tab'
+        data.update({
+            'list_prefix': numbering_info['text'],
+            'list_suffix': ' ' if suffix_kind in ('space', 'tab') else '',
+            'list_prefix_bold': bool(numbering_info.get('bold')),
+            'list_prefix_italic': bool(numbering_info.get('italic')),
+            'list_prefix_underline': bool(numbering_info.get('underline')),
+            'list_padding_left_pt': numbering_info.get('padding_left_pt') or 0.0,
+            'list_text_indent_pt': numbering_info.get('text_indent_pt') or 0.0,
+        })
+    return data
 
 
 def _find_signature_anchor_targets(doc):
@@ -487,6 +939,7 @@ def extract_docx_structure(docx_bytes):
     _require_docx_libs()
     _validate_docx_bytes(docx_bytes)
     doc = Document(io.BytesIO(docx_bytes))
+    numbering_resolver = _DocxNumberingResolver(doc)
     all_items = list(_iter_all_paragraphs(doc))
     para_key_by_el = {p._p: key for key, _lbl, p in all_items}
 
@@ -501,7 +954,7 @@ def extract_docx_structure(docx_bytes):
             p = p_by_el[child]
             p_key = para_key_by_el.get(p._p)
             if p_key:
-                blocks.append({'type': 'p', **_serialize_paragraph(p_key, p)})
+                blocks.append({'type': 'p', **_serialize_paragraph(p_key, p, numbering_resolver.resolve_paragraph(p))})
         elif tag == 'tbl' and child in tbl_by_el:
             tbl = tbl_by_el[child]
             rows_data = []
@@ -515,7 +968,7 @@ def extract_docx_structure(docx_bytes):
                     for cp in cell.paragraphs:
                         cp_key = para_key_by_el.get(cp._p)
                         if cp_key:
-                            cell_paras.append(_serialize_paragraph(cp_key, cp))
+                            cell_paras.append(_serialize_paragraph(cp_key, cp, numbering_resolver.resolve_paragraph(cp)))
                     row_cells.append({'paragraphs': cell_paras})
                 if row_cells:
                     rows_data.append(row_cells)
