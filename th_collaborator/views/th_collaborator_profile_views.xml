@@ -89,6 +89,8 @@
                         </button>
                     </div>
                     <field name="th_mail_failed_count" invisible="1"/>
+                    <field name="th_allowed_department_ids" invisible="1"/>
+                    <field name="th_allowed_user_ids" invisible="1"/>
                     <field name="th_portrait_image" widget="image" class="oe_avatar"
                            attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
                     <div class="oe_title">
@@ -109,6 +111,7 @@
                                    options="{'no_create': True, 'no_open': True, 'no_create_edit': True, 'color_field': 'th_color'}"
                                    attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
                             <field name="th_department_id"
+                                   domain="[('id', 'in', th_allowed_department_ids)]"
                                    options="{'no_create': True, 'no_open': True, 'no_create_edit': True}"
                                    attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
                             <field name="th_sequence" attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
@@ -120,6 +123,7 @@
                                    help="Email của người phụ trách để khi gửi hợp đồng sẽ được cc"
                                    attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>
                             <field name="user_id" string="Người phụ trách hợp đồng" required="1"
+                                   domain="[('id', 'in', th_allowed_user_ids)]"
                                    options="{'no_create': True, 'no_open': True, 'no_create_edit': True}"
                                    groups="th_collaborator.th_role_collaborator_manager"
                                    attrs="{'readonly': [('th_profile_level', '=', 'L4')]}"/>

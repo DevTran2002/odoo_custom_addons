@@ -40,7 +40,7 @@ class ThCollaboratorContract(models.Model):
         related='th_collaborator_id.user_id',
         store=True, readonly=True, index=True)
     th_department_id = fields.Many2one(
-        'hr.department', string='Phòng ban phụ trách',
+        'th.collaborator.department', string='Phòng ban phụ trách',
         related='th_collaborator_id.th_department_id',
         store=True, readonly=True, tracking=True)
     th_phone = fields.Char(

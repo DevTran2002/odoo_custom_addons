@@ -57,10 +57,10 @@
         <field name="sequence" eval="20"/>
         <field name="groups_id" eval="[(6, 0, [ref('th_collaborator.th_role_collaborator_manager')])]"/>
     </record>
-    <record id="th_collaborator_approval_config_menu" model="ir.ui.menu">
-        <field name="name">Phê duyệt theo phòng ban</field>
+    <record id="th_collaborator_department_menu" model="ir.ui.menu">
+        <field name="name">Cấu hình phòng ban &amp; phê duyệt</field>
         <field name="parent_id" ref="th_collaborator_config_menu"/>
-        <field name="action" ref="th_collaborator_approval_config_action"/>
+        <field name="action" ref="th_collaborator_department_action"/>
         <field name="sequence" eval="22"/>
         <field name="groups_id" eval="[(6, 0, [ref('th_collaborator.th_role_collaborator_manager')])]"/>
     </record>

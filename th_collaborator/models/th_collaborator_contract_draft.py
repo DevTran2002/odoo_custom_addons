@@ -28,7 +28,7 @@ class ThCollaboratorContractDraft(models.Model):
         'res.users', string='Người phụ trách',
         related='th_collaborator_id.user_id', store=True, readonly=True)
     th_department_id = fields.Many2one(
-        'hr.department', string='Phòng ban phụ trách',
+        'th.collaborator.department', string='Phòng ban phụ trách',
         tracking=True)
     th_phone = fields.Char(
         string='Số điện thoại', readonly=True)
@@ -361,17 +361,11 @@ class ThCollaboratorContractDraft(models.Model):
             approver_vals = []
             dept = draft.th_department_id or draft.th_collaborator_id.th_department_id
 
-            config_model = self.env['th.collaborator.approval.config']
-            config = config_model._th_get_approval_matrix(
-                department_id=dept.id if dept else False,
-                template_id=draft.th_contract_template_id.id if draft.th_contract_template_id else False
-            )
-
-            if config:
+            if dept:
                 for seq, users in (
-                    (10, config.th_approver_l1_ids),
-                    (20, config.th_approver_l2_ids),
-                    (30, config.th_approver_l3_ids),
+                    (10, dept.th_approver_l1_ids),
+                    (20, dept.th_approver_l2_ids),
+                    (30, dept.th_approver_l3_ids),
                 ):
                     for user in users:
                         approver_vals.append({

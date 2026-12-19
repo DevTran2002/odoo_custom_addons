@@ -28,7 +28,7 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
         help='Chỉ các cộng tác viên đã đạt cấp độ L4 mới đủ điều kiện tạo hợp đồng.'
     )
     th_department_id = fields.Many2one(
-        'hr.department',
+        'th.collaborator.department',
         string='Phòng ban phụ trách',
         related='th_collaborator_id.th_department_id',
         readonly=True

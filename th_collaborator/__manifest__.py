@@ -6,7 +6,7 @@
     'version': '16.0.20261105',
     'license': 'LGPL-3',
     'category': 'Human Resources',
-    'depends': ['mail', 'base_setup', 'hr'],
+    'depends': ['mail', 'base_setup'],
     'data': [
         'security/th_collaborator_groups.xml',
         'security/ir.model.access.csv',
@@ -16,7 +16,7 @@
         'data/th_collaborator_activity_type_data.xml',
         'data/th_collaborator_sequence_data.xml',
         'views/th_collaborator_contract_type_views.xml',
-        'views/th_collaborator_approval_config_views.xml',
+        'views/th_collaborator_department_views.xml',
         'views/th_collaborator_profile_views.xml',
         'views/th_collaborator_signing_batch_views.xml',
         'views/th_collaborator_contract_draft_views.xml',

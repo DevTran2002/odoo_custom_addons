@@ -18,7 +18,7 @@ class ThCollaboratorSigningBatchLine(models.Model):
     th_phone = fields.Char(related='th_collaborator_id.th_phone', string='SĐT', readonly=True)
     th_email = fields.Char(related='th_collaborator_id.th_email', string='Email', readonly=True)
     th_department_id = fields.Many2one(
-        'hr.department', related='th_collaborator_id.th_department_id',
+        'th.collaborator.department', related='th_collaborator_id.th_department_id',
         string='Phòng ban', readonly=True)
     th_profile_level = fields.Selection(
         related='th_collaborator_id.th_profile_level', string='Cấp độ', readonly=True)
