@@ -97,11 +97,12 @@ class ThCollaboratorContractRejectWizard(models.TransientModel):
                         escape(self.th_reason or ''),
                     ),
                 )
-        draft.message_post(
+        draft.sudo().message_post(
             body=_(
                 "Phiếu soạn hợp đồng đã bị từ chối phê duyệt bởi <b>%s</b>.<br/>"
                 "<b>Lý do từ chối:</b> %s"
             ) % (escape(current_user.name or ''), escape(self.th_reason or '')),
+            author_id=current_user.partner_id.id,
             partner_ids=[notify_user.partner_id.id] if notify_user and notify_user.partner_id else [],
         )
         return {'type': 'ir.actions.act_window_close'}

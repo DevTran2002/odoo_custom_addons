@@ -38,9 +38,8 @@ class ThCollaboratorProfile(models.Model):
     @api.model
     def _default_th_department_id(self):
         """Tự động điền phòng ban mặc định nếu người dùng hiện tại chỉ thuộc đúng một phòng ban."""
-        depts = self.env['th.collaborator.department'].search([
-            ('th_member_ids', 'in', [self.env.user.id]),
-        ])
+        Dept = self.env['th.collaborator.department']
+        depts = Dept.search(Dept._th_get_user_department_domain(self.env.user.id))
         return depts.id if len(depts) == 1 else False
 
     user_id = fields.Many2one(
@@ -226,19 +225,24 @@ class ThCollaboratorProfile(models.Model):
         all_depts = Dept.search([])
         for rec in self:
             if rec.user_id:
-                rec.th_allowed_department_ids = Dept.search([
-                    ('th_member_ids', 'in', [rec.user_id.id]),
-                ])
+                rec.th_allowed_department_ids = Dept.search(
+                    Dept._th_get_user_department_domain(rec.user_id.id)
+                )
             else:
                 rec.th_allowed_department_ids = all_depts
 
-    @api.depends('th_department_id', 'th_department_id.th_member_ids')
+    @api.depends(
+        'th_department_id',
+        'th_department_id.th_member_ids',
+        'th_department_id.th_manager_ids',
+        'th_department_id.th_approver_l1_id',
+    )
     def _compute_th_allowed_user_ids(self):
         """Tính danh sách nhân sự hợp lệ theo phòng ban đã chọn."""
         all_internal_users = self.env['res.users'].search([('share', '=', False)])
         for rec in self:
             if rec.th_department_id:
-                rec.th_allowed_user_ids = rec.th_department_id.th_member_ids
+                rec.th_allowed_user_ids = rec.th_department_id._th_get_all_staff_users()
             else:
                 rec.th_allowed_user_ids = all_internal_users
 
@@ -247,9 +251,8 @@ class ThCollaboratorProfile(models.Model):
         """Tự động điền hoặc xóa phòng ban không khớp khi thay đổi người phụ trách."""
         if not self.user_id:
             return
-        depts = self.env['th.collaborator.department'].search([
-            ('th_member_ids', 'in', [self.user_id.id]),
-        ])
+        Dept = self.env['th.collaborator.department']
+        depts = Dept.search(Dept._th_get_user_department_domain(self.user_id.id))
         if len(depts) == 1:
             self.th_department_id = depts
         elif self.th_department_id and self.th_department_id not in depts:
@@ -260,7 +263,7 @@ class ThCollaboratorProfile(models.Model):
         """Đồng bộ người phụ trách khi đổi phòng ban (chỉ áp dụng khi người dùng có quyền đổi người phụ trách)."""
         if not self.th_department_id:
             return
-        members = self.th_department_id.th_member_ids
+        members = self.th_department_id._th_get_all_staff_users()
         if self.user_id and self.user_id in members:
             return
         if self.env.user.has_group('th_collaborator.th_role_collaborator_manager') or self.env.is_superuser():
@@ -268,9 +271,13 @@ class ThCollaboratorProfile(models.Model):
 
     @api.constrains('user_id', 'th_department_id')
     def _check_user_department_membership(self):
-        """Đảm bảo người phụ trách được chọn phải thuộc danh sách nhân sự của phòng ban."""
+        """Đảm bảo người phụ trách được chọn phải thuộc danh sách nhân sự, quản lý hoặc trưởng phòng của phòng ban."""
         for rec in self:
-            if rec.user_id and rec.th_department_id and rec.user_id not in rec.th_department_id.th_member_ids:
+            if (
+                rec.user_id
+                and rec.th_department_id
+                and rec.user_id not in rec.th_department_id._th_get_all_staff_users()
+            ):
                 raise ValidationError(
                     _('Người phụ trách "%s" không thuộc phòng ban "%s". Vui lòng kiểm tra lại cấu hình phòng ban.')
                     % (rec.user_id.name, rec.th_department_id.name)
@@ -303,9 +310,8 @@ class ThCollaboratorProfile(models.Model):
                 if not vals.get('user_id'):
                     vals['user_id'] = current_user_id
             if vals.get('user_id') and not vals.get('th_department_id'):
-                user_depts = self.env['th.collaborator.department'].search([
-                    ('th_member_ids', 'in', [vals['user_id']]),
-                ])
+                Dept = self.env['th.collaborator.department']
+                user_depts = Dept.search(Dept._th_get_user_department_domain(vals['user_id']))
                 if len(user_depts) == 1:
                     vals['th_department_id'] = user_depts.id
             if not is_officer and vals.get('th_profile_level') and vals.get('th_profile_level') != 'L0':

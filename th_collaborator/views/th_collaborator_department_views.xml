@@ -9,7 +9,8 @@
                 <field name="th_code" optional="show"/>
                 <field name="name"/>
                 <field name="th_member_count" string="Số nhân sự"/>
-                <field name="th_approver_l1_ids" widget="many2many_tags"/>
+                <field name="th_manager_ids" widget="many2many_tags" optional="show"/>
+                <field name="th_approver_l1_id"/>
                 <field name="th_approver_l2_ids" widget="many2many_tags"/>
                 <field name="th_approver_l3_ids" widget="many2many_tags"/>
                 <field name="active" widget="boolean_toggle"/>
@@ -36,11 +37,16 @@
                             <field name="th_code" placeholder="Ví dụ: PB-KETOAN"/>
                             <field name="active" widget="boolean_toggle"/>
                         </group>
+                        <group string="Quản lý phòng ban">
+                            <field name="th_manager_ids" widget="many2many_tags"
+                                   options="{'no_create': True}"
+                                   placeholder="Chọn quản lý phòng ban được xem toàn bộ CTV và hợp đồng của phòng..."/>
+                        </group>
                     </group>
                     <group string="Ma trận phân quyền phê duyệt 3 cấp">
-                        <field name="th_approver_l1_ids" widget="many2many_tags"
-                               options="{'no_create': True}"
-                               placeholder="Chọn các Trưởng phòng/Phụ trách có quyền duyệt Cấp 1..."/>
+                        <field name="th_approver_l1_id"
+                               options="{'no_create': True, 'no_open': True}"
+                               placeholder="Chọn Trưởng phòng duy nhất phê duyệt Cấp 1..."/>
                         <field name="th_approver_l2_ids" widget="many2many_tags"
                                options="{'no_create': True}"
                                placeholder="Chọn nhân sự Khối BOF / Pháp chế có quyền duyệt Cấp 2..."/>
@@ -81,6 +87,8 @@
                 <field name="name"/>
                 <field name="th_code"/>
                 <field name="th_member_ids"/>
+                <field name="th_manager_ids"/>
+                <field name="th_approver_l1_id"/>
                 <filter name="filter_active" string="Đang sử dụng" domain="[('active', '=', True)]"/>
                 <filter name="filter_archived" string="Đã lưu trữ" domain="[('active', '=', False)]"/>
             </search>
@@ -99,7 +107,7 @@
                 Tạo cấu hình phòng ban &amp; phê duyệt đầu tiên!
             </p>
             <p>
-                Thiết lập phòng ban, danh sách nhân sự thuộc phòng ban và ma trận người duyệt Cấp 1 (Trưởng phòng), Cấp 2 (BOF), Cấp 3 (Giám đốc).
+                Thiết lập phòng ban, danh sách nhân sự thuộc phòng ban và ma trận người duyệt Cấp 1, Cấp 2, Cấp 3.
             </p>
         </field>
     </record>

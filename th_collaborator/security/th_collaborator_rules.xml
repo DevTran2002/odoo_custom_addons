@@ -181,7 +181,7 @@
             <field name="name">Cộng tác viên: Nhân viên phòng ban thao tác hồ sơ trong phòng ban</field>
             <field name="model_id" ref="model_th_collaborator_profile"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
-            <field name="domain_force">['|', '|', ('user_id', '=', user.id), ('create_uid', '=', user.id), '&amp;', ('th_department_id', '!=', False), ('th_department_id.th_member_ids', 'in', [user.id])]</field>
+            <field name="domain_force">['|', '|', ('user_id', '=', user.id), ('create_uid', '=', user.id), '&amp;', ('th_department_id', '!=', False), '|', ('th_department_id.th_manager_ids', 'in', [user.id]), ('th_department_id.th_approver_l1_id', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="1"/>
             <field name="perm_create" eval="1"/>
@@ -192,7 +192,7 @@
             <field name="name">Hợp đồng: Nhân viên phòng ban chỉ xem hợp đồng thuộc phòng ban</field>
             <field name="model_id" ref="model_th_collaborator_contract"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
-            <field name="domain_force">['|', '|', ('th_collaborator_id.user_id', '=', user.id), ('th_collaborator_id.create_uid', '=', user.id), '&amp;', ('th_department_id', '!=', False), ('th_department_id.th_member_ids', 'in', [user.id])]</field>
+            <field name="domain_force">['|', '|', ('th_collaborator_id.user_id', '=', user.id), ('th_collaborator_id.create_uid', '=', user.id), '&amp;', ('th_department_id', '!=', False), '|', ('th_department_id.th_manager_ids', 'in', [user.id]), ('th_department_id.th_approver_l1_id', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -203,7 +203,7 @@
             <field name="name">Phiếu soạn HĐ: Nhân viên phòng ban chỉ xem phiếu soạn thuộc phòng ban</field>
             <field name="model_id" ref="model_th_collaborator_contract_draft"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
-            <field name="domain_force">['|', '|', '|', ('user_id', '=', user.id), ('create_uid', '=', user.id), ('th_approver_ids.th_user_id', '=', user.id), '&amp;', ('th_department_id', '!=', False), ('th_department_id.th_member_ids', 'in', [user.id])]</field>
+            <field name="domain_force">['|', '|', '|', ('user_id', '=', user.id), ('create_uid', '=', user.id), ('th_approver_ids.th_user_id', '=', user.id), '&amp;', ('th_department_id', '!=', False), '|', ('th_department_id.th_manager_ids', 'in', [user.id]), ('th_department_id.th_approver_l1_id', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -214,7 +214,7 @@
             <field name="name">Tệp hợp đồng: Nhân viên phòng ban chỉ xem tệp thuộc phòng ban</field>
             <field name="model_id" ref="model_th_collaborator_contract_document"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
-            <field name="domain_force">['|', '|', ('th_contract_id.th_collaborator_id.user_id', '=', user.id), ('th_contract_id.th_collaborator_id.create_uid', '=', user.id), '&amp;', ('th_contract_id.th_department_id', '!=', False), ('th_contract_id.th_department_id.th_member_ids', 'in', [user.id])]</field>
+            <field name="domain_force">['|', '|', ('th_contract_id.th_collaborator_id.user_id', '=', user.id), ('th_contract_id.th_collaborator_id.create_uid', '=', user.id), '&amp;', ('th_contract_id.th_department_id', '!=', False), '|', ('th_contract_id.th_department_id.th_manager_ids', 'in', [user.id]), ('th_contract_id.th_department_id.th_approver_l1_id', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -225,7 +225,18 @@
             <field name="name">Mail đã gửi: Nhân viên phòng ban chỉ xem mail thuộc phòng ban</field>
             <field name="model_id" ref="model_th_collaborator_mail_sent"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
-            <field name="domain_force">['|', '|', ('th_collaborator_id.user_id', '=', user.id), ('th_collaborator_id.create_uid', '=', user.id), '&amp;', ('th_collaborator_id.th_department_id', '!=', False), ('th_collaborator_id.th_department_id.th_member_ids', 'in', [user.id])]</field>
+            <field name="domain_force">['|', '|', ('th_collaborator_id.user_id', '=', user.id), ('th_collaborator_id.create_uid', '=', user.id), '&amp;', ('th_collaborator_id.th_department_id', '!=', False), '|', ('th_collaborator_id.th_department_id.th_manager_ids', 'in', [user.id]), ('th_collaborator_id.th_department_id.th_approver_l1_id', '=', user.id)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_contract_draft_approver_department_rule" model="ir.rule">
+            <field name="name">Người duyệt phiếu soạn: Quản lý và trưởng phòng xem dòng duyệt thuộc phòng ban</field>
+            <field name="model_id" ref="model_th_collaborator_contract_draft_approver"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
+            <field name="domain_force">['|', ('th_draft_id.create_uid', '=', user.id), '&amp;', ('th_draft_id.th_department_id', '!=', False), '|', ('th_draft_id.th_department_id.th_manager_ids', 'in', [user.id]), ('th_draft_id.th_department_id.th_approver_l1_id', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -270,7 +281,7 @@
             <field name="name">Đợt ký: Nhân viên phòng ban xem đợt có hợp đồng thuộc phòng ban</field>
             <field name="model_id" ref="model_th_collaborator_signing_batch"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
-            <field name="domain_force">['|', ('create_uid', '=', user.id), '&amp;', ('th_draft_ids.th_department_id', '!=', False), ('th_draft_ids.th_department_id.th_member_ids', 'in', [user.id])]</field>
+            <field name="domain_force">['|', '|', ('create_uid', '=', user.id), ('th_draft_ids.user_id', '=', user.id), '&amp;', ('th_draft_ids.th_department_id', '!=', False), '|', ('th_draft_ids.th_department_id.th_manager_ids', 'in', [user.id]), ('th_draft_ids.th_department_id.th_approver_l1_id', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -315,7 +326,7 @@
             <field name="name">Chi tiết CTV đợt ký: Nhân viên phòng ban xem theo phòng ban</field>
             <field name="model_id" ref="model_th_collaborator_signing_batch_line"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
-            <field name="domain_force">['|', ('th_batch_id.create_uid', '=', user.id), '&amp;', ('th_collaborator_id.th_department_id', '!=', False), ('th_collaborator_id.th_department_id.th_member_ids', 'in', [user.id])]</field>
+            <field name="domain_force">['|', '|', ('th_batch_id.create_uid', '=', user.id), ('th_collaborator_id.user_id', '=', user.id), '&amp;', ('th_collaborator_id.th_department_id', '!=', False), '|', ('th_collaborator_id.th_department_id.th_manager_ids', 'in', [user.id]), ('th_collaborator_id.th_department_id.th_approver_l1_id', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -360,7 +371,7 @@
             <field name="name">Phiên bản phiếu soạn: Nhân viên phòng ban xem theo phòng ban</field>
             <field name="model_id" ref="model_th_collaborator_contract_draft_version"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
-            <field name="domain_force">['|', ('th_draft_id.create_uid', '=', user.id), '&amp;', ('th_draft_id.th_department_id', '!=', False), ('th_draft_id.th_department_id.th_member_ids', 'in', [user.id])]</field>
+            <field name="domain_force">['|', '|', ('th_draft_id.create_uid', '=', user.id), ('th_draft_id.user_id', '=', user.id), '&amp;', ('th_draft_id.th_department_id', '!=', False), '|', ('th_draft_id.th_department_id.th_manager_ids', 'in', [user.id]), ('th_draft_id.th_department_id.th_approver_l1_id', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -393,7 +404,7 @@
             <field name="name">Lịch sử duyệt phiếu soạn: Nhân viên phòng ban xem theo phòng ban</field>
             <field name="model_id" ref="model_th_collaborator_contract_draft_approval_history"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
-            <field name="domain_force">['|', ('th_draft_id.create_uid', '=', user.id), '&amp;', ('th_draft_id.th_department_id', '!=', False), ('th_draft_id.th_department_id.th_member_ids', 'in', [user.id])]</field>
+            <field name="domain_force">['|', '|', ('th_draft_id.create_uid', '=', user.id), ('th_draft_id.user_id', '=', user.id), '&amp;', ('th_draft_id.th_department_id', '!=', False), '|', ('th_draft_id.th_department_id.th_manager_ids', 'in', [user.id]), ('th_draft_id.th_department_id.th_approver_l1_id', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>

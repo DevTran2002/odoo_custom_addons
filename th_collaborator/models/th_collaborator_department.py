@@ -33,19 +33,26 @@ class ThCollaboratorDepartment(models.Model):
         tracking=True,
         help='Danh sách nhân sự thuộc phòng ban này (có thể gắn nhiều phòng ban cho một nhân sự).',
     )
+    th_manager_ids = fields.Many2many(
+        'res.users',
+        'th_rel_collab_dept_manager',
+        'department_id',
+        'user_id',
+        string='Quản lý phòng ban',
+        domain="[('share', '=', False)]",
+        tracking=True,
+        help='Danh sách quản lý phòng ban có quyền xem toàn bộ CTV, phiếu soạn và hợp đồng của phòng ban.',
+    )
     th_member_count = fields.Integer(
         string='Số nhân sự',
         compute='_compute_th_member_count',
     )
-    th_approver_l1_ids = fields.Many2many(
+    th_approver_l1_id = fields.Many2one(
         'res.users',
-        'th_rel_collab_dept_approver_l1',
-        'department_id',
-        'user_id',
         string='Người duyệt Cấp 1',
         domain="[('share', '=', False)]",
         tracking=True,
-        help='Danh sách người dùng có quyền phê duyệt Cấp 1 cho phòng ban này.',
+        help='Trưởng phòng duy nhất có quyền phê duyệt Cấp 1 và theo dõi toàn bộ CTV, hợp đồng của phòng ban.',
     )
     th_approver_l2_ids = fields.Many2many(
         'res.users',
@@ -80,3 +87,20 @@ class ThCollaboratorDepartment(models.Model):
         """Đếm số lượng nhân sự đang thuộc phòng ban."""
         for record in self:
             record.th_member_count = len(record.th_member_ids)
+
+    def _th_get_all_staff_users(self):
+        """Trả về toàn bộ nhân sự hợp lệ của phòng ban gồm nhân viên, quản lý phòng ban và trưởng phòng L1."""
+        users = self.env['res.users']
+        for record in self:
+            users |= record.th_member_ids | record.th_manager_ids | record.th_approver_l1_id
+        return users
+
+    @api.model
+    def _th_get_user_department_domain(self, user_id):
+        """Trả về domain tìm các phòng ban mà người dùng là nhân viên, quản lý phòng ban hoặc trưởng phòng L1."""
+        return [
+            '|', '|',
+            ('th_member_ids', 'in', [user_id]),
+            ('th_manager_ids', 'in', [user_id]),
+            ('th_approver_l1_id', '=', user_id),
+        ]

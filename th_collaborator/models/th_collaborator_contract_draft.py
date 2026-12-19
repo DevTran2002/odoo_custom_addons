@@ -363,7 +363,7 @@ class ThCollaboratorContractDraft(models.Model):
 
             if dept:
                 for seq, users in (
-                    (10, dept.th_approver_l1_ids),
+                    (10, dept.th_approver_l1_id),
                     (20, dept.th_approver_l2_ids),
                     (30, dept.th_approver_l3_ids),
                 ):
@@ -521,8 +521,9 @@ class ThCollaboratorContractDraft(models.Model):
                 feedback=_("Cấp duyệt %s đã hoàn tất bởi %s.") % (level_label, self.env.user.name or '')
             )
 
-        self.message_post(
+        self.sudo().message_post(
             body=_("Người dùng <b>%s</b> đã phê duyệt hợp đồng: <b>%s</b>.") % (user_name, escape(level_label)),
+            author_id=self.env.user.partner_id.id,
             message_type='comment',
             subtype_xmlid='mail.mt_note'
         )
@@ -540,10 +541,11 @@ class ThCollaboratorContractDraft(models.Model):
 
             next_label = escape(_LEVEL_LABELS.get(next_seq, f"Cấp độ {next_seq}"))
             next_names = escape(', '.join(next_level_approvers.mapped('th_user_id.name')))
-            self.message_post(
+            self.sudo().message_post(
                 body=_("Chuyển tiếp lượt phê duyệt <b>%s</b> đến (những) người duyệt: <b>%s</b>.") % (
                     next_label, next_names
                 ),
+                author_id=self.env.user.partner_id.id,
                 message_type='comment',
                 subtype_xmlid='mail.mt_note'
             )
@@ -551,8 +553,9 @@ class ThCollaboratorContractDraft(models.Model):
             self.sudo().write({'state': 'approved'})
             self._clear_approval_activities()
             self._th_render_approved_pdf()
-            self.message_post(
+            self.sudo().message_post(
                 body=_("Đã hoàn tất toàn bộ quy trình phê duyệt 3 cấp! Phiếu soạn sẵn sàng tạo hợp đồng chính thức."),
+                author_id=self.env.user.partner_id.id,
                 message_type='comment',
                 subtype_xmlid='mail.mt_note'
             )
