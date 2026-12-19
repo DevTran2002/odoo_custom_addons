@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import json
 import secrets
+import uuid
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -43,6 +44,11 @@ class ThCollaboratorSmartCAConfig(models.Model):
     ], string='Môi trường', required=True, default='sandbox', tracking=True)
     th_is_active = fields.Boolean(
         string='Đang kích hoạt', default=False, copy=False, tracking=True)
+    th_state = fields.Selection([
+        ('draft', 'Nháp'),
+        ('running', 'Đang chạy'),
+        ('stopped', 'Dừng hoạt động'),
+    ], string='Trạng thái', default='draft', required=True, copy=False, tracking=True)
 
     th_base_url = fields.Char(
         string='Địa chỉ máy chủ ký số', required=True,
@@ -122,12 +128,17 @@ class ThCollaboratorSmartCAConfig(models.Model):
         string='Tọa độ dự phòng Bên B (llx,lly,urx,ury)', default='336,132,516,197')
 
     def _auto_init(self):
-        """Khởi tạo Partial Unique Index ở cấp PostgreSQL để đảm bảo tối đa một cấu hình được kích hoạt."""
+        """Khởi tạo Partial Unique Index và đồng bộ trạng thái cho dữ liệu cấu hình hiện có."""
         res = super()._auto_init()
         self.env.cr.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS th_collaborator_smartca_config_active_uniq
             ON th_collaborator_smartca_config (th_is_active)
             WHERE th_is_active IS TRUE
+        """)
+        self.env.cr.execute("""
+            UPDATE th_collaborator_smartca_config
+            SET th_state = 'running'
+            WHERE th_is_active IS TRUE AND (th_state IS NULL OR th_state != 'running')
         """)
         return res
 
@@ -201,12 +212,22 @@ class ThCollaboratorSmartCAConfig(models.Model):
                 encrypted_vals[field_name] = th_crypto_helper.encrypt_secret(encrypted_vals[field_name])
         return encrypted_vals
 
+    @api.model
+    def _sync_state_and_active_vals(self, vals):
+        """Đồng bộ hai chiều giữa trường th_state và th_is_active trong từ điển giá trị ghi."""
+        synced = dict(vals)
+        if 'th_state' in synced:
+            synced['th_is_active'] = synced['th_state'] == 'running'
+        elif 'th_is_active' in synced:
+            synced['th_state'] = 'running' if synced['th_is_active'] else 'stopped'
+        return synced
+
     @api.model_create_multi
     def create(self, vals_list):
         """Mã hóa thông tin bí mật và khóa tư vấn để đảm bảo tối đa một bản ghi được kích hoạt."""
         secured_list = []
         for vals in vals_list:
-            item = dict(vals)
+            item = self._sync_state_and_active_vals(vals)
             if not item.get('th_webhook_token'):
                 item['th_webhook_token'] = secrets.token_urlsafe(32)
             secured_list.append(self._encrypt_secret_vals(item))
@@ -216,20 +237,24 @@ class ThCollaboratorSmartCAConfig(models.Model):
             last_active_idx = active_indices[-1]
             for idx in active_indices[:-1]:
                 secured_list[idx]['th_is_active'] = False
+                secured_list[idx]['th_state'] = 'stopped'
             if secured_list[last_active_idx].get('th_is_active'):
-                self.search([('th_is_active', '=', True)]).write({'th_is_active': False})
+                self.search([('th_is_active', '=', True)]).write({
+                    'th_is_active': False,
+                    'th_state': 'stopped',
+                })
         return super().create(secured_list)
 
     def write(self, vals):
         """Mã hóa thông tin bí mật khi cập nhật và tuần tự hóa chuyển đổi cấu hình kích hoạt."""
-        secured_vals = self._encrypt_secret_vals(vals)
+        secured_vals = self._encrypt_secret_vals(self._sync_state_and_active_vals(vals))
         if secured_vals.get('th_is_active'):
             if len(self) > 1:
                 raise UserError(_('Chỉ được phép kích hoạt một cấu hình VNPT SmartCA tại một thời điểm.'))
             self.env.cr.execute("SELECT pg_advisory_xact_lock(hashtext('th_smartca_config_activate'))")
             others = self.search([('th_is_active', '=', True), ('id', 'not in', self.ids)])
             if others:
-                others.write({'th_is_active': False})
+                others.write({'th_is_active': False, 'th_state': 'stopped'})
             if not self.th_webhook_token and 'th_webhook_token' not in secured_vals:
                 secured_vals['th_webhook_token'] = th_crypto_helper.encrypt_secret(secrets.token_urlsafe(32))
         return super().write(secured_vals)
@@ -284,25 +309,56 @@ class ThCollaboratorSmartCAConfig(models.Model):
         if not (self.env.su or self.env.user.has_group('base.group_system')):
             raise AccessError(_('Chỉ Quản trị viên hệ thống mới được phép thao tác cấu hình kết nối VNPT SmartCA.'))
 
-    def action_activate_config(self):
-        """Chuyển đổi trạng thái kích hoạt sang hồ sơ cấu hình này và tự động tắt hồ sơ đang chạy cũ."""
-        self.ensure_one()
-        self._check_system_admin_rights()
-        self.write({'th_is_active': True})
-        self.message_post(body=_('Đã kích hoạt cấu hình kết nối VNPT SmartCA "%s" (%s).') % (
-            self.name, dict(self._fields['th_environment'].selection).get(self.th_environment)
-        ))
+    def _th_notify_and_reload(self, title, message, notif_type='success'):
+        """Trả về action hiển thị thông báo góc màn hình và tải lại giao diện."""
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {
-                'title': _('Kích hoạt thành công'),
-                'message': _('Cấu hình "%s" đã được đặt làm kết nối VNPT SmartCA đang chạy.') % self.name,
-                'type': 'success',
+                'title': title,
+                'message': message,
+                'type': notif_type,
                 'sticky': False,
                 'next': {'type': 'ir.actions.client', 'tag': 'reload'},
             }
         }
+
+    def action_activate_config(self):
+        """Chuyển trạng thái cấu hình sang Đang chạy và tự động dừng cấu hình đang chạy cũ."""
+        self.ensure_one()
+        self._check_system_admin_rights()
+        self.write({'th_state': 'running'})
+        self.message_post(body=_('Đã kích hoạt cấu hình kết nối VNPT SmartCA "%s" (%s).') % (
+            self.name, dict(self._fields['th_environment'].selection).get(self.th_environment)
+        ))
+        return self._th_notify_and_reload(
+            _('Kích hoạt thành công'),
+            _('Cấu hình "%s" đã được đặt làm kết nối VNPT SmartCA đang chạy.') % self.name,
+        )
+
+    def action_stop_config(self):
+        """Dừng hoạt động cấu hình VNPT SmartCA hiện tại."""
+        self.ensure_one()
+        self._check_system_admin_rights()
+        self.write({'th_state': 'stopped'})
+        self.message_post(body=_('Đã dừng hoạt động cấu hình kết nối VNPT SmartCA "%s".') % self.name)
+        return self._th_notify_and_reload(
+            _('Đã dừng hoạt động'),
+            _('Cấu hình "%s" đã chuyển sang trạng thái Dừng hoạt động.') % self.name,
+            notif_type='warning',
+        )
+
+    def action_reset_to_draft(self):
+        """Đưa cấu hình từ trạng thái Dừng hoạt động về Nháp để chỉnh sửa lại."""
+        self.ensure_one()
+        self._check_system_admin_rights()
+        self.write({'th_state': 'draft'})
+        self.message_post(body=_('Đã chuyển cấu hình kết nối VNPT SmartCA "%s" về trạng thái Nháp.') % self.name)
+        return self._th_notify_and_reload(
+            _('Đã chuyển về nháp'),
+            _('Cấu hình "%s" đã được chuyển về trạng thái Nháp.') % self.name,
+            notif_type='info',
+        )
 
     def action_regenerate_webhook_token(self):
         """Xoay vòng token bảo mật trên đường dẫn Webhook VNPT SmartCA."""
@@ -382,18 +438,61 @@ class ThCollaboratorSmartCAConfig(models.Model):
             }
         }
 
-    def action_open_totp_sync_wizard(self):
-        """Mở cửa sổ đồng bộ khóa bí mật TOTP 2 bước cho tài khoản eSeal."""
+    def action_request_system_link(self):
+        """Gửi yêu cầu liên kết hệ thống lên VNPT SmartCA để xác thực liên kết tài khoản eSeal."""
         self.ensure_one()
         self._check_system_admin_rights()
+        secrets_map = self._get_decrypted_secrets()
+        if not self.th_sp_id or not secrets_map.get('sp_password'):
+            raise UserError(_('Vui lòng nhập đầy đủ Mã ứng dụng (Client ID) và Mã bí mật (Client Secret) trước.'))
+        if not self.th_eseal_user_id or not secrets_map.get('eseal_password'):
+            raise UserError(_('Vui lòng nhập đầy đủ Tài khoản ký công ty và Mật khẩu tài khoản ký trước.'))
+        if not self.th_eseal_serial_number:
+            raise UserError(_(
+                'Chưa có Số seri chứng thư. Vui lòng bấm "Kiểm tra & Lấy chữ ký số" trước.'
+            ))
+
+        tx_id = str(uuid.uuid4())
+        final_tx_id = tx_id
+        notify_msg = _(
+            'Đã gửi yêu cầu liên kết hệ thống cho tài khoản "%s" (Serial: %s). '
+            'Vui lòng mở ứng dụng VNPT SmartCA để xác nhận liên kết.'
+        ) % (self.th_eseal_user_id, self.th_eseal_serial_number)
+
+        try:
+            with self._build_client() as client:
+                res = client.request_totp_link(
+                    user_id=self.th_eseal_user_id,
+                    password=secrets_map['eseal_password'],
+                    serial_number=self.th_eseal_serial_number,
+                    transaction_id=tx_id,
+                )
+            final_tx_id = res.get('transaction_id') or tx_id
+        except SmartCAError as exc:
+            raw = exc.raw_response if isinstance(exc.raw_response, dict) else {}
+            raw_data = raw.get('data') if isinstance(raw.get('data'), dict) else raw
+            returned_tx = str(
+                raw_data.get('tran_id') or raw_data.get('transaction_id')
+                or raw.get('tran_id') or raw.get('transaction_id') or ''
+            ).strip()
+            msg_lower = (exc.message or '').lower()
+            if returned_tx or 'chờ' in msg_lower:
+                final_tx_id = returned_tx or self.th_totp_pending_tx_id or tx_id
+                notify_msg = _(
+                    'VNPT thông báo: %s. Vui lòng kiểm tra và xác nhận liên kết trên ứng dụng VNPT SmartCA.'
+                ) % exc.message
+            else:
+                raise UserError(_('Không thể gửi yêu cầu liên kết hệ thống SmartCA: %s') % exc.message)
+
+        self.write({'th_totp_pending_tx_id': final_tx_id})
+        self.message_post(body=_('Đã gửi yêu cầu liên kết hệ thống lên VNPT SmartCA (Mã giao dịch: %s).') % final_tx_id)
         return {
-            'name': _('Đồng bộ TOTP eSeal (2 bước)'),
-            'type': 'ir.actions.act_window',
-            'res_model': 'th.collaborator.smartca.totp.wizard',
-            'view_mode': 'form',
-            'target': 'new',
-            'context': {
-                'default_th_config_id': self.id,
-                'default_th_transaction_id': self.th_totp_pending_tx_id or False,
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Đã gửi yêu cầu liên kết'),
+                'message': notify_msg,
+                'type': 'success',
+                'sticky': True,
             }
         }

@@ -4,7 +4,7 @@
         <field name="name">th.collaborator.smartca.totp.wizard.form</field>
         <field name="model">th.collaborator.smartca.totp.wizard</field>
         <field name="arch" type="xml">
-            <form string="Đồng bộ khóa TOTP eSeal">
+            <form string="Liên kết hệ thống VNPT SmartCA">
                 <field name="th_step" invisible="1"/>
                 <field name="th_transaction_id" invisible="1"/>
                 <group>
@@ -13,11 +13,7 @@
                 </group>
                 <footer>
                     <button name="action_request_totp_link" type="object"
-                            string="Gửi yêu cầu liên kết TOTP" class="btn-primary"
-                            attrs="{'invisible': [('th_step', '!=', 'request')]}"/>
-                    <button name="action_confirm_totp_sync" type="object"
-                            string="Đồng bộ khóa TOTP" class="btn-primary"
-                            attrs="{'invisible': [('th_step', '!=', 'verify')]}"/>
+                            string="Gửi yêu cầu liên kết" class="btn-primary"/>
                     <button string="Đóng" class="btn-secondary" special="cancel"/>
                 </footer>
             </form>

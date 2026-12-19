@@ -7,7 +7,7 @@ from urllib.parse import quote, urlparse
 
 import requests
 
-from .th_crypto_helper import decrypt_esca_totp_aes_cbc, mask_raw_text, mask_sensitive_payload
+from .th_crypto_helper import mask_raw_text, mask_sensitive_payload
 
 VNPT_ERROR_MESSAGES = {
     'SP_CREDENTIAL_INVALID': 'Thông tin xác thực đối tác (SP ID / SP Password) không hợp lệ.',
@@ -489,7 +489,7 @@ class ThSmartCAClient:
         }
 
     def request_totp_link(self, user_id, password, serial_number, transaction_id=None):
-        """Gửi yêu cầu liên kết đồng bộ TOTP bước 1 tới esca/v2/third_party/request_link."""
+        """Gửi yêu cầu liên kết hệ thống tới VNPT SmartCA qua API esca/v2/third_party/request_link."""
         tx_id = str(transaction_id or uuid.uuid4()).strip()
         url = f'{self.esca_base_url}/esca/v2/third_party/request_link'
         payload = {
@@ -507,33 +507,3 @@ class ThSmartCAClient:
             'tran_code': str(data.get('tran_code') or resp.get('tran_code') or '').strip(),
             'raw': resp,
         }
-
-    def sync_totp_linked(self, user_id, password, serial_number, transaction_id):
-        """Đồng bộ khóa bí mật TOTP bước 2 qua esca/v2/third_party/sync_data_linked và giải mã AES-CBC."""
-        url = f'{self.esca_base_url}/esca/v2/third_party/sync_data_linked'
-        payload = {
-            'sp_id': self.sp_id,
-            'sp_password': self.sp_password,
-            'user_id': str(user_id or '').strip(),
-            'password': password,
-            'serial_number': str(serial_number or '').strip(),
-            'transaction_id': str(transaction_id or '').strip(),
-        }
-        resp = self._post_json(url, payload)
-        data = resp.get('data') if isinstance(resp.get('data'), dict) else resp
-        encrypted_totp = (
-            data.get('totp')
-            or resp.get('totp')
-            or data.get('totp_secret_encrypted')
-            or data.get('secret_key')
-            or data.get('totp_secret')
-            or resp.get('totp_secret')
-            or ''
-        )
-        if not encrypted_totp:
-            raise SmartCAPermanentError(
-                'Phản hồi đồng bộ TOTP từ VNPT không chứa dữ liệu khóa bí mật.',
-                code='TOTP_EMPTY',
-                raw_response=resp,
-            )
-        return decrypt_esca_totp_aes_cbc(encrypted_totp, self.sp_password)

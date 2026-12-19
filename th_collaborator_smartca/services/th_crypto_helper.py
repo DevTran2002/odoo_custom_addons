@@ -161,66 +161,6 @@ def generate_totp(secret_b32, time_step=30, digits=6, for_time=None):
     return str(otp_val).zfill(int(digits))
 
 
-def _is_valid_totp_secret(text):
-    """Kiểm tra chuỗi giải mã có đúng định dạng Base64 (VNPT eSCA) hoặc Base32 của khóa bí mật TOTP hay không."""
-    cleaned = ''.join(str(text or '').strip().split())
-    if len(cleaned) < 8 or len(cleaned) > 256:
-        return False
-    try:
-        decoded = _decode_totp_secret_bytes(cleaned)
-        return len(decoded) >= 5
-    except UserError:
-        return False
-
-
-def decrypt_esca_totp_aes_cbc(encrypted_b64, sp_password):
-    """Giải mã dữ liệu TOTP nhận từ API esca/v2/third_party/sync_data_linked bằng AES-CBC theo sp_password."""
-    if not encrypted_b64 or not sp_password:
-        raise UserError(_('Thiếu dữ liệu mã hóa TOTP hoặc mật khẩu đối tác SP để giải mã.'))
-
-    cleaned_b64 = ''.join(str(encrypted_b64).split())
-    try:
-        raw_bytes = base64.b64decode(cleaned_b64, validate=True)
-    except (binascii.Error, ValueError):
-        raise UserError(_('Dữ liệu mã hóa TOTP từ VNPT không đúng định dạng Base64.'))
-    pwd_bytes = str(sp_password).encode('utf-8')
-    sha256_digest = hashlib.sha256(pwd_bytes).digest()
-    b64_sha256 = base64.b64encode(sha256_digest)
-    b64_sha256_hex = base64.b64encode(hashlib.sha256(pwd_bytes).hexdigest().encode('utf-8'))
-    key_candidates = [
-        b64_sha256[:32],
-        b64_sha256[:16],
-        b64_sha256_hex[:32],
-        b64_sha256_hex[:16],
-        sha256_digest[:16],
-        sha256_digest,
-        pwd_bytes.ljust(16, b'\x00')[:16],
-        pwd_bytes.ljust(32, b'\x00')[:32],
-    ]
-    iv_zero = b'\x00' * 16
-
-    for key in key_candidates:
-        for iv, ct in ((key[:16], raw_bytes), (iv_zero, raw_bytes), (raw_bytes[:16], raw_bytes[16:])):
-            if not ct or len(ct) % 16 != 0:
-                continue
-            try:
-                cipher = Cipher(algorithms.AES(key), modes.CBC(iv), backend=default_backend())
-                decryptor = cipher.decryptor()
-                padded = decryptor.update(ct) + decryptor.finalize()
-                unpadder = sym_padding.PKCS7(128).unpadder()
-                plain = unpadder.update(padded) + unpadder.finalize()
-                text = plain.decode('utf-8').strip()
-                if text and _is_valid_totp_secret(text):
-                    return text
-            except Exception:
-                continue
-
-    raise UserError(_(
-        'Không giải mã được bí mật TOTP từ VNPT bằng AES-CBC. '
-        'Vui lòng kiểm tra lại sp_password hoặc định dạng dữ liệu đồng bộ từ VNPT.'
-    ))
-
-
 def sanitize_log_text(raw_value, max_len=500):
     """Làm sạch dữ liệu ngoài bằng repr(), che thông tin xác thực trong URL và cắt bớt độ dài trước khi ghi log."""
     text = repr(raw_value)
