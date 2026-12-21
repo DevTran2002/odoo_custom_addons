@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
-import uuid
 from urllib.parse import quote
 
 from odoo import _, api, fields, models
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import AccessError
 
 from .th_collaborator_sign_transaction import ACTIVE_TX_STATES
 

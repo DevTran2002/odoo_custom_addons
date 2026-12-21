@@ -130,17 +130,10 @@ class ThCollaboratorContract(models.Model):
     th_contract_html = fields.Html(string='Nội dung hợp đồng sau khi merge')
     th_can_preview = fields.Boolean(
         string='Có thể xem trước', compute='_compute_can_preview')
-    th_preview_pdf_file = fields.Binary(
-        string='Tệp PDF xem trước', compute='_compute_preview_pdf_file')
-    th_preview_pdf_filename = fields.Char(
-        string='Tên tệp PDF xem trước', compute='_compute_preview_pdf_file')
-
     th_is_readonly = fields.Boolean(
         string='Khóa chỉnh sửa', compute='_compute_is_readonly')
     th_is_info_readonly = fields.Boolean(
         string='Khóa thông tin nghiệp vụ', compute='_compute_is_info_readonly')
-    th_can_legal_approve = fields.Boolean(
-        string='Được quyền duyệt pháp chế', compute='_compute_can_legal_approve')
 
     _sql_constraints = [
         ('th_code_uniq', 'unique(th_code)', 'Mã hợp đồng đã tồn tại trong hệ thống. Vui lòng chọn mã khác.'),
@@ -167,13 +160,6 @@ class ThCollaboratorContract(models.Model):
             or user.has_group('th_collaborator.th_role_collaborator_manager')
             or user.has_group('th_collaborator.th_role_collaborator_admin')
         )
-
-    @api.depends_context('uid')
-    def _compute_can_legal_approve(self):
-        """Xác định quyền hiển thị nút duyệt pháp chế theo vai trò của người dùng hiện tại."""
-        can_approve = self._is_legal_approver_user()
-        for rec in self:
-            rec.th_can_legal_approve = can_approve
 
     def _check_legal_approval_rights(self):
         """Kiểm tra quyền thực hiện phê duyệt/từ chối hoặc khôi phục dự thảo hợp đồng."""
@@ -576,29 +562,6 @@ class ThCollaboratorContract(models.Model):
                 or rec.th_has_final_file
                 or rec.th_has_company_file
             )
-
-    @api.depends(
-        'th_final_attachment_id', 'th_final_attachment_id.datas',
-        'th_document_ids', 'th_document_ids.th_document_type', 'th_document_ids.th_attachment_id.datas',
-    )
-    def _compute_preview_pdf_file(self):
-        """Lấy tệp PDF mới nhất (ưu tiên bản đủ 2 chữ ký, sau đó bản công ty đã ký hoặc bản gốc) để xem trực tiếp trên form."""
-        for rec in self:
-            target_att = rec.th_final_attachment_id
-            if not (target_att and target_att.datas):
-                for doc_type in ('final_signed', 'company_signed', 'company_raw'):
-                    doc = rec.th_document_ids.filtered(
-                        lambda d: d.th_document_type == doc_type and d.th_attachment_id.datas
-                    ).sorted('id', reverse=True)[:1]
-                    if doc:
-                        target_att = doc.th_attachment_id
-                        break
-            if target_att and target_att.datas:
-                rec.th_preview_pdf_file = target_att.datas
-                rec.th_preview_pdf_filename = target_att.name or f'{rec.th_code or rec.id}.pdf'
-            else:
-                rec.th_preview_pdf_file = False
-                rec.th_preview_pdf_filename = False
 
     def action_preview_contract_pdf(self):
         """Mở cửa sổ xem trước hợp đồng trực quan dạng modal A4 mà không tải tệp về máy."""

@@ -57,7 +57,7 @@
                     <div class="th_docx_canvas_col">
                         <div class="th_docx_status_bar" t-if="!(structure.has_sign_a and structure.has_sign_b)">
                             <div>
-                                <span class="badge bg-warning text-dark me-2" t-if="!(structure.has_sign_a and structure.has_sign_b)">
+                                <span class="badge bg-warning text-dark me-2">
                                     Chưa tự nhận diện đủ vị trí Chữ ký Bên A/B
                                 </span>
                             </div>

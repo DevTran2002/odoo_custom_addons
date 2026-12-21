@@ -324,8 +324,6 @@
                 <filter name="filter_state_mail_error" string="Gửi mail lỗi" domain="[('state', '=', 'mail_error')]"/>
                 <filter name="filter_state_cancel" string="Đã hủy" domain="[('state', '=', 'cancel')]"/>
                 <separator/>
-                <filter name="filter_not_sent" string="Chưa gửi mail" domain="[('state', '=', 'draft')]"/>
-                <filter name="filter_mail_sent" string="Đã gửi mail" domain="[('state', '=', 'sent')]"/>
                 <filter name="filter_mail_error" string="Lỗi gửi mail" domain="['|', ('state', '=', 'mail_error'), ('th_mail_error', '!=', False)]"/>
                 <separator/>
                 <filter name="filter_waiting_valid" string="Chờ duyệt / Chờ ký" domain="[('state', 'in', ('submitted', 'pending_sign'))]"/>

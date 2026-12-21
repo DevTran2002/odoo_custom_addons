@@ -23,7 +23,6 @@
         'security/th_smartca_rules.xml',
         'data/th_smartca_queue_job_data.xml',
         'data/th_smartca_mail_template_data.xml',
-        'wizard/th_smartca_totp_wizard_views.xml',
         'wizard/th_smartca_preview_wizard_views.xml',
         'views/res_config_settings_views.xml',
         'views/th_collaborator_smartca_config_views.xml',

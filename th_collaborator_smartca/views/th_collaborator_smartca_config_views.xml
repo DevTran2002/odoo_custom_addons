@@ -98,20 +98,15 @@
                                 <group string="Giới hạn xử lý &amp; Thời hạn">
                                     <field name="th_batch_size"/>
                                     <field name="th_http_timeout_sec"/>
-                                    <field name="th_max_retries" invisible="1"/>
-                                    <field name="th_retry_backoff_sec" invisible="1"/>
                                     <field name="th_ctv_confirm_timeout_sec"/>
                                 </group>
                             </group>
-                            <group string="Dịch vụ đóng dấu thời gian (TSA)" groups="base.group_no_one">
+                            <group string="Tọa độ dự phòng" groups="base.group_no_one">
                                 <group>
-                                    <field name="th_tsa_url"/>
-                                    <field name="th_tsa_username"/>
-                                    <field name="th_tsa_password" password="True"/>
-                                </group>
-                                <group string="Tọa độ dự phòng">
                                     <field name="th_default_sign_a_page"/>
                                     <field name="th_default_sign_a_rect"/>
+                                </group>
+                                <group>
                                     <field name="th_default_sign_b_page"/>
                                     <field name="th_default_sign_b_rect"/>
                                 </group>

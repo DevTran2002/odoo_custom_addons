@@ -16,11 +16,6 @@ class ThCollaboratorUploadWizard(models.TransientModel):
     _name = 'th.collaborator.upload.wizard'
     _description = 'Nạp hợp đồng CTV hàng loạt'
 
-    th_mode = fields.Selection([
-        ('add', 'Bổ sung hợp đồng mới'),
-        ('replace', 'Thay thế hợp đồng cũ'),
-    ], string='Chế độ xử lý', default='add', required=True)
-
     th_company_sign_type = fields.Selection([
         ('signed', 'Bản có chữ ký số'),
         ('raw', 'Bản chưa có ký số'),
@@ -162,37 +157,18 @@ class ThCollaboratorUploadWizard(models.TransientModel):
                             att, document_type=target_doc_type, notes=_('Nạp từ wizard tải hàng loạt')
                         )
                         created_contracts |= new_contract
-                    else:
-                        if not existing_contract:
-                            unmatched_errors.append(
-                                _('%s: Không tìm thấy hợp đồng có mã "%s" của CTV %s (SĐT: %s) để thay thế.') % (
-                                    att.name, code, profile.name, phone
-                                )
-                            )
-                            continue
-                        state_err = self._validate_target_contract_editable(existing_contract, att.name, code, _('thay thế'))
-                        if state_err:
-                            unmatched_errors.append(state_err)
-                            continue
-                        existing_contract._th_replace_document_file(
-                            att, document_type=target_doc_type, notes=_('Thay thế file qua nạp hàng loạt')
-                        )
-                        updated_contracts |= existing_contract
             except Exception as exc:
                 unmatched_errors.append(f'{att.name}: {str(exc)}')
 
         self.th_attachment_ids.filtered(lambda a: a.res_model == self._name).unlink()
 
         result_lines = []
-        if self.th_mode == 'add':
-            if created_contracts:
-                result_lines.append(_('Tạo mới thành công %s hợp đồng.') % len(created_contracts))
-            if updated_contracts:
-                result_lines.append(_('Bổ sung tệp thành công cho %s hợp đồng đã có.') % len(updated_contracts))
-            if not created_contracts and not updated_contracts:
-                result_lines.append(_('Không có hợp đồng nào được tạo mới hoặc bổ sung tệp.'))
-        else:
-            result_lines.append(_('Cập nhật/thay thế file thành công cho %s hợp đồng.') % len(updated_contracts))
+        if created_contracts:
+            result_lines.append(_('Tạo mới thành công %s hợp đồng.') % len(created_contracts))
+        if updated_contracts:
+            result_lines.append(_('Bổ sung tệp thành công cho %s hợp đồng đã có.') % len(updated_contracts))
+        if not created_contracts and not updated_contracts:
+            result_lines.append(_('Không có hợp đồng nào được tạo mới hoặc bổ sung tệp.'))
 
         if unmatched_errors:
             result_lines.append(_('\nDanh sách file xử lý thất bại (%s file):') % len(unmatched_errors))

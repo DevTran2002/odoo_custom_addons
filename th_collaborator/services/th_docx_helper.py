@@ -880,7 +880,6 @@ def _extract_table_rows_with_spans(tbl):
 
 def extract_docx_preview_html(docx_bytes, show_signature_preview=False):
     """Trích xuất bản xem trước HTML giữ căn lề, đánh số đầu mục, định dạng chữ và trạng thái viền bảng từ tệp .docx."""
-    """Trích xuất bản xem trước HTML giữ căn lề, đánh số đầu mục, định dạng chữ và trạng thái viền bảng từ tệp .docx."""
     _require_docx_libs()
     _validate_docx_bytes(docx_bytes)
     doc = Document(io.BytesIO(docx_bytes))
@@ -892,7 +891,6 @@ def extract_docx_preview_html(docx_bytes, show_signature_preview=False):
 
     p_by_el = {p._p: p for p in doc.paragraphs}
     tbl_by_el = {tbl._tbl: tbl for tbl in doc.tables}
-    seen_tcs = set()
 
     body_children = [
         (child.tag.split('}')[-1], child)
@@ -1064,7 +1062,6 @@ def extract_docx_structure(docx_bytes):
     para_key_by_el = {p._p: key for key, _lbl, p in all_items}
 
     blocks = []
-    seen_tcs = set()
     p_by_el = {p._p: p for p in doc.paragraphs}
     tbl_by_el = {tbl._tbl: tbl for tbl in doc.tables}
 

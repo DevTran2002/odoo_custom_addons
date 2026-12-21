@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <record id="th_module_category_collaborator" model="ir.module.category">
-        <field name="name">Hợp đồng CTV</field>
-        <field name="sequence">50</field>
-    </record>
     <record id="th_access_collaborator_user" model="res.groups">
         <field name="name">[Access] Hợp đồng CTV - Quyền cơ sở</field>
         <field name="category_id" ref="base.module_category_hidden"/>

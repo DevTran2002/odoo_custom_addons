@@ -108,11 +108,7 @@ class ThCollaboratorContractDraft(models.Model):
         super()._th_after_draft_approved()
         ConfigModel = self.env['th.collaborator.smartca.config']
         config = ConfigModel._get_active_config()
-        if config and ConfigModel._get_automation_flag(
-            'th_collaborator_smartca.auto_sign_on_approve',
-            config=config,
-            fallback_field='th_auto_sign_on_approve',
-        ):
+        if config and ConfigModel._get_automation_flag('th_collaborator_smartca.auto_sign_on_approve'):
             self._th_enqueue_company_sign(raise_if_empty=False)
 
     def _compute_approval_stage(self):
@@ -163,9 +159,7 @@ class ThCollaboratorContractDraft(models.Model):
             ConfigModel = self.env['th.collaborator.smartca.config']
             config = ConfigModel._get_active_config()
             auto_send = ConfigModel._get_automation_flag(
-                'th_collaborator_smartca.auto_send_mail_after_company_sign',
-                config=config,
-                fallback_field='th_auto_send_mail_after_company_sign',
+                'th_collaborator_smartca.auto_send_mail_after_company_sign'
             )
             if auto_send and contract.state != 'cancel':
                 try:

@@ -61,8 +61,6 @@ for (const grp of FIELD_GROUPS) {
         LABEL_BY_CODE[item.code] = item.label;
     }
 }
-LABEL_BY_CODE["signature_company"] = "Chữ ký Bên A";
-LABEL_BY_CODE["signature_collaborator"] = "Chữ ký Bên B";
 
 
 export class ThDocxMapperField extends Component {
@@ -409,14 +407,6 @@ export class ThDocxMapperField extends Component {
         }
         const list = this.placements.filter((p) => p.id !== placementId);
         this.props.update(JSON.stringify(list));
-    }
-
-    clearAllPlacements() {
-        if (this.props.readonly) {
-            return;
-        }
-        this.props.update("[]");
-        this.state.activeCursor = null;
     }
 }
 

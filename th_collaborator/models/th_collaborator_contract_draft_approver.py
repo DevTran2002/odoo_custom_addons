@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from odoo import api, fields, models, _
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import AccessError
 
 class ThCollaboratorContractDraftApprover(models.Model):
     """Lưu vết các bước phê duyệt nội bộ 3 cấp của phiếu soạn hợp đồng CTV."""
@@ -14,7 +14,6 @@ class ThCollaboratorContractDraftApprover(models.Model):
     th_sequence = fields.Integer(string='Thứ tự', default=10)
     th_user_id = fields.Many2one(
         'res.users', string='Người phê duyệt', required=True, index=True)
-    th_required = fields.Boolean(string='Bắt buộc', default=True)
     th_status = fields.Selection([
         ('new', 'Mới'),
         ('waiting', 'Chờ'),
@@ -44,25 +43,3 @@ class ThCollaboratorContractDraftApprover(models.Model):
         if not self.env.su:
             raise AccessError(_('Không được phép xóa trực tiếp bản ghi người phê duyệt.'))
         return super().unlink()
-
-    def action_approve(self):
-        """Phê duyệt dòng hiện tại và ủy quyền chuyển bước tiếp theo cho draft."""
-        is_admin = self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_admin')
-        for record in self:
-            if record.th_user_id != self.env.user and not is_admin:
-                raise UserError(_('Bạn không có quyền phê duyệt thay cho người dùng khác.'))
-            record.th_draft_id.action_approve(approver=record)
-
-    def action_refuse(self):
-        """Mở wizard từ chối phê duyệt cho dòng hiện tại."""
-        self.ensure_one()
-        return {
-            'name': _('Từ chối phê duyệt phiếu soạn hợp đồng'),
-            'type': 'ir.actions.act_window',
-            'res_model': 'th.collaborator.contract.reject.wizard',
-            'view_mode': 'form',
-            'target': 'new',
-            'context': {
-                'default_th_draft_id': self.th_draft_id.id,
-            }
-        }

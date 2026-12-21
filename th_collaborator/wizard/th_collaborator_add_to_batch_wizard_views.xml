@@ -37,11 +37,4 @@
             </form>
         </field>
     </record>
-
-    <record id="action_th_collaborator_add_to_batch_wizard" model="ir.actions.act_window">
-        <field name="name">Thêm CTV vào đợt hợp đồng</field>
-        <field name="res_model">th.collaborator.add.to.batch.wizard</field>
-        <field name="view_mode">form</field>
-        <field name="target">new</field>
-    </record>
 </odoo>

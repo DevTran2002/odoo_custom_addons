@@ -14,7 +14,6 @@ SECRET_FIELDS = (
     'th_sp_password',
     'th_eseal_password',
     'th_eseal_totp_secret',
-    'th_tsa_password',
     'th_webhook_token',
 )
 
@@ -68,18 +67,12 @@ class ThCollaboratorSmartCAConfig(models.Model):
     th_eseal_totp_secret = fields.Char(
         string='Khóa tạo mã OTP tự động (TOTP)', copy=False,
         groups='base.group_system')
-    th_totp_pending_tx_id = fields.Char(
-        string='Mã giao dịch liên kết TOTP gần nhất', readonly=True, copy=False,
-        groups='base.group_system')
     th_sp_password = fields.Char(
         string='Mã bí mật (Client Secret)', copy=False,
         groups='base.group_system')
     th_eseal_user_id = fields.Char(string='Tài khoản ký công ty (Bên A)', copy=False)
     th_eseal_password = fields.Char(
         string='Mật khẩu tài khoản ký', copy=False,
-        groups='base.group_system')
-    th_tsa_password = fields.Char(
-        string='Mật khẩu TSA', copy=False,
         groups='base.group_system')
 
     th_eseal_serial_number = fields.Char(
@@ -95,28 +88,13 @@ class ThCollaboratorSmartCAConfig(models.Model):
 
     th_company_stamp_image = fields.Binary(
         string='Ảnh con dấu công ty', attachment=True)
-    th_tsa_url = fields.Char(string='Địa chỉ máy chủ TSA (RFC 3161)')
-    th_tsa_username = fields.Char(string='Tài khoản TSA')
 
     th_batch_size = fields.Integer(
         string='Số hợp đồng ký mỗi lượt', default=15, required=True)
     th_http_timeout_sec = fields.Integer(
         string='Thời gian chờ phản hồi (giây)', default=30, required=True)
-    th_max_retries = fields.Integer(
-        string='Số lần thử lại tối đa', default=3, required=True)
-    th_retry_backoff_sec = fields.Integer(
-        string='Thời gian nghỉ trước khi thử lại (giây)', default=60, required=True)
     th_ctv_confirm_timeout_sec = fields.Integer(
         string='Thời gian chờ CTV bấm ký trên app (giây)', default=299, required=True)
-
-    th_auto_sign_on_approve = fields.Boolean(
-        string='Tự động ký Bên A khi duyệt hợp đồng', default=True, tracking=True)
-    th_auto_create_contract_after_sign = fields.Boolean(
-        string='Tự động tạo Hợp đồng sau khi ký số Bên A', default=False, tracking=True)
-    th_auto_send_mail_after_company_sign = fields.Boolean(
-        string='Tự động gửi email mời CTV ký sau khi công ty ký xong', default=False, tracking=True)
-    th_auto_close_after_ctv_sign = fields.Boolean(
-        string='Tự động hoàn tất hợp đồng khi đủ 2 chữ ký', default=False, tracking=True)
 
     th_default_sign_a_page = fields.Integer(
         string='Trang dự phòng Bên A (-1 = trang cuối)', default=-1)
@@ -142,29 +120,27 @@ class ThCollaboratorSmartCAConfig(models.Model):
         """)
         return res
 
-    @api.constrains('th_batch_size', 'th_http_timeout_sec', 'th_max_retries', 'th_retry_backoff_sec', 'th_ctv_confirm_timeout_sec')
+    @api.constrains('th_batch_size', 'th_http_timeout_sec', 'th_ctv_confirm_timeout_sec')
     def _check_numeric_thresholds(self):
-        """Kiểm tra ngưỡng hợp lệ cho các tham số chia lô, timeout và số lần thử lại."""
+        """Kiểm tra ngưỡng hợp lệ cho các tham số chia lô và timeout."""
         for rec in self:
             if not (1 <= rec.th_batch_size <= 50):
                 raise ValidationError(_('Số hợp đồng mỗi lô eSeal phải nằm trong khoảng từ 1 đến 50.'))
-            if rec.th_http_timeout_sec <= 0 or rec.th_retry_backoff_sec <= 0 or rec.th_ctv_confirm_timeout_sec <= 0:
-                raise ValidationError(_('Các tham số thời gian chờ và độ trễ thử lại phải lớn hơn 0.'))
-            if rec.th_max_retries < 0:
-                raise ValidationError(_('Số lần thử lại tối đa không được âm.'))
+            if rec.th_http_timeout_sec <= 0 or rec.th_ctv_confirm_timeout_sec <= 0:
+                raise ValidationError(_('Các tham số thời gian chờ phải lớn hơn 0.'))
 
     @api.model
     def _get_allowed_hosts(self):
-        """Đọc danh sách tên miền VNPT SmartCA/TSA bổ sung từ tham số hệ thống (nếu admin khai báo)."""
+        """Đọc danh sách tên miền VNPT SmartCA bổ sung từ tham số hệ thống (nếu admin khai báo)."""
         raw = self.env['ir.config_parameter'].sudo().get_param('th_collaborator_smartca.allowed_hosts', '')
         return [h.strip() for h in str(raw or '').split(',') if h.strip()]
 
-    @api.constrains('th_base_url', 'th_esca_base_url', 'th_tsa_url')
+    @api.constrains('th_base_url', 'th_esca_base_url')
     def _check_https_urls(self):
-        """Kiểm tra các URL kết nối cổng VNPT SmartCA và TSA dùng HTTPS hợp lệ, không trỏ nội bộ và thuộc allow-list."""
+        """Kiểm tra các URL kết nối cổng VNPT SmartCA dùng HTTPS hợp lệ, không trỏ nội bộ và thuộc allow-list."""
         allowed_hosts = self._get_allowed_hosts()
         for rec in self:
-            for fname in ('th_base_url', 'th_esca_base_url', 'th_tsa_url'):
+            for fname in ('th_base_url', 'th_esca_base_url'):
                 val = (rec[fname] or '').strip()
                 if val:
                     try:
@@ -266,7 +242,6 @@ class ThCollaboratorSmartCAConfig(models.Model):
             'sp_password': th_crypto_helper.decrypt_secret(self.th_sp_password),
             'eseal_password': th_crypto_helper.decrypt_secret(self.th_eseal_password),
             'eseal_totp_secret': th_crypto_helper.decrypt_secret(self.th_eseal_totp_secret),
-            'tsa_password': th_crypto_helper.decrypt_secret(self.th_tsa_password),
             'webhook_token': th_crypto_helper.decrypt_secret(self.th_webhook_token),
         }
 
@@ -295,12 +270,10 @@ class ThCollaboratorSmartCAConfig(models.Model):
         return config
 
     @api.model
-    def _get_automation_flag(self, param_key, config=None, fallback_field=None):
-        """Đọc cờ tự động hóa quy trình từ Thiết lập hệ thống (ir.config_parameter), ưu tiên tham số chung."""
+    def _get_automation_flag(self, param_key):
+        """Đọc cờ tự động hóa quy trình từ Thiết lập hệ thống (ir.config_parameter)."""
         raw = self.env['ir.config_parameter'].sudo().get_param(param_key, default=None)
         if raw is None:
-            if config and fallback_field:
-                return bool(getattr(config, fallback_field, False))
             return param_key == 'th_collaborator_smartca.auto_sign_on_approve'
         return str(raw).strip().lower() in ('1', 'true', 'yes', 'on')
 
@@ -477,14 +450,13 @@ class ThCollaboratorSmartCAConfig(models.Model):
             ).strip()
             msg_lower = (exc.message or '').lower()
             if returned_tx or 'chờ' in msg_lower:
-                final_tx_id = returned_tx or self.th_totp_pending_tx_id or tx_id
+                final_tx_id = returned_tx or tx_id
                 notify_msg = _(
                     'VNPT thông báo: %s. Vui lòng kiểm tra và xác nhận liên kết trên ứng dụng VNPT SmartCA.'
                 ) % exc.message
             else:
                 raise UserError(_('Không thể gửi yêu cầu liên kết hệ thống SmartCA: %s') % exc.message)
 
-        self.write({'th_totp_pending_tx_id': final_tx_id})
         self.message_post(body=_('Đã gửi yêu cầu liên kết hệ thống lên VNPT SmartCA (Mã giao dịch: %s).') % final_tx_id)
         return {
             'type': 'ir.actions.client',

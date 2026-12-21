@@ -5,7 +5,7 @@ import logging
 import uuid
 from datetime import timedelta
 
-from odoo import _, api, Command, fields, models
+from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 
 from ..services import th_crypto_helper
@@ -14,7 +14,7 @@ from ..services.th_smartca_client import SmartCAError, SmartCAPermanentError, Sm
 
 _logger = logging.getLogger(__name__)
 
-ACTIVE_TX_STATES = ('queued', 'processing', 'retry_waiting', 'waiting_confirm')
+ACTIVE_TX_STATES = ('queued', 'processing', 'waiting_confirm')
 
 
 class ThCollaboratorSignTransaction(models.Model):
@@ -80,7 +80,6 @@ class ThCollaboratorSignTransaction(models.Model):
     state = fields.Selection([
         ('queued', 'Chờ xử lý lô'),
         ('processing', 'Đang xử lý'),
-        ('retry_waiting', 'Chờ thử lại'),
         ('waiting_confirm', 'Chờ xác nhận App (299s)'),
         ('signed', 'Đã ký thành công'),
         ('rejected', 'CTV từ chối trên App'),
@@ -90,8 +89,6 @@ class ThCollaboratorSignTransaction(models.Model):
     ], string='Trạng thái', default='queued', required=True, index=True, readonly=True)
 
     th_queue_job_uuid = fields.Char(string='UUID Queue Job', copy=False, readonly=True)
-    th_retry_count = fields.Integer(string='Số lần đã thử lại', default=0, readonly=True)
-    th_next_retry_at = fields.Datetime(string='Mốc thử lại kế tiếp', readonly=True)
     th_confirm_method = fields.Selection([
         ('sync_confirm', 'Xác nhận trực tiếp (eSeal)'),
         ('webhook', 'Push Webhook'),
@@ -129,12 +126,12 @@ class ThCollaboratorSignTransaction(models.Model):
             ON th_collaborator_sign_transaction (th_draft_id)
             WHERE th_sign_side = 'company'
               AND th_draft_id IS NOT NULL
-              AND state IN ('queued', 'processing', 'retry_waiting', 'waiting_confirm');
+              AND state IN ('queued', 'processing', 'waiting_confirm');
             CREATE UNIQUE INDEX IF NOT EXISTS th_collaborator_sign_tx_active_ctv_uniq
             ON th_collaborator_sign_transaction (th_contract_id)
             WHERE th_sign_side = 'ctv'
               AND th_contract_id IS NOT NULL
-              AND state IN ('queued', 'processing', 'retry_waiting', 'waiting_confirm');
+              AND state IN ('queued', 'processing', 'waiting_confirm');
         """)
         return res
 
@@ -248,7 +245,7 @@ class ThCollaboratorSignTransaction(models.Model):
         active_batches = set(
             self.sudo().search([
                 ('th_batch_uid', 'in', list(batch_set)),
-                ('state', 'in', ('queued', 'processing', 'retry_waiting')),
+                ('state', 'in', ('queued', 'processing')),
             ]).mapped('th_batch_uid')
         )
         finished_batches = batch_set - active_batches
@@ -334,7 +331,7 @@ class ThCollaboratorSignTransaction(models.Model):
         """Thu hồi ngay các giao dịch ký Bên A đang chờ/chạy nếu queue job tương ứng đã bị hủy hoặc kết thúc."""
         domain = [
             ('th_sign_side', '=', 'company'),
-            ('state', 'in', ('queued', 'processing', 'retry_waiting')),
+            ('state', 'in', ('queued', 'processing')),
             ('th_queue_job_uuid', '!=', False),
         ]
         if contract_ids:
@@ -379,7 +376,7 @@ class ThCollaboratorSignTransaction(models.Model):
         if not or_domains:
             return 0
 
-        domain = [('th_sign_side', '=', 'company'), ('state', 'in', ('queued', 'processing', 'retry_waiting'))]
+        domain = [('th_sign_side', '=', 'company'), ('state', 'in', ('queued', 'processing'))]
         if len(or_domains) == 1:
             domain.append(or_domains[0])
         elif len(or_domains) == 2:
@@ -552,9 +549,7 @@ class ThCollaboratorSignTransaction(models.Model):
         if not draft or draft.state != 'company_signed':
             return
         auto_create = self.env['th.collaborator.smartca.config']._get_automation_flag(
-            'th_collaborator_smartca.auto_create_contract_after_sign',
-            config=config,
-            fallback_field='th_auto_create_contract_after_sign',
+            'th_collaborator_smartca.auto_create_contract_after_sign'
         )
         if not auto_create:
             return
@@ -570,7 +565,7 @@ class ThCollaboratorSignTransaction(models.Model):
     @api.model
     def _job_process_company_sign_batch(self, batch_uid, tx_ids):
         """Job chạy ngầm trên kênh root.smartca:1 xử lý ký lô eSeal Bên A và luôn giải phóng trạng thái khi kết thúc hoặc lỗi."""
-        txs = self.sudo().browse(tx_ids).exists().filtered(lambda t: t.state in ('queued', 'retry_waiting', 'processing'))
+        txs = self.sudo().browse(tx_ids).exists().filtered(lambda t: t.state in ('queued', 'processing'))
         if not txs:
             self._th_cancel_finished_batch_watchdogs([batch_uid])
             return
@@ -582,7 +577,7 @@ class ThCollaboratorSignTransaction(models.Model):
             _logger.exception('Lỗi bất ngờ trong _job_process_company_sign_batch lô %s', batch_uid)
             self.env.cr.rollback()
             remaining = self.sudo().browse(tx_ids).exists().filtered(
-                lambda t: t.state in ('queued', 'retry_waiting', 'processing')
+                lambda t: t.state in ('queued', 'processing')
             )
             if remaining:
                 remaining._th_mark_tx_terminal_state('failed', 'BATCH_UNEXPECTED_ERROR', err_msg, notify=True)
@@ -591,7 +586,7 @@ class ThCollaboratorSignTransaction(models.Model):
             leftover = self.sudo().search([
                 ('id', 'in', list(tx_ids or [])),
                 ('th_sign_side', '=', 'company'),
-                ('state', 'in', ('queued', 'retry_waiting', 'processing')),
+                ('state', 'in', ('queued', 'processing')),
             ])
             if leftover:
                 msg = _('Lô ký số %s đã kết thúc nhưng còn giao dịch chưa hoàn tất, hệ thống tự động giải phóng để ký lại.') % batch_uid
@@ -949,9 +944,7 @@ class ThCollaboratorSignTransaction(models.Model):
         ConfigModel = self.env['th.collaborator.smartca.config']
         config = self.sudo().th_config_id or ConfigModel._get_active_config()
         auto_close = ConfigModel._get_automation_flag(
-            'th_collaborator_smartca.auto_close_after_ctv_sign',
-            config=config,
-            fallback_field='th_auto_close_after_ctv_sign',
+            'th_collaborator_smartca.auto_close_after_ctv_sign'
         )
         if config and auto_close and contract.state not in ('close', 'cancel'):
             contract.write({'state': 'close'})

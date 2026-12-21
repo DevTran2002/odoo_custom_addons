@@ -23,11 +23,10 @@
                 <field name="th_batch_uid" optional="show"/>
                 <field name="th_cert_serial" optional="hide"/>
                 <field name="th_confirm_method" optional="show"/>
-                <field name="th_retry_count" optional="hide"/>
                 <field name="th_duration_ms" optional="show"/>
                 <field name="state" widget="badge"
                        decoration-info="state in ('queued', 'processing', 'waiting_confirm')"
-                       decoration-warning="state in ('retry_waiting', 'expired')"
+                       decoration-warning="state == 'expired'"
                        decoration-success="state == 'signed'"
                        decoration-danger="state in ('failed', 'rejected')"
                        decoration-muted="state == 'cancelled'"/>
@@ -45,7 +44,7 @@
                     <button name="action_manual_retry_company_sign" type="object"
                             string="Thử ký lại Bên A" class="oe_highlight"
                             groups="th_collaborator.th_role_collaborator_manager"
-                            attrs="{'invisible': ['|', ('th_sign_side', '!=', 'company'), ('state', 'not in', ('failed', 'cancelled', 'retry_waiting'))]}"/>
+                            attrs="{'invisible': ['|', ('th_sign_side', '!=', 'company'), ('state', 'not in', ('failed', 'cancelled'))]}"/>
                     <field name="state" widget="statusbar" statusbar_visible="queued,processing,waiting_confirm,signed,failed"/>
                 </header>
                 <sheet>
@@ -67,8 +66,6 @@
                             <field name="th_cert_serial"/>
                             <field name="th_cert_subject"/>
                             <field name="th_confirm_method"/>
-                            <field name="th_retry_count"/>
-                            <field name="th_next_retry_at"/>
                             <field name="th_requested_at"/>
                             <field name="th_expired_at"/>
                             <field name="th_completed_at"/>
@@ -113,7 +110,7 @@
                 <filter name="filter_production" string="Production" domain="[('th_environment', '=', 'production')]"/>
                 <separator/>
                 <filter name="filter_signed" string="Đã ký thành công" domain="[('state', '=', 'signed')]"/>
-                <filter name="filter_waiting" string="Đang chờ / Đang xử lý" domain="[('state', 'in', ('queued', 'processing', 'retry_waiting', 'waiting_confirm'))]"/>
+                <filter name="filter_waiting" string="Đang chờ / Đang xử lý" domain="[('state', 'in', ('queued', 'processing', 'waiting_confirm'))]"/>
                 <filter name="filter_failed" string="Lỗi / Hết hạn / Từ chối" domain="[('state', 'in', ('failed', 'expired', 'rejected'))]"/>
                 <group expand="0" string="Gom nhóm">
                     <filter name="group_side" string="Chiều ký" context="{'group_by': 'th_sign_side'}"/>

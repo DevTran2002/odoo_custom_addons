@@ -194,17 +194,7 @@ class ThCollaboratorSigningBatch(models.Model):
 
         pending_lines = self.th_collaborator_line_ids.filtered(lambda l: not l.th_draft_id)
         if not pending_lines:
-            return {
-                'name': _('Thêm hợp đồng vào đợt ký - %s') % self.name,
-                'type': 'ir.actions.act_window',
-                'res_model': 'th.collaborator.contract.template.batch.wizard',
-                'view_mode': 'form',
-                'target': 'new',
-                'context': {
-                    'default_th_source_model': 'profile',
-                    'default_th_signing_batch_id': self.id,
-                },
-            }
+            raise UserError(_('Tất cả CTV trong đợt ký đều đã được tạo phiếu soạn hợp đồng hoặc đợt chưa có CTV nào.'))
 
         is_manager = self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_manager')
         created_count = 0

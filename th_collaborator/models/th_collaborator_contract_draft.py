@@ -30,10 +30,6 @@ class ThCollaboratorContractDraft(models.Model):
     th_department_id = fields.Many2one(
         'th.collaborator.department', string='Phòng ban phụ trách',
         tracking=True)
-    th_phone = fields.Char(
-        string='Số điện thoại', readonly=True)
-    th_email = fields.Char(
-        string='Email', readonly=True)
     th_contract_template_id = fields.Many2one(
         'th.collaborator.contract.template', string='Mẫu hợp đồng áp dụng',
         required=True, domain="[('state', '=', 'approved')]", tracking=True)
@@ -181,8 +177,6 @@ class ThCollaboratorContractDraft(models.Model):
         """Cập nhật phòng ban và tiêu đề phiếu theo CTV."""
         if self.th_collaborator_id:
             self.th_department_id = self.th_collaborator_id.th_department_id
-            self.th_phone = self.th_collaborator_id.th_phone
-            self.th_email = self.th_collaborator_id.th_email
             if not self.name or self.name.startswith('Soạn HĐ CTV'):
                 self.name = f"Soạn HĐ CTV - {self.th_collaborator_id.name}"
 
@@ -212,8 +206,6 @@ class ThCollaboratorContractDraft(models.Model):
                 if not self.env.su and not is_manager and not collab.user_id:
                     raise UserError(_('Hồ sơ CTV "%s" chưa được phân công Người phụ trách hợp đồng.') % collab.name)
                 vals.setdefault('th_department_id', collab.th_department_id.id if collab.th_department_id else False)
-                vals.setdefault('th_phone', collab.th_phone)
-                vals.setdefault('th_email', collab.th_email)
 
         records = super().create(vals_list)
         for rec in records:
@@ -460,7 +452,6 @@ class ThCollaboratorContractDraft(models.Model):
                             'th_draft_id': draft.id,
                             'th_sequence': seq,
                             'th_user_id': user.id,
-                            'th_required': True,
                             'th_status': 'new',
                         })
 
@@ -1023,14 +1014,4 @@ class ThCollaboratorContractDraft(models.Model):
             'res_id': self.th_contract_id.id,
             'view_mode': 'form',
             'target': 'current',
-        }
-
-    def action_open_create_wizard(self):
-        """Mở popup wizard khởi tạo nhanh phiếu soạn hợp đồng từ mẫu."""
-        return {
-            'name': _('Tạo hợp đồng CTV từ mẫu'),
-            'type': 'ir.actions.act_window',
-            'res_model': 'th.collaborator.contract.create.wizard',
-            'view_mode': 'form',
-            'target': 'new',
         }

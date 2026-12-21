@@ -9,9 +9,6 @@ import struct
 import time
 
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
-from cryptography.hazmat.backends import default_backend
-from cryptography.hazmat.primitives import padding as sym_padding
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from odoo import _
 from odoo.exceptions import UserError
@@ -26,7 +23,6 @@ SENSITIVE_KEYS = {
     'totp_secret',
     'th_eseal_totp_secret',
     'tsa_password',
-    'th_tsa_password',
     'th_sp_password',
     'th_eseal_password',
     'pin',
@@ -71,24 +67,6 @@ def _get_fernet_instance():
     if not fernets:
         raise UserError(_('Khóa mã hóa SmartCA không được để trống.'))
     return MultiFernet(fernets)
-
-
-def get_master_key():
-    """Đọc khóa mã hóa Fernet chính đầu tiên từ cấu hình máy chủ."""
-    raw_key = config.get('smartca_encryption_key') or os.environ.get('TH_SMARTCA_ENC_KEY')
-    if not raw_key:
-        raise UserError(_(
-            'Chưa cấu hình khóa mã hóa SmartCA. Vui lòng sinh khóa Fernet và khai báo '
-            '"smartca_encryption_key" trong odoo.conf hoặc biến môi trường "TH_SMARTCA_ENC_KEY".'
-        ))
-    first_key = str(raw_key).split(',')[0].strip().encode('utf-8')
-    try:
-        Fernet(first_key)
-    except Exception:
-        raise UserError(_(
-            'Khóa mã hóa SmartCA (smartca_encryption_key / TH_SMARTCA_ENC_KEY) không đúng định dạng Fernet hợp lệ.'
-        ))
-    return first_key
 
 
 def is_encrypted(value):

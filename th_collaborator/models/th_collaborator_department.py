@@ -91,13 +91,6 @@ class ThCollaboratorDepartment(models.Model):
         for record in self:
             record.th_member_count = len(record.th_member_ids)
 
-    def _th_get_all_staff_users(self):
-        """Trả về toàn bộ nhân sự hợp lệ của phòng ban gồm nhân viên, quản lý phòng ban và người duyệt L1."""
-        users = self.env['res.users']
-        for record in self:
-            users |= record.th_member_ids | record.th_manager_ids | record.th_approver_l1_ids
-        return users
-
     @api.model
     def _th_get_user_department_domain(self, user_id):
         """Trả về domain tìm các phòng ban mà người dùng là nhân viên, quản lý phòng ban hoặc người duyệt L1."""

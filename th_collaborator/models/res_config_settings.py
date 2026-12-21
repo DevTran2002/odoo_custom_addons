@@ -76,20 +76,6 @@ class ResConfigSettings(models.TransientModel):
             'target': 'current',
         }
 
-    def action_open_all_collaborator_mail_templates(self):
-        """Mở danh sách toàn bộ các mẫu email thuộc phân hệ Hợp đồng CTV."""
-        return {
-            'name': _('Mẫu email hợp đồng CTV'),
-            'type': 'ir.actions.act_window',
-            'res_model': 'mail.template',
-            'view_mode': 'tree,form',
-            'domain': [('model_id.model', '=', 'th.collaborator.contract')],
-            'context': {
-                'default_model': 'th.collaborator.contract',
-            },
-            'target': 'current',
-        }
-
 
 class ThCollaboratorSettings(models.TransientModel):
     """Màn hình Thiết lập Hợp đồng CTV dành riêng cho nhóm Quản lý hợp đồng."""

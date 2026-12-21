@@ -10,7 +10,6 @@ class ThCollaboratorMailStatMixin(models.AbstractModel):
     _mail_stat_field = 'th_contract_id'
 
     th_mail_sent_count = fields.Integer(string='Đã gửi', compute='_compute_mail_statistics')
-    th_mail_delivered_count = fields.Integer(string='Đã nhận (SL)', compute='_compute_mail_statistics')
     th_mail_failed_count = fields.Integer(string='Lỗi (SL)', compute='_compute_mail_statistics')
     th_mail_delivered_ratio = fields.Integer(string='Đã nhận', compute='_compute_mail_statistics')
     th_mail_failed_ratio = fields.Integer(string='Lỗi', compute='_compute_mail_statistics')
@@ -20,7 +19,6 @@ class ThCollaboratorMailStatMixin(models.AbstractModel):
         field_name = self._mail_stat_field
         for rec in self:
             rec.th_mail_sent_count = 0
-            rec.th_mail_delivered_count = 0
             rec.th_mail_failed_count = 0
             rec.th_mail_delivered_ratio = 0
             rec.th_mail_failed_ratio = 0
@@ -57,7 +55,6 @@ class ThCollaboratorMailStatMixin(models.AbstractModel):
             delivered_count = entry['delivered']
             failed_count = entry['failed']
             rec.th_mail_sent_count = sent_count
-            rec.th_mail_delivered_count = delivered_count
             rec.th_mail_failed_count = failed_count
             if sent_count > 0:
                 rec.th_mail_delivered_ratio = int(100 * delivered_count / sent_count)

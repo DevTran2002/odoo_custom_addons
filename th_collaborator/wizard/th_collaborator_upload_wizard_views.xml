@@ -6,7 +6,6 @@
         <field name="arch" type="xml">
             <form string="Nạp hợp đồng hàng loạt">
                 <field name="th_is_done" invisible="1"/>
-                <field name="th_mode" invisible="1"/>
                 <div attrs="{'invisible': [('th_is_done', '=', True)]}">
                     <group>
                         <group string="Cấu hình nạp dự phòng">

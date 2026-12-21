@@ -112,16 +112,6 @@
         <field name="target">current</field>
     </record>
 
-    <!-- Action mở màn hình Thiết lập phân hệ Hợp đồng CTV -->
-    <record id="th_collaborator_config_settings_action" model="ir.actions.act_window">
-        <field name="name">Thiết lập Hợp đồng CTV</field>
-        <field name="type">ir.actions.act_window</field>
-        <field name="res_model">res.config.settings</field>
-        <field name="view_mode">form</field>
-        <field name="target">inline</field>
-        <field name="context">{'module': 'th_collaborator', 'bin_size': False}</field>
-    </record>
-
     <!-- Action danh sách Mẫu email Hợp đồng CTV -->
     <record id="th_collaborator_mail_template_action" model="ir.actions.act_window">
         <field name="name">Mẫu email hợp đồng</field>

@@ -5,8 +5,7 @@
         <field name="name">th.collaborator.contract.template.batch.wizard.form</field>
         <field name="model">th.collaborator.contract.template.batch.wizard</field>
         <field name="arch" type="xml">
-            <form string="Tạo / Soạn hợp đồng hàng loạt từ mẫu">
-                <field name="th_source_model" invisible="1"/>
+            <form string="Soạn lại hợp đồng hàng loạt từ mẫu">
                 <group>
                     <group string="Thông tin đợt &amp; Mẫu hợp đồng">
                         <field name="th_signing_batch_id" required="1" options="{'no_open': True}"/>
@@ -20,17 +19,7 @@
                     </group>
                 </group>
                 <notebook>
-                    <page string="Danh sách CTV áp dụng" name="profiles_list" attrs="{'invisible': [('th_source_model', '!=', 'profile')]}">
-                        <field name="th_collaborator_ids">
-                            <tree>
-                                <field name="name" string="Họ và tên"/>
-                                <field name="th_phone" string="SĐT"/>
-                                <field name="th_department_id" string="Phòng ban"/>
-                                <field name="th_profile_level" widget="badge" string="Cấp độ"/>
-                            </tree>
-                        </field>
-                    </page>
-                    <page string="Danh sách phiếu soạn áp dụng" name="drafts_list" attrs="{'invisible': [('th_source_model', '!=', 'draft')]}">
+                    <page string="Danh sách phiếu soạn áp dụng" name="drafts_list">
                         <field name="th_draft_ids">
                             <tree>
                                 <field name="th_code" string="Mã HĐ dự kiến"/>

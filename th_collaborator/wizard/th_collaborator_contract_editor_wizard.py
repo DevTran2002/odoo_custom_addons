@@ -86,4 +86,4 @@ class ThCollaboratorContractEditorWizard(models.TransientModel):
     def action_save_and_preview(self):
         """Lưu nội dung đã chỉnh sửa và mở cửa sổ xem trước văn bản."""
         self._save_to_draft()
-        return self.th_draft_id.with_context(prefer_edited_html=True).action_preview_contract_pdf()
+        return self.th_draft_id.action_preview_contract_pdf()

@@ -215,7 +215,7 @@
                                  attrs="{'invisible': [('state', '=', 'done'), ('th_raw_pdf_file', '!=', False)]}">
                                 <field name="th_contract_html" widget="html" nolabel="1"
                                        attrs="{'readonly': [('state', 'not in', ('draft', 'refused'))]}"
-                                       options="{'collaborative': false, 'style-inline': true, 'sandboxedPreview': true}"/>
+                                       options="{'collaborative': false, 'style-inline': true}"/>
                             </div>
                             <div name="th_draft_raw_pdf_wrapper" class="mt-3"
                                  attrs="{'invisible': ['|', ('state', '!=', 'done'), ('th_raw_pdf_file', '=', False)]}">
@@ -270,7 +270,7 @@
                                         <field name="th_created_by"/>
                                         <field name="th_note"/>
                                     </group>
-                                    <field name="th_contract_html" widget="html" readonly="1" options="{'sandboxedPreview': true}"/>
+                                    <field name="th_contract_html" widget="html" readonly="1"/>
                                 </form>
                             </field>
                         </page>
