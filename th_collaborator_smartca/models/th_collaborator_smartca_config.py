@@ -274,7 +274,10 @@ class ThCollaboratorSmartCAConfig(models.Model):
         """Đọc cờ tự động hóa quy trình từ Thiết lập hệ thống (ir.config_parameter)."""
         raw = self.env['ir.config_parameter'].sudo().get_param(param_key, default=None)
         if raw is None:
-            return param_key == 'th_collaborator_smartca.auto_sign_on_approve'
+            return param_key in (
+                'th_collaborator_smartca.auto_sign_on_approve',
+                'th_collaborator_smartca.auto_close_after_ctv_sign',
+            )
         return str(raw).strip().lower() in ('1', 'true', 'yes', 'on')
 
     def _check_system_admin_rights(self):

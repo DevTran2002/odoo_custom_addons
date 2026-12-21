@@ -344,12 +344,12 @@ class ThCollaboratorContract(models.Model):
             elif new_state == 'submitted':
                 if current_state != 'sent':
                     raise UserError(_('Hợp đồng "%s" phải ở trạng thái "Gửi mail" trước khi chuyển sang "Kiểm tra".') % rec.name)
-                if not rec._has_ctv_submitted_file():
+                if not rec._has_final_or_ctv_file():
                     raise UserError(_('Không thể chuyển sang trạng thái "Kiểm tra": Hợp đồng "%s" chưa có tệp bản ký do CTV nộp.') % rec.name)
             elif new_state == 'pending_sign':
                 if current_state not in ('sent', 'submitted'):
                     raise UserError(_('Hợp đồng "%s" phải ở trạng thái "Gửi mail" hoặc "Kiểm tra" trước khi chuyển sang "Chờ ký".') % rec.name)
-                if not rec._has_ctv_submitted_file():
+                if not rec._has_final_or_ctv_file():
                     raise UserError(_('Không thể chuyển sang trạng thái "Chờ ký": Hợp đồng "%s" chưa có tệp bản ký do CTV nộp.') % rec.name)
             elif new_state == 'close':
                 if not (self.env.su or self.env.user.has_group('th_collaborator.th_role_collaborator_manager')):

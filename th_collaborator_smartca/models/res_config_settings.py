@@ -24,22 +24,25 @@ class ResConfigSettings(models.TransientModel):
     th_smartca_auto_close_after_ctv_sign = fields.Boolean(
         string='Tự động hoàn tất hợp đồng khi đủ 2 chữ ký',
         config_parameter='th_collaborator_smartca.auto_close_after_ctv_sign',
-        default=False,
+        default=True,
     )
 
     @api.model
     def get_values(self):
-        """Khởi tạo giá trị mặc định khi tham số hệ thống chưa được thiết lập (chỉ bật tự động ký Bên A)."""
+        """Khởi tạo giá trị mặc định khi tham số hệ thống chưa được thiết lập (bật tự động ký Bên A và tự động hoàn tất khi đủ 2 chữ ký)."""
         res = super().get_values()
         if not (self.env.is_superuser() or self.env.user.has_group('base.group_system')):
             return res
         icp = self.env['ir.config_parameter'].sudo()
-        if icp.get_param('th_collaborator_smartca.auto_sign_on_approve', default=None) is None:
-            res['th_smartca_auto_sign_on_approve'] = True
+        for field_name, param_key in (
+            ('th_smartca_auto_sign_on_approve', 'th_collaborator_smartca.auto_sign_on_approve'),
+            ('th_smartca_auto_close_after_ctv_sign', 'th_collaborator_smartca.auto_close_after_ctv_sign'),
+        ):
+            if icp.get_param(param_key, default=None) is None:
+                res[field_name] = True
         for field_name, param_key in (
             ('th_smartca_auto_create_contract_after_sign', 'th_collaborator_smartca.auto_create_contract_after_sign'),
             ('th_smartca_auto_send_mail_after_company_sign', 'th_collaborator_smartca.auto_send_mail_after_company_sign'),
-            ('th_smartca_auto_close_after_ctv_sign', 'th_collaborator_smartca.auto_close_after_ctv_sign'),
         ):
             if icp.get_param(param_key, default=None) is None:
                 res[field_name] = False
@@ -64,14 +67,14 @@ class ThCollaboratorSettings(models.TransientModel):
     )
     th_smartca_auto_close_after_ctv_sign = fields.Boolean(
         string='Tự động hoàn tất hợp đồng khi đủ 2 chữ ký',
-        default=False,
+        default=True,
     )
 
     _SMARTCA_FLAG_MAP = (
         ('th_smartca_auto_sign_on_approve', 'th_collaborator_smartca.auto_sign_on_approve', True),
         ('th_smartca_auto_create_contract_after_sign', 'th_collaborator_smartca.auto_create_contract_after_sign', False),
         ('th_smartca_auto_send_mail_after_company_sign', 'th_collaborator_smartca.auto_send_mail_after_company_sign', False),
-        ('th_smartca_auto_close_after_ctv_sign', 'th_collaborator_smartca.auto_close_after_ctv_sign', False),
+        ('th_smartca_auto_close_after_ctv_sign', 'th_collaborator_smartca.auto_close_after_ctv_sign', True),
     )
 
     @api.model

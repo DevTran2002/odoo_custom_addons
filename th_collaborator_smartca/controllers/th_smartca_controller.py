@@ -120,7 +120,7 @@ class ThSmartCAController(http.Controller):
         has_company_signed = bool(self._get_company_signed_pdf_bytes(contract))
         is_cancelled = contract.state == 'cancel'
         is_completed = (contract.state == 'close') or (not is_cancelled and contract.th_ctv_sign_state == 'signed')
-        is_blocked_state = contract.state in ('draft', 'submitted', 'pending_sign')
+        is_blocked_state = (not is_completed) and (contract.state in ('draft', 'submitted', 'pending_sign'))
 
         is_verified = bool(self._get_verified_cccd_from_session(contract.id))
         values = {
@@ -190,7 +190,7 @@ class ThSmartCAController(http.Controller):
         if contract.state == 'cancel':
             return {'ok': False, 'error': _('Hợp đồng này đã bị hủy.')}
         is_completed = (contract.state == 'close') or (contract.th_ctv_sign_state == 'signed')
-        if contract.state in ('draft', 'submitted', 'pending_sign'):
+        if (not is_completed) and contract.state in ('draft', 'submitted', 'pending_sign'):
             return {'ok': False, 'error': _('Hợp đồng hiện không ở trạng thái cho phép ký số.')}
         has_final_pdf = bool(contract.th_final_attachment_id and contract.th_final_attachment_id.raw)
         if not self._get_company_signed_pdf_bytes(contract) and not (is_completed and has_final_pdf):

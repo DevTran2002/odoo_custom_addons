@@ -52,7 +52,7 @@
                         <div class="o_setting_right_pane">
                             <label for="th_smartca_auto_close_after_ctv_sign"/>
                             <div class="text-muted">
-                                Đóng hợp đồng sang trạng thái Hoàn tất ngay sau khi đủ 2 chữ ký.
+                                Đóng hợp đồng sang trạng thái Hoàn tất ngay sau khi đủ 2 chữ ký. Nếu bỏ tích, hợp đồng dừng ở trạng thái Kiểm tra để Quản lý duyệt hoàn tất thủ công.
                             </div>
                         </div>
                     </div>
@@ -112,7 +112,7 @@
                         <div class="o_setting_right_pane">
                             <label for="th_smartca_auto_close_after_ctv_sign"/>
                             <div class="text-muted">
-                                Đóng hợp đồng sang trạng thái Hoàn tất ngay sau khi đủ 2 chữ ký.
+                                Đóng hợp đồng sang trạng thái Hoàn tất ngay sau khi đủ 2 chữ ký. Nếu bỏ tích, hợp đồng dừng ở trạng thái Kiểm tra để Quản lý duyệt hoàn tất thủ công.
                             </div>
                         </div>
                     </div>

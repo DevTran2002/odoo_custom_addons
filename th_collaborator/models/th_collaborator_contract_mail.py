@@ -232,7 +232,7 @@ class ThCollaboratorContractMail(models.Model):
             },
         }
 
-    def _th_send_reminder_mail_single(self, reminder_template, days_diff=None):
+    def _th_send_reminder_mail_single(self, reminder_template, days_diff=None, force_send=True):
         """Thực hiện gửi email nhắc nhở nộp bản ký cho một hợp đồng và ghi nhận nhật ký (dùng sudo hẹp cập nhật ngày nhắc)."""
         self.ensure_one()
         if not self.env.su:
@@ -249,13 +249,17 @@ class ThCollaboratorContractMail(models.Model):
             'email_cc': self._get_contract_mail_cc(include_officer=True),
             'attachment_ids': attachment_commands,
         }
-        reminder_template.with_context(th_skip_mail_state_sync=True).send_mail(
-            self.id, force_send=True, email_values=email_values
+        mail_id = reminder_template.with_context(th_skip_mail_state_sync=True).send_mail(
+            self.id, force_send=force_send, email_values=email_values
         )
+        mail = self.env['mail.mail'].browse(mail_id)
+        if force_send and mail.exists() and mail.state == 'exception':
+            err_detail = mail.failure_reason or _('Máy chủ gửi mail (SMTP) báo lỗi khi gửi thư nhắc nhở.')
+            raise UserError(err_detail)
         self.sudo().write({'th_reminder_date': fields.Datetime.now()})
         attached_names = ', '.join(all_attachments.mapped('name'))
         if days_diff is not None:
-            body = _('Hệ thống đã tự động gửi email nhắc nhở CTV nộp bản ký hợp đồng sau %s ngày gửi thư lần đầu (Đính kèm: %s).') % (
+            body = _('Hệ thống đã tự động đưa email nhắc nhở CTV nộp bản ký hợp đồng vào hàng đợi gửi sau %s ngày gửi thư lần đầu (Đính kèm: %s).') % (
                 days_diff, escape(attached_names or _('Không có tệp'))
             )
         else:
@@ -310,7 +314,7 @@ class ThCollaboratorContractMail(models.Model):
 
     @api.model
     def _th_cron_send_contract_reminders(self):
-        """Cron job hằng ngày: Cập nhật hạn hợp đồng và tự động gửi email nhắc nhở sau 2 ngày nếu CTV chưa nộp bản ký."""
+        """Cron job hằng ngày: Cập nhật hạn hợp đồng và đưa email nhắc nhở vào hàng đợi sau 2 ngày nếu CTV chưa nộp bản ký."""
         tz_self = self.with_context(tz=self.env.company.partner_id.tz or 'Asia/Ho_Chi_Minh')
         today = fields.Date.context_today(tz_self)
         active_contracts = tz_self.search([
@@ -319,32 +323,57 @@ class ThCollaboratorContractMail(models.Model):
         ])
         if active_contracts:
             active_contracts._compute_expiration_status()
+            self.env.cr.commit()
 
-        contracts = tz_self.search([
+        contract_ids = tz_self.search([
             ('state', '=', 'sent'),
             ('th_mail_sent_date', '!=', False),
             ('th_reminder_date', '=', False),
             ('th_is_signed', '=', False),
             ('th_is_expired', '=', False),
             ('th_email', '!=', False),
-        ])
+        ]).ids
         reminder_template = self._get_contract_reminder_mail_template()
         if not reminder_template:
             _logger.warning('Không tìm thấy mẫu email nhắc nhở hợp đồng.')
             return False
 
         reminded_count = 0
-        for contract in contracts:
-            sent_date = fields.Date.context_today(tz_self, timestamp=contract.th_mail_sent_date)
-            if not sent_date:
-                continue
-            days_diff = (today - sent_date).days
-            if days_diff >= 2:
-                try:
-                    contract._th_send_reminder_mail_single(reminder_template, days_diff=days_diff)
+        for contract_id in contract_ids:
+            try:
+                self.env.cr.execute(
+                    """
+                    SELECT id FROM th_collaborator_contract
+                    WHERE id = %s
+                      AND state = 'sent'
+                      AND th_reminder_date IS NULL
+                      AND th_is_signed IS NOT TRUE
+                      AND th_is_expired IS NOT TRUE
+                    FOR UPDATE SKIP LOCKED
+                    """,
+                    (contract_id,),
+                )
+                if not self.env.cr.fetchone():
+                    self.env.cr.rollback()
+                    continue
+
+                contract = tz_self.browse(contract_id)
+                sent_date = fields.Date.context_today(tz_self, timestamp=contract.th_mail_sent_date)
+                if not sent_date:
+                    self.env.cr.rollback()
+                    continue
+                days_diff = (today - sent_date).days
+                if days_diff >= 2:
+                    contract._th_send_reminder_mail_single(
+                        reminder_template, days_diff=days_diff, force_send=False
+                    )
+                    self.env.cr.commit()
                     reminded_count += 1
-                except Exception as exc:
-                    _logger.error('Lỗi khi gửi mail nhắc nhở hợp đồng %s: %s', contract.id, repr(exc)[:300])
+                else:
+                    self.env.cr.rollback()
+            except Exception as exc:
+                self.env.cr.rollback()
+                _logger.error('Lỗi khi gửi mail nhắc nhở hợp đồng %s: %s', contract_id, repr(exc)[:300])
 
         _logger.info('Cron _th_cron_send_contract_reminders hoàn thành: %s hợp đồng được nhắc nhở.', reminded_count)
         return True

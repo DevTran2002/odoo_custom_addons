@@ -933,7 +933,7 @@ class ThCollaboratorSignTransaction(models.Model):
             'th_last_upload_date': now,
         }
         if contract.state == 'sent':
-            contract_vals['state'] = 'pending_sign'
+            contract_vals['state'] = 'submitted'
         contract.write(contract_vals)
         contract.message_post(
             body=_('CTV đã ký số VNPT SmartCA thành công (%s). Đã kiểm tra đủ 2 chữ ký hợp lệ trên tệp "%s".') % (

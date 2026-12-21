@@ -170,7 +170,7 @@
 
                     <button name="action_set_close" type="object" string="Quản lý duyệt hoàn tất" class="oe_highlight" icon="fa-check-circle"
                             groups="th_collaborator.th_role_collaborator_manager"
-                            attrs="{'invisible': ['|', ('state', 'not in', ('submitted', 'pending_sign')), '|', ('th_is_readonly', '=', True), ('th_has_self_file', '=', False)]}"/>
+                            attrs="{'invisible': ['|', ('state', 'not in', ('submitted', 'pending_sign')), '|', ('th_is_readonly', '=', True), '&amp;', ('th_has_self_file', '=', False), ('th_has_final_file', '=', False)]}"/>
 
                     <button name="action_set_draft" type="object" string="Khôi phục dự thảo" class="oe_highlight"
                             groups="th_collaborator.th_role_collaborator_legal"
