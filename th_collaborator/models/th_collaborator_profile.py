@@ -42,20 +42,24 @@ class ThCollaboratorProfile(models.Model):
         depts = Dept.search(Dept._th_get_user_department_domain(self.env.user.id))
         return depts.id if len(depts) == 1 else False
 
+    @api.model
+    def _default_user_id(self):
+        """Chỉ tự động gán Người phụ trách hợp đồng nếu người tạo có quyền Nhân viên hợp đồng trở lên."""
+        if self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_officer'):
+            return self.env.user
+        return False
+
     user_id = fields.Many2one(
         'res.users', string='Người phụ trách', tracking=True,
-        default=lambda self: self.env.user)
+        domain="[('share', '=', False)]",
+        default=lambda self: self._default_user_id())
     th_department_id = fields.Many2one(
         'th.collaborator.department', string='Phòng ban', tracking=True,
         default=_default_th_department_id)
     th_allowed_department_ids = fields.Many2many(
         'th.collaborator.department',
         compute='_compute_th_allowed_department_ids',
-        string='Phòng ban hợp lệ theo người phụ trách')
-    th_allowed_user_ids = fields.Many2many(
-        'res.users',
-        compute='_compute_th_allowed_user_ids',
-        string='Người phụ trách hợp lệ theo phòng ban')
+        string='Phòng ban hợp lệ theo người dùng')
     th_contract_type_ids = fields.Many2many(
         'th.collaborator.contract.type',
         'th_collab_applied_ctype_rel',
@@ -218,69 +222,29 @@ class ThCollaboratorProfile(models.Model):
         for rec in self:
             rec.th_phone_normalized = self._normalize_phone(rec.th_phone) or False
 
-    @api.depends('user_id')
+    @api.depends_context('uid')
+    @api.depends('th_department_id')
     def _compute_th_allowed_department_ids(self):
-        """Tính danh sách phòng ban hợp lệ theo người phụ trách đã chọn."""
+        """Tính danh sách phòng ban được phép chọn: Officer trở lên thấy toàn bộ, NV phòng ban chỉ thấy phòng của mình."""
         Dept = self.env['th.collaborator.department']
-        all_depts = Dept.search([])
+        if self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_officer'):
+            allowed = Dept.search([])
+        else:
+            allowed = Dept.search(Dept._th_get_user_department_domain(self.env.user.id))
         for rec in self:
-            if rec.user_id:
-                rec.th_allowed_department_ids = Dept.search(
-                    Dept._th_get_user_department_domain(rec.user_id.id)
-                )
-            else:
-                rec.th_allowed_department_ids = all_depts
+            rec.th_allowed_department_ids = allowed
 
-    @api.depends(
-        'th_department_id',
-        'th_department_id.th_member_ids',
-        'th_department_id.th_manager_ids',
-        'th_department_id.th_approver_l1_id',
-    )
-    def _compute_th_allowed_user_ids(self):
-        """Tính danh sách nhân sự hợp lệ theo phòng ban đã chọn."""
-        all_internal_users = self.env['res.users'].search([('share', '=', False)])
-        for rec in self:
-            if rec.th_department_id:
-                rec.th_allowed_user_ids = rec.th_department_id._th_get_all_staff_users()
-            else:
-                rec.th_allowed_user_ids = all_internal_users
-
-    @api.onchange('user_id')
-    def _onchange_user_id_sync_department(self):
-        """Tự động điền hoặc xóa phòng ban không khớp khi thay đổi người phụ trách."""
-        if not self.user_id:
+    @api.constrains('th_department_id')
+    def _check_department_scope_for_department_user(self):
+        """Đảm bảo nhân viên phòng ban chỉ gán hồ sơ CTV vào phòng ban mà mình là thành viên, quản lý hoặc trưởng phòng."""
+        if self.env.su or self.env.user.has_group('th_collaborator.th_role_collaborator_officer'):
             return
         Dept = self.env['th.collaborator.department']
-        depts = Dept.search(Dept._th_get_user_department_domain(self.user_id.id))
-        if len(depts) == 1:
-            self.th_department_id = depts
-        elif self.th_department_id and self.th_department_id not in depts:
-            self.th_department_id = False
-
-    @api.onchange('th_department_id')
-    def _onchange_department_id_sync_user(self):
-        """Đồng bộ người phụ trách khi đổi phòng ban (chỉ áp dụng khi người dùng có quyền đổi người phụ trách)."""
-        if not self.th_department_id:
-            return
-        members = self.th_department_id._th_get_all_staff_users()
-        if self.user_id and self.user_id in members:
-            return
-        if self.env.user.has_group('th_collaborator.th_role_collaborator_manager') or self.env.is_superuser():
-            self.user_id = members[0] if len(members) == 1 else False
-
-    @api.constrains('user_id', 'th_department_id')
-    def _check_user_department_membership(self):
-        """Đảm bảo người phụ trách được chọn phải thuộc danh sách nhân sự, quản lý hoặc trưởng phòng của phòng ban."""
+        allowed = Dept.search(Dept._th_get_user_department_domain(self.env.user.id))
         for rec in self:
-            if (
-                rec.user_id
-                and rec.th_department_id
-                and rec.user_id not in rec.th_department_id._th_get_all_staff_users()
-            ):
+            if rec.th_department_id and rec.th_department_id not in allowed:
                 raise ValidationError(
-                    _('Người phụ trách "%s" không thuộc phòng ban "%s". Vui lòng kiểm tra lại cấu hình phòng ban.')
-                    % (rec.user_id.name, rec.th_department_id.name)
+                    _('Bạn chỉ được phép tạo hoặc chuyển hồ sơ CTV trong phạm vi phòng ban của mình.')
                 )
 
     @api.constrains('th_email')
@@ -303,17 +267,21 @@ class ThCollaboratorProfile(models.Model):
         is_manager = self.env.user.has_group('th_collaborator.th_role_collaborator_manager') or self.env.is_superuser()
         is_officer = self.env.user.has_group('th_collaborator.th_role_collaborator_officer') or self.env.is_superuser()
         for vals in vals_list:
-            if not is_manager:
+            if not is_officer:
+                if vals.get('user_id'):
+                    raise UserError(_('Nhân viên phòng ban không có quyền phân công Người phụ trách hợp đồng.'))
+                vals['user_id'] = False
+                if not vals.get('th_department_id'):
+                    Dept = self.env['th.collaborator.department']
+                    user_depts = Dept.search(Dept._th_get_user_department_domain(self.env.user.id))
+                    if len(user_depts) == 1:
+                        vals['th_department_id'] = user_depts.id
+            elif not is_manager:
                 current_user_id = self.env.user.id
                 if 'user_id' in vals and vals.get('user_id') and vals.get('user_id') != current_user_id:
                     raise UserError(_('Chỉ người dùng có quyền Quản lý mới được phép phân công Người phụ trách CTV cho nhân sự khác.'))
                 if not vals.get('user_id'):
                     vals['user_id'] = current_user_id
-            if vals.get('user_id') and not vals.get('th_department_id'):
-                Dept = self.env['th.collaborator.department']
-                user_depts = Dept.search(Dept._th_get_user_department_domain(vals['user_id']))
-                if len(user_depts) == 1:
-                    vals['th_department_id'] = user_depts.id
             if not is_officer and vals.get('th_profile_level') and vals.get('th_profile_level') != 'L0':
                 raise UserError(_('Nhân viên phòng ban không có quyền tự gán cấp độ hồ sơ khác L0.'))
         records = super().create(vals_list)
@@ -359,7 +327,6 @@ class ThCollaboratorProfile(models.Model):
                 ('th_contract_type_ids', _('Loại hợp đồng áp dụng')),
                 ('th_phone', _('Số điện thoại')),
                 ('th_email', _('Email')),
-                ('user_id', _('Người phụ trách hợp đồng')),
             ]
             for field_name, label in required_l1:
                 if not rec_su[field_name]:
@@ -425,9 +392,10 @@ class ThCollaboratorProfile(models.Model):
                 raise UserError(_('Hồ sơ "%s" chưa đủ điều kiện lên Level 3. Còn thiếu:\n- %s') % (
                     rec.name, '\n- '.join(missing)
                 ))
-            rec.with_context(th_auto_level_update=True, th_skip_auto_level=True).sudo().write({
-                'th_profile_level': 'L3',
-            })
+            write_vals = {'th_profile_level': 'L3'}
+            if not rec.user_id:
+                write_vals['user_id'] = self.env.user.id
+            rec.with_context(th_auto_level_update=True, th_skip_auto_level=True).sudo().write(write_vals)
             rec.message_post(body=_('Hồ sơ đã được <b>%s</b> xác nhận chuyển lên <b>Level 3</b>.') % escape(self.env.user.name or ''))
 
     def action_approve_level_l4(self):

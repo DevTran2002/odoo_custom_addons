@@ -194,11 +194,14 @@ class ThCollaboratorContractDraft(models.Model):
         collabs_by_id = {
             c.id: c for c in self.env['th.collaborator.profile'].browse(collab_ids).exists()
         } if collab_ids else {}
+        is_manager = self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_manager')
         for vals in vals_list:
             if not vals.get('th_code'):
                 vals['th_code'] = self.env['ir.sequence'].next_by_code('th.collaborator.contract.code') or 'HDCTV-AUTO'
             collab = collabs_by_id.get(vals.get('th_collaborator_id'))
             if collab:
+                if not self.env.su and not is_manager and not collab.user_id:
+                    raise UserError(_('Hồ sơ CTV "%s" chưa được phân công Người phụ trách hợp đồng.') % collab.name)
                 vals.setdefault('th_department_id', collab.th_department_id.id if collab.th_department_id else False)
                 vals.setdefault('th_phone', collab.th_phone)
                 vals.setdefault('th_email', collab.th_email)

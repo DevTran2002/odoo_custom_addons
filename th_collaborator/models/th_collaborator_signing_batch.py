@@ -204,12 +204,19 @@ class ThCollaboratorSigningBatch(models.Model):
                 },
             }
 
+        is_manager = self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_manager')
         created_count = 0
         skipped = []
         DraftModel = self.env['th.collaborator.contract.draft']
         for line in pending_lines:
             collab = line.th_collaborator_id
             tpl = line.th_contract_template_id
+            if not collab.user_id:
+                skipped.append(f'- {collab.name}: Chưa phân công Người phụ trách hợp đồng trên hồ sơ CTV')
+                continue
+            if not is_manager and collab.user_id != self.env.user:
+                skipped.append(f'- {collab.name}: Hồ sơ CTV thuộc phụ trách của nhân viên hợp đồng khác ({collab.user_id.name})')
+                continue
             if not tpl:
                 skipped.append(f'- {collab.name}: Chưa chọn Mẫu hợp đồng áp dụng')
                 continue
