@@ -171,7 +171,10 @@ class ThCollaboratorContractTemplate(models.Model):
             'th_docx_placements_json': json.dumps(filtered_placements, ensure_ascii=False),
             'th_docx_mapped_file': base64.b64encode(mapped_bytes),
         })
-        return True
+        return {
+            'structure': structure,
+            'placements': filtered_placements,
+        }
 
     def _validate_docx_filename(self):
         """Đảm bảo tệp tải lên đúng định dạng Word .docx."""
@@ -237,7 +240,7 @@ class ThCollaboratorContractTemplate(models.Model):
         rendered_bytes = th_docx_helper.render_docx_template(
             base64.b64decode(raw_b64), self._get_sample_render_context()
         )
-        preview_html = th_docx_helper.extract_docx_preview_html(rendered_bytes)
+        preview_html = th_docx_helper.extract_docx_preview_html(rendered_bytes, show_signature_preview=True)
         wizard = self.env['th.collaborator.contract.preview.wizard'].create({
             'th_title': _('Xem thử mẫu: %s') % self.name,
             'th_preview_html': self.env['th.collaborator.contract.preview.wizard']._wrap_in_a4_paper(preview_html, self.name),

@@ -17,6 +17,7 @@ try:
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
     from docx.shared import Pt, RGBColor
+    from docx.table import _Cell
     from docxtpl import DocxTemplate
     HAS_DOCX_LIBS = True
 except ImportError:
@@ -155,8 +156,8 @@ def _append_signature_anchor_paragraph(paragraph, placeholder_tag):
     new_p = OxmlElement('w:p')
     ppr = OxmlElement('w:pPr')
     spacing = OxmlElement('w:spacing')
-    spacing.set(qn('w:before'), '120')
-    spacing.set(qn('w:after'), '120')
+    spacing.set(qn('w:before'), '1200')
+    spacing.set(qn('w:after'), '240')
     ppr.append(spacing)
     jc = OxmlElement('w:jc')
     jc.set(qn('w:val'), 'center')
@@ -670,7 +671,39 @@ class _DocxNumberingResolver:
         }
 
 
-def _render_paragraph_html(paragraph, numbering_info=None):
+def _build_signature_preview_html(marker):
+    """Tạo khung HTML mô phỏng chữ ký số VNPT SmartCA (190pt x 105pt) để căn chỉnh trên bản xem thử mẫu."""
+    if marker == '[[TH_SIGN_A]]':
+        left_title = 'CÔNG TY CỔ PHẦN TƯ VẤN DỊCH VỤ ĐÀO TẠO AUM VIỆT NAM'
+        info_lines = (
+            'Ký bởi: Công ty Cổ phần Tư vấn Dịch vụ Đào tạo AUM Việt Nam<br/>'
+            'DN: C=VN, ST=Hà Nội, CN=Công ty Cổ phần Tư vấn Dịch vụ Đào tạo AUM Việt Nam<br/>'
+            'Ngày ký: 21/12/2026 10:30:00<br/>'
+            'Xác thực: VNPT Certification Authority'
+        )
+    else:
+        left_title = 'NGUYỄN VĂN MẪU'
+        info_lines = (
+            'Ký bởi: Nguyễn Văn Mẫu<br/>'
+            'DN: User ID: CCCD:001095012345, Common Name: Nguyễn Văn Mẫu<br/>'
+            'Ngày ký: 21/12/2026 10:35:00<br/>'
+            'Xác thực: VNPT Certification Authority'
+        )
+    return (
+        '<table style="width: 190pt; height: 105pt; margin: 0 auto; border-collapse: collapse; '
+        'border: 1px dashed #94a3b8; background: #f8fafc; table-layout: fixed;">'
+        '<tr>'
+        '<td style="width: 46%; vertical-align: middle; text-align: center; padding: 4pt; border: none; '
+        'font-family: Arial, sans-serif; font-size: 9.5pt; line-height: 1.25; color: #111827;">'
+        f'{left_title}</td>'
+        '<td style="width: 54%; vertical-align: middle; text-align: left; padding: 4pt; border: none; '
+        'font-family: Arial, sans-serif; font-size: 6.5pt; line-height: 1.3; color: #334155;">'
+        f'{info_lines}</td>'
+        '</tr></table>'
+    )
+
+
+def _render_paragraph_html(paragraph, numbering_info=None, show_signature_preview=False):
     """Chuyển một đoạn văn bản Word sang thẻ HTML giữ căn lề, đánh số đầu mục, định dạng chữ và khoảng trắng/tab."""
     _merge_adjacent_runs(paragraph)
     align = _get_alignment_name(paragraph)
@@ -694,9 +727,10 @@ def _render_paragraph_html(paragraph, numbering_info=None):
         prefix_html = f'<span{p_style_attr}>{html.escape(numbering_info["text"] + suffix_space)}</span>'
 
     run_parts = []
+    marker_re = re.compile(r'(\[\[TH_SIGN_[AB]\]\])')
     for run in paragraph.runs:
-        txt = (run.text or '').replace('[[TH_SIGN_A]]', '').replace('[[TH_SIGN_B]]', '')
-        if not txt:
+        raw_txt = run.text or ''
+        if not raw_txt:
             continue
         styles = []
         if run.bold:
@@ -708,7 +742,18 @@ def _render_paragraph_html(paragraph, numbering_info=None):
         if run.font and run.font.size:
             styles.append(f'font-size: {round(run.font.size.pt, 1)}pt')
         style_attr = f' style="{"; ".join(styles)}"' if styles else ''
-        run_parts.append(f'<span{style_attr}>{html.escape(txt)}</span>')
+        for chunk in marker_re.split(raw_txt):
+            if not chunk:
+                continue
+            if chunk in ('[[TH_SIGN_A]]', '[[TH_SIGN_B]]'):
+                if show_signature_preview:
+                    run_parts.append(_build_signature_preview_html(chunk))
+                else:
+                    run_parts.append(
+                        f'<span style="color: #ffffff; font-size: 4pt; line-height: 1;">{chunk}</span>'
+                    )
+            else:
+                run_parts.append(f'<span{style_attr}>{html.escape(chunk)}</span>')
 
     inner = (prefix_html + ''.join(run_parts)) if (prefix_html or run_parts) else '&nbsp;'
     para_styles = ['margin: 0', f'text-align: {align}', 'white-space: pre-wrap', 'tab-size: 6']
@@ -786,7 +831,55 @@ def strip_trailing_empty_html_paragraphs(html_str):
     return cleaned
 
 
-def extract_docx_preview_html(docx_bytes):
+def _extract_table_rows_with_spans(tbl):
+    """Đọc các dòng bảng từ OOXML và tính chính xác colspan (w:gridSpan) cùng rowspan (w:vMerge)."""
+    rows = []
+    active_vmerge = {}
+    for tr_el in tbl._tbl.findall(qn('w:tr')):
+        row_items = []
+        col_idx = 0
+        seen_in_row = set()
+        for tc_el in tr_el.findall(qn('w:tc')):
+            tc_pr = tc_el.find(qn('w:tcPr'))
+            grid_span_el = tc_pr.find(qn('w:gridSpan')) if tc_pr is not None else None
+            colspan = _to_int(_xml_val(grid_span_el), 1) or 1
+            if colspan < 1:
+                colspan = 1
+
+            vmerge_el = tc_pr.find(qn('w:vMerge')) if tc_pr is not None else None
+            if vmerge_el is not None:
+                vm_val = (_xml_val(vmerge_el) or 'continue').lower()
+                if vm_val == 'restart':
+                    item = {
+                        'cell': _Cell(tc_el, tbl),
+                        'colspan': colspan,
+                        'rowspan': 1,
+                    }
+                    active_vmerge[col_idx] = item
+                    seen_in_row.add(col_idx)
+                    row_items.append(item)
+                else:
+                    origin = active_vmerge.get(col_idx)
+                    if origin is not None:
+                        origin['rowspan'] += 1
+                        seen_in_row.add(col_idx)
+            else:
+                active_vmerge.pop(col_idx, None)
+                row_items.append({
+                    'cell': _Cell(tc_el, tbl),
+                    'colspan': colspan,
+                    'rowspan': 1,
+                })
+            col_idx += colspan
+        for key in list(active_vmerge.keys()):
+            if key not in seen_in_row:
+                active_vmerge.pop(key, None)
+        rows.append(row_items)
+    return rows
+
+
+def extract_docx_preview_html(docx_bytes, show_signature_preview=False):
+    """Trích xuất bản xem trước HTML giữ căn lề, đánh số đầu mục, định dạng chữ và trạng thái viền bảng từ tệp .docx."""
     """Trích xuất bản xem trước HTML giữ căn lề, đánh số đầu mục, định dạng chữ và trạng thái viền bảng từ tệp .docx."""
     _require_docx_libs()
     _validate_docx_bytes(docx_bytes)
@@ -813,7 +906,7 @@ def extract_docx_preview_html(docx_bytes):
     for tag, child in body_children:
         if tag == 'p':
             p = p_by_el[child]
-            parts.append(_render_paragraph_html(p, numbering_resolver.resolve_paragraph(p)))
+            parts.append(_render_paragraph_html(p, numbering_resolver.resolve_paragraph(p), show_signature_preview=show_signature_preview))
         elif tag == 'tbl':
             tbl = tbl_by_el[child]
             has_border = _table_has_visible_borders(tbl)
@@ -827,18 +920,21 @@ def extract_docx_preview_html(docx_bytes):
                 f'<table style="width: 100%; border-collapse: collapse; margin: 0; table-layout: fixed;">'
                 f'{colgroup_html}'
             )
-            for row in tbl.rows:
+            for row_items in _extract_table_rows_with_spans(tbl):
                 parts.append('<tr>')
-                for cell in row.cells:
-                    if cell._tc in seen_tcs:
-                        continue
-                    seen_tcs.add(cell._tc)
+                for item in row_items:
+                    cell = item['cell']
                     cell_html = ''.join(
-                        _render_paragraph_html(cp, numbering_resolver.resolve_paragraph(cp))
+                        _render_paragraph_html(cp, numbering_resolver.resolve_paragraph(cp), show_signature_preview=show_signature_preview)
                         for cp in cell.paragraphs
                     )
+                    span_attrs = ''
+                    if item['colspan'] > 1:
+                        span_attrs += f' colspan="{item["colspan"]}"'
+                    if item['rowspan'] > 1:
+                        span_attrs += f' rowspan="{item["rowspan"]}"'
                     parts.append(
-                        f'<td style="padding: 3px 6px; vertical-align: top; {td_border}">'
+                        f'<td{span_attrs} style="padding: 3px 6px; vertical-align: top; {td_border}">'
                         f'{cell_html or "&nbsp;"}</td>'
                     )
                 parts.append('</tr>')
@@ -982,18 +1078,21 @@ def extract_docx_structure(docx_bytes):
         elif tag == 'tbl' and child in tbl_by_el:
             tbl = tbl_by_el[child]
             rows_data = []
-            for row in tbl.rows:
+            for row_items in _extract_table_rows_with_spans(tbl):
                 row_cells = []
-                for cell in row.cells:
-                    if cell._tc in seen_tcs:
-                        continue
-                    seen_tcs.add(cell._tc)
+                for item in row_items:
+                    cell = item['cell']
                     cell_paras = []
                     for cp in cell.paragraphs:
                         cp_key = para_key_by_el.get(cp._p)
                         if cp_key:
                             cell_paras.append(_serialize_paragraph(cp_key, cp, numbering_resolver.resolve_paragraph(cp)))
-                    row_cells.append({'paragraphs': cell_paras})
+                    cell_data = {'paragraphs': cell_paras}
+                    if item['colspan'] > 1:
+                        cell_data['colspan'] = item['colspan']
+                    if item['rowspan'] > 1:
+                        cell_data['rowspan'] = item['rowspan']
+                    row_cells.append(cell_data)
                 if row_cells:
                     rows_data.append(row_cells)
             blocks.append({

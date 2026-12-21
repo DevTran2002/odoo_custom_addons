@@ -80,7 +80,7 @@
                                             <t t-foreach="blk.rows" t-as="row" t-key="row_index">
                                                 <tr>
                                                     <t t-foreach="row" t-as="cell" t-key="cell_index">
-                                                        <td>
+                                                        <td t-att-colspan="cell.colspan || 1" t-att-rowspan="cell.rowspan || 1">
                                                             <t t-foreach="cell.paragraphs" t-as="cp" t-key="cp.para_key">
                                                                 <t t-set="para" t-value="cp"/>
                                                                 <t t-call="th_collaborator.ThDocxMapperParagraph"/>

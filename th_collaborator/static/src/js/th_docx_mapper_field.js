@@ -46,6 +46,13 @@ const FIELD_GROUPS = [
             { code: "th_space_4", label: "Khoảng trắng" },
         ],
     },
+    {
+        group: "4. Vị trí chữ ký",
+        items: [
+            { code: "signature_company", label: "Chữ ký Bên A" },
+            { code: "signature_collaborator", label: "Chữ ký Bên B" },
+        ],
+    },
 ];
 
 const LABEL_BY_CODE = {};
@@ -69,6 +76,7 @@ export class ThDocxMapperField extends Component {
             editingParaKey: null,
             editingText: "",
             isSavingPara: false,
+            structureVersion: 0,
         });
         this._cachedStructureRaw = null;
         this._cachedStructure = null;
@@ -77,7 +85,15 @@ export class ThDocxMapperField extends Component {
     }
 
     get structure() {
+        void this.state.structureVersion;
         const raw = this.props.record.data.th_docx_structure_json;
+        if (this._localStructureOverride) {
+            if (raw === this._localStructureBaseRaw) {
+                return this._localStructureOverride;
+            }
+            this._localStructureOverride = null;
+            this._localStructureBaseRaw = null;
+        }
         if (raw === this._cachedStructureRaw) {
             return this._cachedStructure;
         }
@@ -286,7 +302,7 @@ export class ThDocxMapperField extends Component {
         const hadPlacementChanges = JSON.stringify(unsavedPlacements) !== JSON.stringify(this.placements);
         this.state.isSavingPara = true;
         try {
-            await this.orm.call(
+            const res = await this.orm.call(
                 this.props.record.resModel,
                 "action_update_docx_paragraph_text",
                 [[this.props.record.resId], paraKey, newText]
@@ -294,10 +310,18 @@ export class ThDocxMapperField extends Component {
             this.state.editingParaKey = null;
             this.state.editingText = "";
             this.state.activeCursor = null;
-            await this.props.record.load();
-            const reloadedRaw = this.props.value || "[]";
-            if (hadPlacementChanges || JSON.stringify(unsavedPlacements) !== reloadedRaw) {
-                this.props.update(JSON.stringify(unsavedPlacements));
+            if (res && res.structure) {
+                this._localStructureBaseRaw = this.props.record.data.th_docx_structure_json;
+                this._localStructureOverride = res.structure;
+                this._cachedStructure = res.structure;
+                this.state.structureVersion += 1;
+            }
+            const nextPlacements = (res && Array.isArray(res.placements)) ? res.placements : unsavedPlacements;
+            if (hadPlacementChanges || JSON.stringify(nextPlacements) !== (this.props.value || "[]")) {
+                await this.props.update(JSON.stringify(nextPlacements));
+            }
+            if (this.props.record.load) {
+                await this.props.record.load();
             }
         } finally {
             this.state.isSavingPara = false;

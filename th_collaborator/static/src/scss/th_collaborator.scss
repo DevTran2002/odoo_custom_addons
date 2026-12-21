@@ -278,8 +278,9 @@
     }
 
     .th_docx_auto_sign_badge {
-        display: inline-block;
-        margin-top: 4px;
+        display: block;
+        width: fit-content;
+        margin: 4px auto 0;
         padding: 2px 8px;
         border-radius: 4px;
         background-color: #ecfdf5;
