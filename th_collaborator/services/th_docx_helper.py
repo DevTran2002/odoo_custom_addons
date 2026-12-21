@@ -793,7 +793,7 @@ def extract_docx_preview_html(docx_bytes):
     doc = Document(io.BytesIO(docx_bytes))
     numbering_resolver = _DocxNumberingResolver(doc)
     parts = [
-        '<div style="font-family: \'Times New Roman\', serif; font-size: 13pt; line-height: 1.3; '
+        '<div style="font-family: \'Times New Roman\', serif; font-size: 13pt; line-height: 1.5; '
         'color: #000; background: #fff;">'
     ]
 
