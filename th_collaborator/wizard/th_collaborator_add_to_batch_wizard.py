@@ -25,6 +25,11 @@ class ThCollaboratorAddToBatchWizard(models.TransientModel):
         required=True,
         domain="[('state', '=', 'approved'), ('th_contract_type_id', '=?', th_contract_type_id)]",
     )
+    th_contract_date = fields.Date(
+        string='Ngày lập hợp đồng',
+        required=True,
+        default=fields.Date.context_today,
+    )
     date_start = fields.Date(
         string='Ngày bắt đầu hiệu lực',
         required=True,
@@ -164,6 +169,7 @@ class ThCollaboratorAddToBatchWizard(models.TransientModel):
                 'th_collaborator_id': profile.id,
                 'th_contract_type_id': contract_type_id,
                 'th_contract_template_id': self.th_contract_template_id.id,
+                'th_contract_date': self.th_contract_date,
                 'date_start': self.date_start,
                 'date_end': self.date_end,
             }))

@@ -27,6 +27,8 @@ class ThCollaboratorSigningBatchLine(models.Model):
     th_contract_template_id = fields.Many2one(
         'th.collaborator.contract.template', string='Mẫu hợp đồng áp dụng',
         domain="[('state', '=', 'approved'), ('th_contract_type_id', '=?', th_contract_type_id)]")
+    th_contract_date = fields.Date(
+        string='Ngày lập hợp đồng', default=fields.Date.context_today)
     date_start = fields.Date(
         string='Ngày bắt đầu', default=fields.Date.context_today)
     date_end = fields.Date(string='Ngày kết thúc')
@@ -250,6 +252,7 @@ class ThCollaboratorSigningBatch(models.Model):
                         'th_contract_template_id': tpl.id,
                         'th_contract_type_ids': [Command.set([tpl.th_contract_type_id.id])],
                         'th_signing_batch_id': self.id,
+                        'th_contract_date': line.th_contract_date or fields.Date.context_today(self),
                         'date_start': line.date_start,
                         'date_end': line.date_end,
                         'th_completion_deadline': self.th_completion_deadline,

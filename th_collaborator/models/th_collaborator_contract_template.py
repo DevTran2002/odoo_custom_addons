@@ -220,6 +220,9 @@ class ThCollaboratorContractTemplate(models.Model):
             'current_day': f'{today.day:02d}',
             'current_month': f'{today.month:02d}',
             'current_year': f'{today.year}',
+            'contract_day': f'{today.day:02d}',
+            'contract_month': f'{today.month:02d}',
+            'contract_year': f'{today.year}',
         }
 
     def action_preview_docx_template(self):

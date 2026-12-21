@@ -35,6 +35,9 @@ const FIELD_GROUPS = [
             { code: "current_day", label: "Ngày hiện tại" },
             { code: "current_month", label: "Tháng hiện tại" },
             { code: "current_year", label: "Năm hiện tại" },
+            { code: "contract_day", label: "Ngày lập HĐ" },
+            { code: "contract_month", label: "Tháng lập HĐ" },
+            { code: "contract_year", label: "Năm lập HĐ" },
         ],
     },
     {

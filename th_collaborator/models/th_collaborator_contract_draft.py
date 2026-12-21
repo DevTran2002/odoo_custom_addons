@@ -42,6 +42,10 @@ class ThCollaboratorContractDraft(models.Model):
     th_contract_type_ids = fields.Many2many(
         'th.collaborator.contract.type', 'th_collaborator_contract_draft_type_rel',
         'th_draft_id', 'th_contract_type_id', string='Loại hợp đồng')
+    th_contract_date = fields.Date(
+        string='Ngày lập hợp đồng', default=fields.Date.context_today, tracking=True)
+    th_need_rerender = fields.Boolean(
+        string='Cần trộn lại từ mẫu', default=False, copy=False)
     date_start = fields.Date(
         string='Ngày bắt đầu', required=True, default=fields.Date.context_today, tracking=True)
     date_end = fields.Date(
@@ -234,8 +238,27 @@ class ThCollaboratorContractDraft(models.Model):
             if locked_recs:
                 raise UserError(_('Chỉ được phép chỉnh sửa nội dung văn bản khi phiếu ở trạng thái Dự thảo hoặc Bị từ chối.'))
         old_contents = {rec.id: (rec.th_contract_html or '') for rec in self} if html_modified else {}
+        date_fields = {'th_contract_date', 'date_start', 'date_end'}
+        check_date_change = (
+            not self.env.context.get('th_rendered_from_template')
+            and 'th_need_rerender' not in vals
+            and bool(date_fields.intersection(vals.keys()))
+        )
+        old_dates = {
+            rec.id: (rec.th_contract_date, rec.date_start, rec.date_end)
+            for rec in self
+        } if check_date_change else {}
 
         res = super().write(vals)
+
+        if check_date_change:
+            changed_recs = self.filtered(
+                lambda r: r.state in ('draft', 'refused')
+                and (r.th_contract_html or r.th_docx_rendered_file)
+                and (r.th_contract_date, r.date_start, r.date_end) != old_dates.get(r.id)
+            )
+            if changed_recs:
+                super(ThCollaboratorContractDraft, changed_recs).write({'th_need_rerender': True})
 
         if html_modified:
             user_name = escape(self.env.user.name or '')
@@ -255,6 +278,7 @@ class ThCollaboratorContractDraft(models.Model):
         self.ensure_one()
         collab = self.th_collaborator_id
         today = fields.Date.context_today(self)
+        contract_date = self.th_contract_date
         return {
             'ctv_name': collab.name or '',
             'ctv_phone': collab.th_phone or '',
@@ -277,6 +301,9 @@ class ThCollaboratorContractDraft(models.Model):
             'current_day': f"{today.day:02d}",
             'current_month': f"{today.month:02d}",
             'current_year': f"{today.year}",
+            'contract_day': f"{contract_date.day:02d}" if contract_date else '',
+            'contract_month': f"{contract_date.month:02d}" if contract_date else '',
+            'contract_year': f"{contract_date.year}" if contract_date else '',
         }
 
     def action_render_from_template(self):
@@ -300,7 +327,58 @@ class ThCollaboratorContractDraft(models.Model):
         self.sudo().with_context(th_rendered_from_template=True).write({
             'th_docx_rendered_file': base64.b64encode(rendered_bytes),
             'th_contract_html': preview_html,
+            'th_need_rerender': False,
         })
+        if self.env.context.get('th_reload_after_render'):
+            return {'type': 'ir.actions.client', 'tag': 'reload'}
+
+    def action_render_from_template_batch(self):
+        """Trộn lại dữ liệu từ mẫu hiện tại hàng loạt cho các phiếu soạn đang ở Dự thảo hoặc Bị từ chối."""
+        if not self:
+            raise UserError(_('Vui lòng chọn ít nhất một phiếu soạn để trộn lại dữ liệu.'))
+        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_officer')):
+            raise AccessError(_('Chỉ Nhân viên hợp đồng hoặc Quản lý mới có quyền trộn lại dữ liệu hàng loạt.'))
+
+        rendered_count = 0
+        skipped = []
+        state_labels = dict(self._fields['state'].selection)
+        for rec in self:
+            if rec.state not in ('draft', 'refused'):
+                skipped.append((rec, _('Đang ở trạng thái "%s" (chỉ áp dụng cho Dự thảo hoặc Bị từ chối)') % state_labels.get(rec.state, rec.state)))
+                continue
+            if not rec.th_contract_template_id:
+                skipped.append((rec, _('Chưa chọn mẫu hợp đồng')))
+                continue
+            try:
+                with self.env.cr.savepoint():
+                    rec.with_context(th_reload_after_render=False).action_render_from_template()
+                rendered_count += 1
+            except Exception as exc:
+                skipped.append((rec, str(exc)))
+
+        if not rendered_count:
+            details = '\n'.join(f'- {r.th_code or r.name}: {reason}' for r, reason in skipped[:10])
+            if len(skipped) > 10:
+                details += _('\n... và %s phiếu khác.') % (len(skipped) - 10)
+            raise UserError(_('Không có phiếu soạn nào được trộn lại dữ liệu.\n%s') % details)
+
+        msg_lines = [_('Đã trộn lại dữ liệu thành công %s/%s phiếu soạn.') % (rendered_count, len(self))]
+        if skipped:
+            msg_lines.append(_('\nCác phiếu bỏ qua (%s):') % len(skipped))
+            msg_lines.extend(f'- {r.th_code or r.name}: {reason}' for r, reason in skipped[:10])
+            if len(skipped) > 10:
+                msg_lines.append(_('... và %s phiếu khác.') % (len(skipped) - 10))
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Trộn lại dữ liệu hàng loạt'),
+                'message': '\n'.join(msg_lines),
+                'type': 'warning' if skipped else 'success',
+                'sticky': bool(skipped),
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            },
+        }
 
     def _get_approval_activity_type(self):
         """Lấy bản ghi kiểu hoạt động Approval Request cho quy trình phê duyệt."""
@@ -649,6 +727,7 @@ class ThCollaboratorContractDraft(models.Model):
                 'th_collaborator_id': collab.id,
                 'th_contract_template_id': self.th_contract_template_id.id if self.th_contract_template_id else False,
                 'th_contract_type_ids': [Command.set(self.th_contract_type_ids.ids)],
+                'th_contract_date': self.th_contract_date,
                 'date_start': self.date_start,
                 'date_end': self.date_end,
                 'th_completion_deadline': self.th_completion_deadline,
@@ -665,6 +744,8 @@ class ThCollaboratorContractDraft(models.Model):
         update_vals.update(contract._th_prepare_contact_snapshot_vals())
         if not contract.th_contract_template_id and self.th_contract_template_id:
             update_vals['th_contract_template_id'] = self.th_contract_template_id.id
+        if not contract.th_contract_date and self.th_contract_date:
+            update_vals['th_contract_date'] = self.th_contract_date
         if not contract.date_start and self.date_start:
             update_vals['date_start'] = self.date_start
         if not contract.date_end and self.date_end:

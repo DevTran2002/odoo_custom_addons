@@ -56,6 +56,11 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
         domain="[('state', '=', 'approved'), ('th_contract_type_id', '=', th_contract_type_id)]",
         help='Chọn mẫu hợp đồng đang áp dụng thuộc loại hợp đồng đã chọn.'
     )
+    th_contract_date = fields.Date(
+        string='Ngày lập hợp đồng',
+        required=True,
+        default=fields.Date.context_today
+    )
     date_start = fields.Date(
         string='Ngày bắt đầu hiệu lực',
         required=True,
@@ -81,6 +86,8 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
                 or self.th_contract_id.th_contract_template_id.th_contract_type_id == self.th_contract_type_id
             ):
                 self.th_contract_template_id = self.th_contract_id.th_contract_template_id
+            if self.th_contract_id.th_contract_date:
+                self.th_contract_date = self.th_contract_id.th_contract_date
             if self.th_contract_id.date_start:
                 self.date_start = self.th_contract_id.date_start
             if self.th_contract_id.date_end:
@@ -156,6 +163,7 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
             contract.write({
                 'th_contract_template_id': self.th_contract_template_id.id,
                 'th_contract_type_ids': contract_type_cmds,
+                'th_contract_date': self.th_contract_date,
                 'date_start': self.date_start,
                 'date_end': self.date_end,
             })
@@ -179,6 +187,7 @@ class ThCollaboratorContractCreateWizard(models.TransientModel):
             'th_department_id': collab.th_department_id.id if collab.th_department_id else False,
             'th_contract_template_id': self.th_contract_template_id.id,
             'th_contract_type_ids': contract_type_cmds,
+            'th_contract_date': self.th_contract_date,
             'date_start': self.date_start,
             'date_end': self.date_end,
             'th_contract_id': contract.id if contract else False,

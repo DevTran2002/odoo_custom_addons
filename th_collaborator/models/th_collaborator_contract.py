@@ -54,6 +54,8 @@ class ThCollaboratorContract(models.Model):
     th_contract_type_ids = fields.Many2many(
         'th.collaborator.contract.type', 'th_collaborator_contract_type_rel',
         'th_contract_id', 'th_contract_type_id', string='Loại hợp đồng', required=True)
+    th_contract_date = fields.Date(
+        string='Ngày lập hợp đồng', default=fields.Date.context_today, tracking=True)
     date_start = fields.Date(
         string='Ngày bắt đầu', required=True, default=fields.Date.context_today, tracking=True)
     date_end = fields.Date(
@@ -383,7 +385,7 @@ class ThCollaboratorContract(models.Model):
         contact_fields = {'th_phone', 'th_email', 'th_email_cc'}
         business_fields = {
             'name', 'th_code', 'th_collaborator_id', 'user_id',
-            'th_batch_date', 'th_contract_type_ids', 'date_start', 'date_end',
+            'th_batch_date', 'th_contract_type_ids', 'th_contract_date', 'date_start', 'date_end',
         }
         if any(f in vals for f in business_fields):
             for rec in self:
@@ -558,6 +560,7 @@ class ThCollaboratorContract(models.Model):
                 'default_th_contract_id': self.id,
                 'default_th_contract_type_id': self.th_contract_type_ids[:1].id if self.th_contract_type_ids else False,
                 'default_th_contract_template_id': self.th_contract_template_id.id if self.th_contract_template_id else False,
+                'default_th_contract_date': self.th_contract_date,
                 'default_date_start': self.date_start,
                 'default_date_end': self.date_end,
             }

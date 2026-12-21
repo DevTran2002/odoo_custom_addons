@@ -35,6 +35,11 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
         domain="[('state', '=', 'approved'), ('th_contract_type_id', '=?', th_contract_type_id)]",
         help='Chỉ các mẫu hợp đồng đang ở trạng thái Đang áp dụng mới có thể sử dụng.'
     )
+    th_contract_date = fields.Date(
+        string='Ngày lập hợp đồng',
+        required=True,
+        default=fields.Date.context_today
+    )
     date_start = fields.Date(
         string='Ngày bắt đầu hiệu lực',
         required=True,
@@ -132,6 +137,7 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
                             'th_contract_template_id': self.th_contract_template_id.id,
                             'th_contract_type_ids': [fields.Command.set([self.th_contract_template_id.th_contract_type_id.id])],
                             'th_signing_batch_id': self.th_signing_batch_id.id,
+                            'th_contract_date': self.th_contract_date,
                             'date_start': self.date_start,
                             'date_end': self.date_end,
                             'th_completion_deadline': self.th_signing_batch_id.th_completion_deadline,
@@ -159,6 +165,7 @@ class ThCollaboratorContractTemplateBatchWizard(models.TransientModel):
                         draft.write({
                             'th_contract_template_id': self.th_contract_template_id.id,
                             'th_signing_batch_id': self.th_signing_batch_id.id,
+                            'th_contract_date': self.th_contract_date,
                             'date_start': self.date_start,
                             'date_end': self.date_end,
                             'th_completion_deadline': self.th_signing_batch_id.th_completion_deadline,

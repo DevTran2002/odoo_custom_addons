@@ -252,6 +252,8 @@
                                    attrs="{'readonly': [('th_is_info_readonly', '=', True)]}"/>
                         </group>
                         <group string="Thông tin pháp lý &amp; Thời hạn">
+                            <field name="th_contract_date"
+                                   attrs="{'readonly': [('th_is_info_readonly', '=', True)]}"/>
                             <field name="date_start" required="1"
                                    attrs="{'readonly': [('th_is_info_readonly', '=', True)]}"/>
                             <field name="date_end" required="1"
