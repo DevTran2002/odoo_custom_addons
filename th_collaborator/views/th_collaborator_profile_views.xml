@@ -261,4 +261,15 @@
         <field name="search_view_id" ref="th_collaborator_profile_search_view"/>
         <field name="context">{'search_default_th_filter_my': 1}</field>
     </record>
+
+    <!-- Server Action Duyệt hàng loạt L4 CTV -->
+    <record id="action_th_collaborator_profile_approve_l4_batch" model="ir.actions.server">
+        <field name="name">Duyệt hàng loạt L4</field>
+        <field name="model_id" ref="model_th_collaborator_profile"/>
+        <field name="binding_model_id" ref="model_th_collaborator_profile"/>
+        <field name="binding_view_types">list</field>
+        <field name="groups_id" eval="[(4, ref('th_collaborator.th_role_collaborator_manager'))]"/>
+        <field name="state">code</field>
+        <field name="code">action = records.action_approve_level_l4_batch()</field>
+    </record>
 </odoo>

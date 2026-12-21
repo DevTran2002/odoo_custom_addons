@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- Khổ giấy A4 chuẩn hành chính (Nghị định 30/2020/NĐ-CP) -->
+    <!-- Khổ giấy A4 chuẩn hợp đồng: trên 25mm, dưới 25mm, trái 30mm, phải 18mm, header/footer cách mép 10mm -->
     <record id="paperformat_th_contract_a4" model="report.paperformat">
-        <field name="name">Hợp đồng A4 chuẩn hành chính (Top 20mm, Bottom 20mm, Left 20mm, Right 15mm)</field>
+        <field name="name">Hợp đồng A4 chuẩn (Top 25mm, Bottom 25mm, Left 30mm, Right 18mm)</field>
         <field name="default" eval="False"/>
         <field name="format">A4</field>
         <field name="page_height">0</field>
         <field name="page_width">0</field>
         <field name="orientation">Portrait</field>
-        <field name="margin_top">20</field>
-        <field name="margin_bottom">20</field>
-        <field name="margin_left">20</field>
-        <field name="margin_right">15</field>
+        <field name="margin_top">25</field>
+        <field name="margin_bottom">25</field>
+        <field name="margin_left">30</field>
+        <field name="margin_right">18</field>
         <field name="header_line" eval="False"/>
-        <field name="header_spacing">0</field>
+        <field name="header_spacing">15</field>
         <field name="dpi">96</field>
     </record>
 
@@ -43,26 +43,33 @@
 
     <!-- QWeb Template cho Hợp đồng CTV -->
     <template id="report_contract_document">
-        <t t-call="web.basic_layout">
+        <t t-call="web.html_container">
             <t t-foreach="docs" t-as="doc">
-                <div class="page" style="font-family: 'Times New Roman', 'DejaVu Sans', serif; font-size: 13pt; line-height: 1.45; color: #000;">
-                    <style>
-                        .page > div { padding: 0 !important; margin: 0 !important; }
-                        .page p:last-child, .page > div > p:last-child { margin-bottom: 0 !important; }
-                        .page table { width: 100%; border-collapse: collapse; }
-                        .page table td, .page table th { padding: 4px 6px; }
-                        .page .page-break { page-break-after: always; }
-                        .page table.table-borderless td { border: none !important; }
-                    </style>
-                    <t t-if="doc.th_contract_html">
-                        <t t-out="doc.th_contract_html"/>
-                    </t>
-                    <t t-else="">
-                        <div class="alert alert-warning text-center" style="margin-top: 50px;">
-                            <h4>Hợp đồng chưa có nội dung văn bản</h4>
-                            <p>Vui lòng chọn mẫu hợp đồng và bấm nút "Soạn từ mẫu" trên hồ sơ hợp đồng trước khi kết xuất PDF.</p>
-                        </div>
-                    </t>
+                <div class="article" t-att-data-oe-model="doc and doc._name" t-att-data-oe-id="doc and doc.id" t-att-data-oe-lang="doc and doc.env.context.get('lang')">
+                    <div class="page" style="font-family: 'Times New Roman', serif; font-size: 13pt; line-height: 1.3; color: #000;">
+                        <style>
+                            .page > div { padding: 0 !important; margin: 0 !important; }
+                            .page p { margin: 0 !important; }
+                            .page table { width: 100%; border-collapse: collapse; margin: 0; }
+                            .page table td, .page table th { padding: 4px 6px; }
+                            .page .page-break { page-break-after: always; }
+                            .page table.table-borderless td { border: none !important; }
+                        </style>
+                        <t t-if="doc.th_contract_html">
+                            <t t-out="doc.th_contract_html"/>
+                        </t>
+                        <t t-else="">
+                            <div class="alert alert-warning text-center" style="margin-top: 50px;">
+                                <h4>Hợp đồng chưa có nội dung văn bản</h4>
+                                <p>Vui lòng chọn mẫu hợp đồng và bấm nút "Soạn từ mẫu" trên hồ sơ hợp đồng trước khi kết xuất PDF.</p>
+                            </div>
+                        </t>
+                    </div>
+                </div>
+                <div class="footer" style="margin: 0; padding-top: 10mm; font-family: 'Times New Roman', serif; font-size: 10pt; color: #000;">
+                    <div style="text-align: center; font-family: 'Times New Roman', serif; font-size: 10pt; line-height: 1.2;">
+                        Trang <span class="page"/>
+                    </div>
                 </div>
             </t>
         </t>

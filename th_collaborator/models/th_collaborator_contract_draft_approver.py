@@ -47,8 +47,9 @@ class ThCollaboratorContractDraftApprover(models.Model):
 
     def action_approve(self):
         """Phê duyệt dòng hiện tại và ủy quyền chuyển bước tiếp theo cho draft."""
+        is_admin = self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_admin')
         for record in self:
-            if record.th_user_id != self.env.user and not self.env.is_superuser():
+            if record.th_user_id != self.env.user and not is_admin:
                 raise UserError(_('Bạn không có quyền phê duyệt thay cho người dùng khác.'))
             record.th_draft_id.action_approve(approver=record)
 

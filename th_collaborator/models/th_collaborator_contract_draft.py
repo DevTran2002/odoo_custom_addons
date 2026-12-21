@@ -114,13 +114,18 @@ class ThCollaboratorContractDraft(models.Model):
         ('cancel', 'Hủy'),
     ], string='Trạng thái duyệt của tôi', compute='_compute_user_status')
 
+    def _th_is_module_admin(self):
+        """Kiểm tra người dùng hiện tại có phải Superuser hoặc Quản trị viên module Hợp đồng CTV hay không."""
+        return self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_admin')
+
     @api.depends_context('uid')
     @api.depends('th_approver_ids.th_status', 'th_approver_ids.th_user_id')
     def _compute_user_status(self):
         """Tính toán trạng thái phê duyệt của người dùng hiện tại trong quy trình duyệt tuần tự."""
+        is_admin = self._th_is_module_admin()
         for draft in self:
             user_approvers = draft.th_approver_ids.filtered(lambda a: a.th_user_id == self.env.user)
-            if not user_approvers and self.env.is_superuser():
+            if not user_approvers and is_admin:
                 user_approvers = draft.th_approver_ids
 
             pending_step = user_approvers.filtered(lambda a: a.th_status == 'pending')
@@ -444,7 +449,7 @@ class ThCollaboratorContractDraft(models.Model):
 
             if dept:
                 for seq, users in (
-                    (10, dept.th_approver_l1_id),
+                    (10, dept.th_approver_l1_ids),
                     (20, dept.th_approver_l2_ids),
                     (30, dept.th_approver_l3_ids),
                 ):
@@ -562,11 +567,11 @@ class ThCollaboratorContractDraft(models.Model):
             approver_su = approver.sudo()
             if approver_su.th_draft_id != self or approver_su.th_status != 'pending':
                 raise UserError(_('Bước phê duyệt được chỉ định không hợp lệ hoặc đã được xử lý.'))
-            if approver_su.th_user_id != self.env.user and not self.env.is_superuser():
+            if approver_su.th_user_id != self.env.user and not self._th_is_module_admin():
                 raise UserError(_('Bạn không có quyền phê duyệt thay cho người dùng khác.'))
         else:
             approver_su = all_approvers.filtered(lambda a: a.th_user_id == self.env.user and a.th_status == 'pending')
-            if not approver_su and self.env.is_superuser():
+            if not approver_su and self._th_is_module_admin():
                 approver_su = all_approvers.filtered(lambda a: a.th_status == 'pending')[:1]
 
         if not approver_su:
@@ -870,15 +875,20 @@ class ThCollaboratorContractDraft(models.Model):
         }
 
     def action_reset_to_draft(self):
-        """Khôi phục phiếu soạn về Dự thảo khi bị từ chối hoặc đã hủy (kiểm tra quyền ghi trước khi sudo hẹp)."""
+        """Khôi phục phiếu soạn về Dự thảo; Quản trị viên được phép đưa về từ mọi trạng thái chưa tạo hợp đồng."""
         self.ensure_one()
         if not self.env.su:
             self.check_access_rights('write')
             self.check_access_rule('write')
-        if self.state not in ['refused', 'cancel']:
+        is_admin = self._th_is_module_admin()
+        allowed_states = ['pending', 'approved', 'refused', 'cancel'] if is_admin else ['refused', 'cancel']
+        if self.state not in allowed_states:
+            if is_admin:
+                raise UserError(_('Không thể đưa phiếu soạn về Dự thảo từ trạng thái hiện tại.'))
             raise UserError(_('Chỉ có thể sửa lại khi phiếu soạn ở trạng thái Bị từ chối hoặc Đã hủy.'))
         self._clear_approval_activities()
         was_refused = self.state == 'refused'
+        was_approved = self.state == 'approved'
         self.sudo().th_approver_ids.write({
             'th_status': 'new',
             'th_approved_date': False,
@@ -890,6 +900,9 @@ class ThCollaboratorContractDraft(models.Model):
         }
         if was_refused:
             update_vals['th_version'] = (self.th_version or 1) + 1
+        if was_approved:
+            update_vals['th_raw_pdf_file'] = False
+            update_vals['th_raw_pdf_filename'] = False
         self.sudo().write(update_vals)
         self._th_record_approval_history('resubmit', note=_('Chuyển về Dự thảo tạo phiên bản v%s') % (self.th_version or 1))
         self.message_post(

@@ -711,7 +711,7 @@ def _render_paragraph_html(paragraph, numbering_info=None):
         run_parts.append(f'<span{style_attr}>{html.escape(txt)}</span>')
 
     inner = (prefix_html + ''.join(run_parts)) if (prefix_html or run_parts) else '&nbsp;'
-    para_styles = ['margin: 3px 0', f'text-align: {align}', 'white-space: pre-wrap', 'tab-size: 6']
+    para_styles = ['margin: 0', f'text-align: {align}', 'white-space: pre-wrap', 'tab-size: 6']
     if numbering_info and align in ('left', 'justify'):
         pad_left = numbering_info.get('padding_left_pt') or 0.0
         txt_indent = numbering_info.get('text_indent_pt') or 0.0
@@ -725,20 +725,31 @@ def _render_paragraph_html(paragraph, numbering_info=None):
 def _table_has_visible_borders(tbl):
     """Kiểm tra bảng trong Word có đường viền hiển thị hay là bảng căn bố cục không viền."""
     tbl_pr = tbl._tbl.find(qn('w:tblPr'))
-    if tbl_pr is None:
-        return False
-    borders = tbl_pr.find(qn('w:tblBorders'))
-    if borders is not None:
-        for edge in borders:
-            val = edge.get(qn('w:val'))
-            if val and val not in ('none', 'nil'):
+    if tbl_pr is not None:
+        borders = tbl_pr.find(qn('w:tblBorders'))
+        if borders is not None:
+            for edge in borders:
+                val = edge.get(qn('w:val'))
+                if val and val not in ('none', 'nil'):
+                    return True
+            return False
+        tbl_style = tbl_pr.find(qn('w:tblStyle'))
+        if tbl_style is not None:
+            style_val = (tbl_style.get(qn('w:val')) or '').lower()
+            if 'grid' in style_val:
                 return True
-        return False
-    tbl_style = tbl_pr.find(qn('w:tblStyle'))
-    if tbl_style is not None:
-        style_val = (tbl_style.get(qn('w:val')) or '').lower()
-        if 'grid' in style_val:
-            return True
+    for row in tbl.rows:
+        for cell in row.cells:
+            tc_pr = cell._tc.find(qn('w:tcPr'))
+            if tc_pr is None:
+                continue
+            tc_borders = tc_pr.find(qn('w:tcBorders'))
+            if tc_borders is None:
+                continue
+            for edge in tc_borders:
+                val = edge.get(qn('w:val'))
+                if val and val not in ('none', 'nil'):
+                    return True
     return False
 
 
@@ -782,7 +793,7 @@ def extract_docx_preview_html(docx_bytes):
     doc = Document(io.BytesIO(docx_bytes))
     numbering_resolver = _DocxNumberingResolver(doc)
     parts = [
-        '<div style="font-family: \'Times New Roman\', serif; font-size: 13pt; line-height: 1.45; '
+        '<div style="font-family: \'Times New Roman\', serif; font-size: 13pt; line-height: 1.3; '
         'color: #000; background: #fff;">'
     ]
 
@@ -813,7 +824,7 @@ def extract_docx_preview_html(docx_bytes):
                 cols = ''.join(f'<col style="width: {w}%;"/>' for w in col_widths)
                 colgroup_html = f'<colgroup>{cols}</colgroup>'
             parts.append(
-                f'<table style="width: 100%; border-collapse: collapse; margin: 8px 0; table-layout: fixed;">'
+                f'<table style="width: 100%; border-collapse: collapse; margin: 0; table-layout: fixed;">'
                 f'{colgroup_html}'
             )
             for row in tbl.rows:
@@ -838,8 +849,18 @@ def extract_docx_preview_html(docx_bytes):
 
 
 def _get_alignment_name(paragraph):
-    """Quy đổi thuộc tính căn lề của đoạn Word sang tên căn lề CSS."""
+    """Quy đổi thuộc tính căn lề của đoạn Word (gồm kế thừa từ style) sang tên căn lề CSS."""
     align_val = paragraph.alignment
+    if align_val is None:
+        visited = set()
+        style = getattr(paragraph, 'style', None)
+        while style is not None and id(style) not in visited:
+            visited.add(id(style))
+            p_fmt = getattr(style, 'paragraph_format', None)
+            if p_fmt is not None and p_fmt.alignment is not None:
+                align_val = p_fmt.alignment
+                break
+            style = getattr(style, 'base_style', None)
     if align_val is None:
         return 'left'
     mapping = {0: 'left', 1: 'center', 2: 'right', 3: 'justify'}

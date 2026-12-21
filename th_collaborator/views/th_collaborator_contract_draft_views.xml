@@ -149,6 +149,12 @@
                             groups="th_collaborator.th_role_collaborator_officer"
                             attrs="{'invisible': [('state', '!=', 'refused')]}"/>
 
+                    <!-- Quản trị viên module có quyền đưa phiếu về dự thảo từ các trạng thái chưa tạo hợp đồng -->
+                    <button name="action_reset_to_draft" type="object" string="Đưa về dự thảo" class="btn-secondary" icon="fa-undo"
+                            groups="th_collaborator.th_role_collaborator_admin"
+                            attrs="{'invisible': [('state', 'not in', ('pending', 'approved', 'cancel'))]}"
+                            confirm="Bạn có chắc chắn muốn đưa phiếu soạn này về trạng thái Dự thảo không? Tiến trình duyệt hiện tại sẽ được đặt lại."/>
+
                     <!-- Tạo hợp đồng chính thức -->
                     <button name="action_create_official_contract" type="object" string="Tạo hợp đồng"
                             class="btn-primary" icon="fa-file-text-o"

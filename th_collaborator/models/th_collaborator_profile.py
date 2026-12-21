@@ -417,6 +417,50 @@ class ThCollaboratorProfile(models.Model):
             })
             rec.message_post(body=_('Hồ sơ đã được <b>%s</b> phê duyệt lên <b>Level 4</b> (Đủ điều kiện ký hợp đồng).') % escape(self.env.user.name or ''))
 
+    def action_approve_level_l4_batch(self):
+        """Quản lý phê duyệt hàng loạt các hồ sơ CTV đang ở Level 3 lên Level 4."""
+        if not self:
+            raise UserError(_('Vui lòng chọn ít nhất một hồ sơ CTV để phê duyệt Level 4.'))
+        if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_manager')):
+            raise AccessError(_('Chỉ Quản lý hợp đồng hoặc Quản trị viên mới có quyền phê duyệt hàng loạt Level 4.'))
+
+        approved_count = 0
+        skipped = []
+        for rec in self:
+            if rec.th_profile_level != 'L3':
+                skipped.append((rec, _('Đang ở cấp độ %s (chỉ duyệt hồ sơ đang ở Level 3)') % rec.th_profile_level))
+                continue
+            try:
+                with self.env.cr.savepoint():
+                    rec.action_approve_level_l4()
+                approved_count += 1
+            except Exception as exc:
+                skipped.append((rec, str(exc)))
+
+        if not approved_count:
+            details = '\n'.join(f'- {r.name}: {reason}' for r, reason in skipped[:10])
+            if len(skipped) > 10:
+                details += _('\n... và %s hồ sơ khác.') % (len(skipped) - 10)
+            raise UserError(_('Không có hồ sơ CTV nào được phê duyệt Level 4.\n%s') % details)
+
+        msg_lines = [_('Đã phê duyệt Level 4 thành công %s/%s hồ sơ CTV.') % (approved_count, len(self))]
+        if skipped:
+            msg_lines.append(_('\nCác hồ sơ bỏ qua (%s):') % len(skipped))
+            msg_lines.extend(f'- {r.name}: {reason}' for r, reason in skipped[:10])
+            if len(skipped) > 10:
+                msg_lines.append(_('... và %s hồ sơ khác.') % (len(skipped) - 10))
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Duyệt hàng loạt L4 CTV'),
+                'message': '\n'.join(msg_lines),
+                'type': 'warning' if skipped else 'success',
+                'sticky': bool(skipped),
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            },
+        }
+
     def action_open_level_reject_wizard(self):
         """Mở popup nhập lý do từ chối / đưa hồ sơ về Level 1 theo đúng thẩm quyền từng cấp."""
         self.ensure_one()

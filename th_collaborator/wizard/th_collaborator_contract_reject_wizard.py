@@ -44,7 +44,8 @@ class ThCollaboratorContractRejectWizard(models.TransientModel):
         approver_su = all_approvers.filtered(
             lambda a: a.th_user_id == current_user and a.th_status == 'pending'
         )
-        if not approver_su and self.env.is_superuser():
+        is_admin = self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_admin')
+        if not approver_su and is_admin:
             approver_su = all_approvers.filtered(lambda a: a.th_status == 'pending')
         if not approver_su:
             raise UserError(_('Bạn không có lượt phê duyệt đang chờ trên phiếu soạn hợp đồng này.'))
