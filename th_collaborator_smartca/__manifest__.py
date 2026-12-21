@@ -3,7 +3,7 @@
     'name': 'Hợp đồng CTV - Kết nối VNPT SmartCA',
     'summary': 'Tích hợp ký số hai chiều VNPT SmartCA (eSeal Bên A và App SmartCA Bên B) cho Hợp đồng CTV',
     'author': 'AUM',
-    'version': '16.0.1.0.0',
+    'version': '16.0.1.0.1',
     'license': 'LGPL-3',
     'category': 'Human Resources',
     'depends': ['th_collaborator', 'queue_job'],
