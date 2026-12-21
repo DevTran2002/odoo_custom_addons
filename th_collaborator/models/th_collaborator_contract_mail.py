@@ -42,14 +42,6 @@ class ThCollaboratorContractMail(models.Model):
             'th_collaborator.th_collaborator_contract_reminder_mail_template',
         )
 
-    @api.model
-    def _get_contract_final_mail_template(self):
-        """Lấy mẫu email gửi trả bản hợp đồng hoàn tất theo cấu hình hệ thống hoặc mẫu mặc định."""
-        return self._get_mail_template_from_param(
-            'th_collaborator.contract_final_mail_template_id',
-            'th_collaborator.th_collaborator_contract_final_mail_template',
-        )
-
     def _get_company_mail_attachments(self):
         """Lấy danh sách tệp đính kèm do công ty cung cấp để gửi mail cho CTV."""
         self.ensure_one()
@@ -239,57 +231,6 @@ class ThCollaboratorContractMail(models.Model):
                 'next': {'type': 'ir.actions.act_window_close'},
             },
         }
-
-    def th_action_send_final_contract_mail(self):
-        """Gửi trả bản hợp đồng đã hoàn tất đủ 2 chữ ký cho CTV qua email (yêu cầu quyền Quản lý và ghi nhận mail)."""
-        self.ensure_one()
-        if not (self.env.user.has_group('th_collaborator.th_role_collaborator_manager') or self.env.is_superuser()):
-            raise UserError(_('Chỉ Quản lý hoặc Quản trị viên mới có quyền gửi trả bản hoàn tất và chốt Hoàn tất hợp đồng.'))
-        if not self.env.su:
-            self.check_access_rights('write')
-            self.check_access_rule('write')
-        if self.state not in ('submitted', 'pending_sign'):
-            raise UserError(_('Chỉ có thể gửi trả bản hoàn tất khi hợp đồng đang ở trạng thái "Kiểm tra" hoặc "Chờ ký".'))
-
-        if not self.th_final_attachment_id:
-            final_doc = self.th_document_ids.filtered(lambda d: d.th_document_type == 'final_signed')[:1]
-            if final_doc and final_doc.th_attachment_id:
-                self.th_final_attachment_id = final_doc.th_attachment_id.id
-
-        if not self.th_final_attachment_id:
-            raise UserError(_('Vui lòng tải lên tệp hợp đồng hoàn tất đã đủ 2 chữ ký trước khi gửi trả CTV.'))
-        if not self.th_email:
-            raise UserError(_('CTV chưa có địa chỉ email để gửi hợp đồng.'))
-
-        final_template = self._get_contract_final_mail_template()
-        if not final_template:
-            raise UserError(_('Không tìm thấy mẫu email gửi trả hợp đồng hoàn tất.'))
-
-        attachment_commands, _all_attachments = self._th_merge_mail_attachments(
-            final_template, self.th_final_attachment_id
-        )
-        email_values = {
-            'email_from': self.user_id.email_formatted or self.env.company.email,
-            'reply_to': self.user_id.email_formatted or self.env.company.email,
-            'email_to': self.th_email,
-            'attachment_ids': attachment_commands,
-        }
-        email_cc = self._get_contract_mail_cc()
-        if email_cc:
-            email_values['email_cc'] = email_cc
-        mail_id = final_template.sudo().with_context(th_skip_mail_state_sync=True).send_mail(
-            self.id, force_send=True, email_values=email_values
-        )
-        mail = self.env['mail.mail'].sudo().browse(mail_id)
-        if mail.exists() and mail.state == 'exception':
-            raise UserError(mail.failure_reason or _('Máy chủ SMTP báo lỗi khi gửi email hợp đồng hoàn tất.'))
-
-        self.write({'state': 'close'})
-        self.message_post(
-            body=_('Đã gửi trả hợp đồng hoàn tất "%s" cho CTV qua email và chuyển trạng thái sang Hoàn tất.')
-            % escape(self.th_final_attachment_id.name or '')
-        )
-        return True
 
     def _th_send_reminder_mail_single(self, reminder_template, days_diff=None):
         """Thực hiện gửi email nhắc nhở nộp bản ký cho một hợp đồng và ghi nhận nhật ký (dùng sudo hẹp cập nhật ngày nhắc)."""

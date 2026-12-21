@@ -21,7 +21,7 @@
         dropzone.dataset.thBound = '1';
 
         dropzone.addEventListener('click', function (e) {
-            if (e.target.tagName !== 'BUTTON') {
+            if (e.target !== fileInput && e.target.tagName !== 'BUTTON') {
                 fileInput.click();
             }
         });

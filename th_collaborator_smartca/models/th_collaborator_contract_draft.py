@@ -62,12 +62,12 @@ class ThCollaboratorContractDraft(models.Model):
         'th_sign_transaction_ids.th_error_message',
     )
     def _compute_last_sign_error(self):
-        """Tổng hợp mã lỗi và chi tiết lỗi của giao dịch Bên A gần nhất để hiển thị cảnh báo trên phiếu soạn."""
+        """Tổng hợp mã lỗi và chi tiết lỗi của giao dịch Bên A gần nhất để hiển thị cảnh báo trên phiếu soạn (đọc sudo sau khi user đã có quyền đọc phiếu soạn)."""
         for rec in self:
             if rec.th_company_sign_state != 'error':
                 rec.th_last_sign_error = False
                 continue
-            latest_err_tx = rec.th_sign_transaction_ids.filtered(
+            latest_err_tx = rec.sudo().th_sign_transaction_ids.filtered(
                 lambda t: t.th_sign_side == 'company' and t.state in ('failed', 'cancelled')
             ).sorted('id', reverse=True)[:1]
             if not latest_err_tx:

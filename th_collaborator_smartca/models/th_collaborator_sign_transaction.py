@@ -729,6 +729,8 @@ class ThCollaboratorSignTransaction(models.Model):
             finally:
                 req_masked = client.last_request_masked
                 resp_masked = client.last_response_masked
+        except SmartCATransientError:
+            raise
         except SmartCAError as exc:
             if len(tx_group) > 1:
                 _logger.warning(
@@ -930,11 +932,14 @@ class ThCollaboratorSignTransaction(models.Model):
         })
         self._th_cleanup_prepared_attachment()
 
-        contract.write({
+        contract_vals = {
             'th_ctv_sign_state': 'signed',
             'th_final_attachment_id': result_doc.th_attachment_id.id if result_doc.th_attachment_id else False,
             'th_last_upload_date': now,
-        })
+        }
+        if contract.state == 'sent':
+            contract_vals['state'] = 'pending_sign'
+        contract.write(contract_vals)
         contract.message_post(
             body=_('CTV đã ký số VNPT SmartCA thành công (%s). Đã kiểm tra đủ 2 chữ ký hợp lệ trên tệp "%s".') % (
                 confirm_method, file_name

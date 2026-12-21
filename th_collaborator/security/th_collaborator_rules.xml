@@ -13,11 +13,22 @@
             <field name="perm_unlink" eval="0"/>
         </record>
 
-        <!-- Pháp chế, Quản lý, Admin: Xem và thao tác toàn bộ hồ sơ CTV -->
+        <!-- Pháp chế chỉ đọc toàn bộ hồ sơ CTV; Quản lý/Admin toàn quyền -->
         <record id="th_collaborator_profile_manager_rule" model="ir.rule">
-            <field name="name">Cộng tác viên: Cấp trên xem toàn bộ hồ sơ</field>
+            <field name="name">Cộng tác viên: Pháp chế xem toàn bộ hồ sơ</field>
             <field name="model_id" ref="model_th_collaborator_profile"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_legal'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_profile_manager_full_rule" model="ir.rule">
+            <field name="name">Cộng tác viên: Quản lý và Admin toàn quyền hồ sơ</field>
+            <field name="model_id" ref="model_th_collaborator_profile"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_manager'))]"/>
             <field name="domain_force">[(1, '=', 1)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="1"/>
@@ -109,11 +120,22 @@
             <field name="perm_unlink" eval="1"/>
         </record>
 
-        <!-- Pháp chế, Quản lý, Admin: Xem toàn bộ phiếu soạn hợp đồng -->
+        <!-- Pháp chế chỉ đọc toàn bộ phiếu soạn; Quản lý/Admin toàn quyền -->
         <record id="th_collaborator_contract_draft_manager_rule" model="ir.rule">
-            <field name="name">Phiếu soạn HĐ: Cấp trên xem toàn bộ phiếu soạn</field>
+            <field name="name">Phiếu soạn HĐ: Pháp chế xem toàn bộ phiếu soạn</field>
             <field name="model_id" ref="model_th_collaborator_contract_draft"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_legal'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_contract_draft_manager_full_rule" model="ir.rule">
+            <field name="name">Phiếu soạn HĐ: Quản lý và Admin toàn quyền phiếu soạn</field>
+            <field name="model_id" ref="model_th_collaborator_contract_draft"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_manager'))]"/>
             <field name="domain_force">[(1, '=', 1)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="1"/>
@@ -254,6 +276,17 @@
             <field name="perm_unlink" eval="0"/>
         </record>
 
+        <record id="th_collaborator_contract_draft_approver_legal_rule" model="ir.rule">
+            <field name="name">Người duyệt phiếu soạn: Pháp chế, Quản lý và Admin xem toàn bộ dòng duyệt</field>
+            <field name="model_id" ref="model_th_collaborator_contract_draft_approver"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_legal'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
         <record id="th_collaborator_profile_draft_approver_read_rule" model="ir.rule">
             <field name="name">Cộng tác viên: Người duyệt phiếu soạn được phép đọc hồ sơ CTV liên quan</field>
             <field name="model_id" ref="model_th_collaborator_profile"/>
@@ -300,9 +333,20 @@
         </record>
 
         <record id="th_collaborator_signing_batch_manager_rule" model="ir.rule">
-            <field name="name">Đợt ký: Cấp trên xem và thao tác toàn bộ đợt ký</field>
+            <field name="name">Đợt ký: Pháp chế xem toàn bộ đợt ký</field>
             <field name="model_id" ref="model_th_collaborator_signing_batch"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_legal'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_signing_batch_manager_full_rule" model="ir.rule">
+            <field name="name">Đợt ký: Quản lý và Admin toàn quyền đợt ký</field>
+            <field name="model_id" ref="model_th_collaborator_signing_batch"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_manager'))]"/>
             <field name="domain_force">[(1, '=', 1)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="1"/>
@@ -345,9 +389,20 @@
         </record>
 
         <record id="th_collaborator_signing_batch_line_manager_rule" model="ir.rule">
-            <field name="name">Chi tiết CTV đợt ký: Cấp trên xem và thao tác toàn bộ</field>
+            <field name="name">Chi tiết CTV đợt ký: Pháp chế xem toàn bộ</field>
             <field name="model_id" ref="model_th_collaborator_signing_batch_line"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_legal'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_signing_batch_line_manager_full_rule" model="ir.rule">
+            <field name="name">Chi tiết CTV đợt ký: Quản lý và Admin toàn quyền</field>
+            <field name="model_id" ref="model_th_collaborator_signing_batch_line"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_manager'))]"/>
             <field name="domain_force">[(1, '=', 1)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="1"/>

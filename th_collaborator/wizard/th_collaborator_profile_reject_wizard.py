@@ -38,6 +38,10 @@ class ThCollaboratorProfileRejectWizard(models.TransientModel):
             raise UserError(_('Không tìm thấy hồ sơ cá nhân hợp tác.'))
         if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_officer')):
             raise AccessError(_('Chỉ Nhân viên hợp đồng hoặc Quản lý mới có quyền chuyển hồ sơ về Level 1.'))
+        if collab.th_profile_level == 'L4' and not (
+            self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_manager')
+        ):
+            raise AccessError(_('Chỉ Quản lý hợp đồng hoặc Quản trị viên mới có quyền mở khóa hồ sơ Level 4 về Level 1.'))
         if collab.th_profile_level not in ('L2', 'L3', 'L4'):
             raise UserError(_('Chỉ có thể chuyển về Level 1 khi hồ sơ đang ở Level 2, Level 3 hoặc Level 4.'))
 

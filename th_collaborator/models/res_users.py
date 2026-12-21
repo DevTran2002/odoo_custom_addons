@@ -58,14 +58,24 @@ class ResUsers(models.Model):
             user.th_collaborator_role = role_value
 
     def _inverse_th_collaborator_role(self):
-        """Đồng bộ nhóm quyền tương ứng khi thay đổi dropdown Vai trò Hợp đồng CTV."""
+        """Đồng bộ nhóm quyền tương ứng khi thay đổi dropdown Vai trò Hợp đồng CTV và gỡ nhóm kế thừa cũ."""
         role_groups = self._th_get_collaborator_role_groups()
         all_role_ids = [g.id for g in role_groups.values()]
+        base_user_group = self.env.ref('th_collaborator.th_access_collaborator_user', raise_if_not_found=False)
+        mail_editor_group = self.env.ref('mail.group_mail_template_editor', raise_if_not_found=False)
+        legal_group = self.env.ref('th_collaborator.th_role_collaborator_legal', raise_if_not_found=False)
         for user in self:
             commands = [(3, gid) for gid in all_role_ids]
-            target_group = role_groups.get(user.th_collaborator_role)
+            target_role = user.th_collaborator_role
+            target_group = role_groups.get(target_role)
             if target_group:
                 commands.append((4, target_group.id))
+            else:
+                has_legal = bool(legal_group and legal_group in user.groups_id)
+                if base_user_group and not has_legal:
+                    commands.append((3, base_user_group.id))
+            if mail_editor_group and target_role not in ('manager', 'admin'):
+                commands.append((3, mail_editor_group.id))
             user.groups_id = commands
 
     @api.depends('groups_id')

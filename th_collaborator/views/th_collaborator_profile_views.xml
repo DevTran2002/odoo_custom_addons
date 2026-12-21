@@ -259,7 +259,6 @@
         <field name="res_model">th.collaborator.profile</field>
         <field name="view_mode">tree,form</field>
         <field name="search_view_id" ref="th_collaborator_profile_search_view"/>
-        <field name="context">{'search_default_th_filter_my': 1}</field>
     </record>
 
     <!-- Server Action Duyệt hàng loạt L4 CTV -->

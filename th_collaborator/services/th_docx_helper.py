@@ -799,8 +799,8 @@ def _table_has_visible_borders(tbl):
 
 
 def _is_empty_docx_paragraph(paragraph):
-    """Kiểm tra đoạn văn bản Word có hoàn toàn rỗng (không chữ, không hình ảnh) hay không."""
-    txt = (paragraph.text or '').replace('[[TH_SIGN_A]]', '').replace('[[TH_SIGN_B]]', '').strip()
+    """Kiểm tra đoạn văn bản Word có hoàn toàn rỗng (không chữ, không neo chữ ký, không hình ảnh) hay không."""
+    txt = (paragraph.text or '').strip()
     if txt:
         return False
     p_el = paragraph._p

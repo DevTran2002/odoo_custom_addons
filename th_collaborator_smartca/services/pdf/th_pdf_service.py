@@ -341,7 +341,8 @@ def prepare_signature_field(pdf_bytes, sign_box, cert_b64, signer_meta=None, vis
     rect = tuple(float(v) for v in sign_box['rect'])
 
     writer = IncrementalPdfFileWriter(io.BytesIO(pdf_bytes), strict=False)
-    total_pages = len(writer.root['/Pages']['/Kids']) if '/Pages' in writer.root else 1
+    pages_root = writer.root['/Pages'] if '/Pages' in writer.root else None
+    total_pages = int(pages_root['/Count']) if pages_root and '/Count' in pages_root else 1
     if page_idx_0 >= total_pages:
         raise UserError(_('Số trang ký (%s) vượt quá tổng số trang của tệp PDF (%s).') % (page_idx_0 + 1, total_pages))
     field_spec = sig_fields.SigFieldSpec(

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+from markupsafe import escape
+
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 from odoo.fields import Command
@@ -128,7 +130,7 @@ class ThCollaboratorAddToBatchWizard(models.TransientModel):
         return res
 
     def action_confirm_add(self):
-        """Thêm các CTV L4 đã chọn kèm mẫu hợp đồng áp dụng vào bảng Danh sách CTV của Đợt ký."""
+        """Thêm các CTV L4 đã chọn kèm mẫu hợp đồng áp dụng vào Đợt ký; dùng sudo nội bộ để tự bổ sung loại hợp đồng vào hồ sơ L4 khi đã đủ trường bắt buộc."""
         self.ensure_one()
         if not (self.env.is_superuser() or self.env.user.has_group('th_collaborator.th_role_collaborator_officer')):
             raise AccessError(_('Chỉ Nhân viên hợp đồng hoặc Quản lý mới có quyền thêm CTV vào đợt hợp đồng.'))
@@ -148,11 +150,6 @@ class ThCollaboratorAddToBatchWizard(models.TransientModel):
         contract_type = self.th_contract_type_id or self.th_contract_template_id.th_contract_type_id
         contract_type_id = contract_type.id if contract_type else False
         for profile in self.th_collaborator_ids:
-            if contract_type and contract_type not in profile.th_contract_type_ids:
-                raise UserError(_(
-                    'Hồ sơ "%s" chưa được gắn loại hợp đồng "%s". '
-                    'Vui lòng đưa hồ sơ về Level 1 để bổ sung loại hợp đồng và duyệt lại lên Level 4.'
-                ) % (profile.name, contract_type.name))
             missing = profile._th_get_missing_required_up_to_level('L4', contract_types=contract_type)
             if missing:
                 raise UserError(_(
@@ -162,9 +159,22 @@ class ThCollaboratorAddToBatchWizard(models.TransientModel):
         existing_collab_ids = self._get_batch_existing_collaborator_ids(batch)
         line_cmds = []
         added_count = 0
+        auto_linked_profiles = self.env['th.collaborator.profile']
         for profile in self.th_collaborator_ids:
             if profile.id in existing_collab_ids:
                 continue
+            if contract_type and contract_type not in profile.th_contract_type_ids:
+                profile.sudo().with_context(th_auto_level_update=True).write({
+                    'th_contract_type_ids': [Command.link(contract_type_id)],
+                })
+                profile.sudo().message_post(
+                    body=_('Đã tự động bổ sung loại hợp đồng <b>%s</b> khi thêm vào đợt ký <b>%s</b> bởi <b>%s</b>.') % (
+                        escape(contract_type.name or ''),
+                        escape(batch.name or ''),
+                        escape(self.env.user.name or ''),
+                    )
+                )
+                auto_linked_profiles |= profile
             line_cmds.append(Command.create({
                 'th_collaborator_id': profile.id,
                 'th_contract_type_id': contract_type_id,
@@ -180,14 +190,20 @@ class ThCollaboratorAddToBatchWizard(models.TransientModel):
 
         batch.write({'th_collaborator_line_ids': line_cmds})
 
+        message = _('Đã thêm %s CTV kèm mẫu "%s" vào danh sách áp dụng của đợt "%s".') % (
+            added_count, self.th_contract_template_id.name, batch.name
+        )
+        if auto_linked_profiles and contract_type:
+            message += _(' Đã tự động bổ sung loại hợp đồng "%s" cho %s hồ sơ.') % (
+                contract_type.name, len(auto_linked_profiles)
+            )
+
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {
                 'title': _('Đã thêm vào đợt hợp đồng'),
-                'message': _('Đã thêm %s CTV kèm mẫu "%s" vào danh sách áp dụng của đợt "%s".') % (
-                    added_count, self.th_contract_template_id.name, batch.name
-                ),
+                'message': message,
                 'type': 'success',
                 'sticky': False,
                 'next': {'type': 'ir.actions.act_window_close'},

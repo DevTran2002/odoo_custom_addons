@@ -63,10 +63,7 @@ class ThCollaboratorContractBatchWizard(models.TransientModel):
         """Kiểm tra hợp đồng đã có tệp đúng phân loại đang chọn trên wizard hay chưa."""
         if self.th_contract_type == 'company':
             if self.th_company_sign_type == 'signed':
-                return bool(
-                    contract.th_document_ids.filtered(lambda d: d.th_document_type == 'company_signed')
-                    or contract.th_company_attachment_ids
-                )
+                return bool(contract.th_document_ids.filtered(lambda d: d.th_document_type == 'company_signed'))
             return bool(contract.th_document_ids.filtered(lambda d: d.th_document_type == 'company_raw'))
         if self.th_contract_type == 'self':
             return bool(

@@ -53,7 +53,7 @@ class ThCollaboratorContractEditorWizard(models.TransientModel):
     def action_render_from_template(self):
         """Trộn dữ liệu CTV vào mẫu hợp đồng đã chọn và cập nhật vào khung soạn thảo."""
         self.ensure_one()
-        if self.th_is_locked:
+        if self.th_is_locked or (self.th_draft_id and self.th_draft_id.state not in ('draft', 'refused')):
             raise UserError(_('Nội dung hợp đồng đang bị khóa, không thể áp dụng mẫu mới.'))
         if not self.th_contract_template_id:
             raise UserError(_('Vui lòng chọn Mẫu hợp đồng trước khi thực hiện trộn dữ liệu.'))

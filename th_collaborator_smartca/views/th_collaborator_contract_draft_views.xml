@@ -30,8 +30,8 @@
                 <field name="th_company_sign_state"/>
             </xpath>
             <xpath expr="//div[hasclass('o_kanban_record_bottom')]" position="before">
-                <div class="mt-1" t-if="record.th_company_sign_state.raw_value in ['queued', 'signing', 'error']">
-                    <span class="badge bg-info" t-if="record.th_company_sign_state.raw_value in ['queued', 'signing']">
+                <div class="mt-1" t-if="['queued', 'signing', 'error'].includes(record.th_company_sign_state.raw_value)">
+                    <span class="badge bg-info" t-if="['queued', 'signing'].includes(record.th_company_sign_state.raw_value)">
                         Đang ký số Bên A
                     </span>
                     <span class="badge bg-danger" t-if="record.th_company_sign_state.raw_value == 'error'">

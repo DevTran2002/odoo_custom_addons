@@ -237,8 +237,6 @@ class ThCollaboratorController(http.Controller):
                     elif company_sign_type == 'signed':
                         docs = contract.th_document_ids.filtered(lambda d: d.th_document_type == 'company_signed')
                         attachments = docs.mapped('th_attachment_id')
-                        if not attachments and contract.th_company_attachment_ids:
-                            attachments = contract.th_company_attachment_ids
                     else:
                         docs = contract.th_document_ids.filtered(lambda d: d.th_document_type == 'company_raw')
                         attachments = docs.mapped('th_attachment_id')
@@ -277,8 +275,13 @@ class ThCollaboratorController(http.Controller):
         if file_count == 0:
             return request.not_found()
 
+        company_suffix_map = {
+            'signed': 'HD_CongTy_DaKySo',
+            'raw': 'HD_CongTy_ChuaKy',
+            'all': 'HD_CongTy_TatCa',
+        }
         type_suffix = {
-            'company': 'HD_CongTy_DaKySo' if company_sign_type == 'signed' else 'HD_CongTy_ChuaKy',
+            'company': company_suffix_map.get(company_sign_type, 'HD_CongTy'),
             'self': 'HD_CTV_Nop',
             'final': 'HD_HoanTat',
         }.get(contract_type, 'HopDong')

@@ -144,7 +144,7 @@ class ThCollaboratorContractDraft(models.Model):
 
     @api.depends('state', 'th_approver_ids.th_status', 'th_approver_ids.th_sequence')
     def _compute_approval_stage(self):
-        """Tính toán giai đoạn xét duyệt hiện tại để hiển thị phân cột trên Kanban."""
+        """Tính toán giai đoạn xét duyệt hiện tại để hiển thị phân cột trên Kanban (dùng sudo để luôn tính đúng khi recompute)."""
         for draft in self:
             if draft.state == 'draft':
                 draft.th_approval_stage = 'draft'
@@ -153,7 +153,7 @@ class ThCollaboratorContractDraft(models.Model):
             elif draft.state in ('refused', 'cancel'):
                 draft.th_approval_stage = draft.state
             elif draft.state == 'pending':
-                pending_app = draft.th_approver_ids.filtered(lambda a: a.th_status == 'pending')[:1]
+                pending_app = draft.sudo().th_approver_ids.filtered(lambda a: a.th_status == 'pending')[:1]
                 if not pending_app or pending_app.th_sequence <= 10:
                     draft.th_approval_stage = 'pending_l1'
                 elif pending_app.th_sequence <= 20:
@@ -165,9 +165,9 @@ class ThCollaboratorContractDraft(models.Model):
 
     @api.depends('th_approver_ids.th_status', 'th_approver_ids.th_user_id')
     def _compute_current_approver(self):
-        """Xác định người dùng đang cần thực hiện duyệt ở bước hiện tại."""
+        """Xác định người dùng đang cần thực hiện duyệt ở bước hiện tại (dùng sudo để không bị lọc thiếu do quyền đọc)."""
         for draft in self:
-            pending_app = draft.th_approver_ids.filtered(lambda a: a.th_status == 'pending')[:1]
+            pending_app = draft.sudo().th_approver_ids.filtered(lambda a: a.th_status == 'pending')[:1]
             draft.th_current_approver_id = pending_app.th_user_id if pending_app else False
 
     @api.onchange('th_contract_template_id')
@@ -243,24 +243,24 @@ class ThCollaboratorContractDraft(models.Model):
             if locked_recs:
                 raise UserError(_('Chỉ được phép chỉnh sửa nội dung văn bản khi phiếu ở trạng thái Dự thảo hoặc Bị từ chối.'))
         old_contents = {rec.id: (rec.th_contract_html or '') for rec in self} if html_modified else {}
-        date_fields = {'th_contract_date', 'date_start', 'date_end'}
-        check_date_change = (
+        rerender_fields = {'th_code', 'th_contract_date', 'date_start', 'date_end'}
+        check_rerender_change = (
             not self.env.context.get('th_rendered_from_template')
             and 'th_need_rerender' not in vals
-            and bool(date_fields.intersection(vals.keys()))
+            and bool(rerender_fields.intersection(vals.keys()))
         )
-        old_dates = {
-            rec.id: (rec.th_contract_date, rec.date_start, rec.date_end)
+        old_rerender_vals = {
+            rec.id: (rec.th_code, rec.th_contract_date, rec.date_start, rec.date_end)
             for rec in self
-        } if check_date_change else {}
+        } if check_rerender_change else {}
 
         res = super().write(vals)
 
-        if check_date_change:
+        if check_rerender_change:
             changed_recs = self.filtered(
                 lambda r: r.state in ('draft', 'refused')
                 and (r.th_contract_html or r.th_docx_rendered_file)
-                and (r.th_contract_date, r.date_start, r.date_end) != old_dates.get(r.id)
+                and (r.th_code, r.th_contract_date, r.date_start, r.date_end) != old_rerender_vals.get(r.id)
             )
             if changed_recs:
                 super(ThCollaboratorContractDraft, changed_recs).write({'th_need_rerender': True})
@@ -312,11 +312,13 @@ class ThCollaboratorContractDraft(models.Model):
         }
 
     def action_render_from_template(self):
-        """Trộn dữ liệu từ hồ sơ CTV vào mẫu Word (.docx) sau khi kiểm tra quyền ghi phiếu soạn."""
+        """Trộn dữ liệu từ hồ sơ CTV vào mẫu Word (.docx) sau khi kiểm tra quyền ghi và trạng thái phiếu soạn."""
         self.ensure_one()
         if not self.env.su:
             self.check_access_rights('write')
             self.check_access_rule('write')
+            if self.state not in ('draft', 'refused'):
+                raise UserError(_('Chỉ có thể trộn lại dữ liệu từ mẫu khi phiếu soạn đang ở trạng thái Dự thảo hoặc Bị từ chối.'))
         template = self.th_contract_template_id
         if not template:
             raise UserError(_('Vui lòng chọn mẫu hợp đồng trước khi thực hiện trộn dữ liệu.'))

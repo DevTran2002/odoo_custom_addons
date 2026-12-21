@@ -130,9 +130,17 @@ def _decode_totp_secret_bytes(secret_str):
     if not raw:
         raise UserError(_('Chưa có khóa bí mật TOTP để sinh mã xác thực eSeal.'))
 
+    # Ưu tiên thử Base64 chuẩn VNPT SmartCA nếu chuỗi có chữ thường hoặc ký tự riêng của Base64 (+, /, 0, 1, 8, 9).
+    has_base64_only_chars = any(ch in 'abcdefghijklmnopqrstuvwxyz+/0189' for ch in raw)
+    if has_base64_only_chars:
+        try:
+            return base64.b64decode(raw, validate=True)
+        except (binascii.Error, ValueError):
+            pass
+
+    cleaned_b32 = raw.upper()
     base32_chars = set('ABCDEFGHIJKLMNOPQRSTUVWXYZ234567=')
-    if set(raw).issubset(base32_chars):
-        cleaned_b32 = raw.upper()
+    if set(cleaned_b32).issubset(base32_chars):
         pad_len = (-len(cleaned_b32)) % 8
         if pad_len:
             cleaned_b32 += '=' * pad_len
