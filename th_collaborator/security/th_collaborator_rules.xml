@@ -36,12 +36,12 @@
             <field name="perm_unlink" eval="1"/>
         </record>
 
-        <!-- Nhân viên: Chỉ xem và thao tác trên hợp đồng của CTV do mình phụ trách -->
+        <!-- Nhân viên hợp đồng: Chỉ xem và thao tác trên hợp đồng do mình tạo hoặc phát sinh từ đợt của mình -->
         <record id="th_collaborator_contract_officer_rule" model="ir.rule">
-            <field name="name">Hợp đồng: Nhân viên chỉ xem hợp đồng của CTV phụ trách</field>
+            <field name="name">Hợp đồng: Nhân viên hợp đồng thao tác hợp đồng do mình tạo hoặc từ đợt của mình</field>
             <field name="model_id" ref="model_th_collaborator_contract"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_officer'))]"/>
-            <field name="domain_force">[('th_collaborator_id.user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', '|', '|', ('create_uid', '=', user.id), ('th_draft_id.create_uid', '=', user.id), ('th_draft_id.th_signing_batch_id.user_id', '=', user.id), ('th_draft_id.th_signing_batch_id.create_uid', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="1"/>
             <field name="perm_create" eval="1"/>
@@ -60,12 +60,12 @@
             <field name="perm_unlink" eval="1"/>
         </record>
 
-        <!-- Nhân viên: Chỉ xem tệp thuộc hợp đồng của CTV mình phụ trách -->
+        <!-- Nhân viên hợp đồng: Chỉ xem tệp thuộc hợp đồng do mình tạo hoặc phát sinh từ đợt của mình -->
         <record id="th_collaborator_contract_document_officer_rule" model="ir.rule">
-            <field name="name">Tệp hợp đồng: Nhân viên chỉ xem tệp của CTV phụ trách</field>
+            <field name="name">Tệp hợp đồng: Nhân viên hợp đồng thao tác tệp thuộc hợp đồng hoặc đợt của mình</field>
             <field name="model_id" ref="model_th_collaborator_contract_document"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_officer'))]"/>
-            <field name="domain_force">[('th_contract_id.th_collaborator_id.user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', '|', '|', ('th_contract_id.create_uid', '=', user.id), ('th_contract_id.th_draft_id.create_uid', '=', user.id), ('th_contract_id.th_draft_id.th_signing_batch_id.user_id', '=', user.id), ('th_contract_id.th_draft_id.th_signing_batch_id.create_uid', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="1"/>
             <field name="perm_create" eval="1"/>
@@ -84,12 +84,12 @@
             <field name="perm_unlink" eval="1"/>
         </record>
 
-        <!-- Nhân viên: Chỉ xem mail thuộc CTV mình phụ trách -->
+        <!-- Nhân viên hợp đồng: Chỉ xem mail thuộc hợp đồng do mình tạo hoặc phát sinh từ đợt của mình -->
         <record id="th_collaborator_mail_sent_officer_rule" model="ir.rule">
-            <field name="name">Mail đã gửi: Nhân viên chỉ xem mail của CTV phụ trách</field>
+            <field name="name">Mail đã gửi: Nhân viên hợp đồng xem mail thuộc hợp đồng hoặc đợt của mình</field>
             <field name="model_id" ref="model_th_collaborator_mail_sent"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_officer'))]"/>
-            <field name="domain_force">[('th_collaborator_id.user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', '|', '|', ('th_contract_id.create_uid', '=', user.id), ('th_contract_id.th_draft_id.create_uid', '=', user.id), ('th_contract_id.th_draft_id.th_signing_batch_id.user_id', '=', user.id), ('th_contract_id.th_draft_id.th_signing_batch_id.create_uid', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -108,12 +108,12 @@
             <field name="perm_unlink" eval="0"/>
         </record>
 
-        <!-- Nhân viên: Chỉ xem và thao tác trên phiếu soạn hợp đồng của CTV phụ trách -->
+        <!-- Nhân viên hợp đồng: Chỉ xem và thao tác trên phiếu soạn do mình tạo hoặc từ đợt ký của mình -->
         <record id="th_collaborator_contract_draft_officer_rule" model="ir.rule">
-            <field name="name">Phiếu soạn HĐ: Nhân viên chỉ thao tác phiếu soạn của CTV phụ trách</field>
+            <field name="name">Phiếu soạn HĐ: Nhân viên hợp đồng thao tác phiếu soạn do mình tạo hoặc từ đợt của mình</field>
             <field name="model_id" ref="model_th_collaborator_contract_draft"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_officer'))]"/>
-            <field name="domain_force">[('user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', '|', ('create_uid', '=', user.id), ('th_signing_batch_id.user_id', '=', user.id), ('th_signing_batch_id.create_uid', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="1"/>
             <field name="perm_create" eval="1"/>
@@ -155,10 +155,10 @@
         </record>
 
         <record id="th_collaborator_contract_base_user_rule" model="ir.rule">
-            <field name="name">Hợp đồng: Quyền cơ sở chỉ xem hợp đồng phụ trách</field>
+            <field name="name">Hợp đồng: Quyền cơ sở chỉ xem hợp đồng phụ trách hoặc được phân công duyệt</field>
             <field name="model_id" ref="model_th_collaborator_contract"/>
             <field name="groups" eval="[(4, ref('th_access_collaborator_user'))]"/>
-            <field name="domain_force">[('th_collaborator_id.user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', ('th_collaborator_id.user_id', '=', user.id), ('th_draft_id.th_approver_ids.th_user_id', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -166,10 +166,10 @@
         </record>
 
         <record id="th_collaborator_contract_document_base_user_rule" model="ir.rule">
-            <field name="name">Tệp hợp đồng: Quyền cơ sở chỉ xem tệp phụ trách</field>
+            <field name="name">Tệp hợp đồng: Quyền cơ sở chỉ xem tệp phụ trách hoặc được phân công duyệt</field>
             <field name="model_id" ref="model_th_collaborator_contract_document"/>
             <field name="groups" eval="[(4, ref('th_access_collaborator_user'))]"/>
-            <field name="domain_force">[('th_contract_id.th_collaborator_id.user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', ('th_contract_id.th_collaborator_id.user_id', '=', user.id), ('th_contract_id.th_draft_id.th_approver_ids.th_user_id', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -198,12 +198,12 @@
             <field name="perm_unlink" eval="0"/>
         </record>
 
-        <!-- Nhân viên phòng ban: Tạo/sửa hồ sơ CTV theo phòng ban hoặc tự phụ trách, chỉ xem trạng thái HĐ/Phiếu soạn -->
+        <!-- Nhân viên phòng ban: Tạo/sửa hồ sơ CTV mình phụ trách hoặc quản lý phòng ban thấy toàn phòng; chỉ xem HĐ/Phiếu soạn liên quan -->
         <record id="th_collaborator_profile_department_rule" model="ir.rule">
-            <field name="name">Cộng tác viên: Nhân viên phòng ban thao tác hồ sơ trong phòng ban</field>
+            <field name="name">Cộng tác viên: Nhân viên phòng ban thao tác hồ sơ phụ trách hoặc thuộc phòng ban quản lý</field>
             <field name="model_id" ref="model_th_collaborator_profile"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
-            <field name="domain_force">['|', ('create_uid', '=', user.id), '&amp;', ('th_department_id', '!=', False), '|', ('th_department_id.th_manager_ids', 'in', [user.id]), ('th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
+            <field name="domain_force">['|', ('user_id', '=', user.id), '&amp;', ('th_department_id', '!=', False), '|', ('th_department_id.th_manager_ids', 'in', [user.id]), ('th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="1"/>
             <field name="perm_create" eval="1"/>
@@ -211,10 +211,10 @@
         </record>
 
         <record id="th_collaborator_contract_department_rule" model="ir.rule">
-            <field name="name">Hợp đồng: Nhân viên phòng ban chỉ xem hợp đồng thuộc phòng ban</field>
+            <field name="name">Hợp đồng: Nhân viên phòng ban xem hợp đồng CTV phụ trách, được duyệt hoặc thuộc phòng ban quản lý</field>
             <field name="model_id" ref="model_th_collaborator_contract"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
-            <field name="domain_force">['|', ('th_collaborator_id.create_uid', '=', user.id), '&amp;', ('th_department_id', '!=', False), '|', ('th_department_id.th_manager_ids', 'in', [user.id]), ('th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
+            <field name="domain_force">['|', '|', ('th_collaborator_id.user_id', '=', user.id), ('th_draft_id.th_approver_ids.th_user_id', '=', user.id), '&amp;', ('th_department_id', '!=', False), '|', ('th_department_id.th_manager_ids', 'in', [user.id]), ('th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -222,10 +222,10 @@
         </record>
 
         <record id="th_collaborator_contract_draft_department_rule" model="ir.rule">
-            <field name="name">Phiếu soạn HĐ: Nhân viên phòng ban chỉ xem phiếu soạn thuộc phòng ban</field>
+            <field name="name">Phiếu soạn HĐ: Nhân viên phòng ban xem phiếu soạn CTV phụ trách, được duyệt hoặc thuộc phòng ban quản lý</field>
             <field name="model_id" ref="model_th_collaborator_contract_draft"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
-            <field name="domain_force">['|', '|', ('th_collaborator_id.create_uid', '=', user.id), ('th_approver_ids.th_user_id', '=', user.id), '&amp;', ('th_department_id', '!=', False), '|', ('th_department_id.th_manager_ids', 'in', [user.id]), ('th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
+            <field name="domain_force">['|', '|', ('user_id', '=', user.id), ('th_approver_ids.th_user_id', '=', user.id), '&amp;', ('th_department_id', '!=', False), '|', ('th_department_id.th_manager_ids', 'in', [user.id]), ('th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -233,10 +233,10 @@
         </record>
 
         <record id="th_collaborator_contract_document_department_rule" model="ir.rule">
-            <field name="name">Tệp hợp đồng: Nhân viên phòng ban chỉ xem tệp thuộc phòng ban</field>
+            <field name="name">Tệp hợp đồng: Nhân viên phòng ban xem tệp CTV phụ trách, được duyệt hoặc thuộc phòng ban quản lý</field>
             <field name="model_id" ref="model_th_collaborator_contract_document"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
-            <field name="domain_force">['|', ('th_contract_id.th_collaborator_id.create_uid', '=', user.id), '&amp;', ('th_contract_id.th_department_id', '!=', False), '|', ('th_contract_id.th_department_id.th_manager_ids', 'in', [user.id]), ('th_contract_id.th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
+            <field name="domain_force">['|', '|', ('th_contract_id.th_collaborator_id.user_id', '=', user.id), ('th_contract_id.th_draft_id.th_approver_ids.th_user_id', '=', user.id), '&amp;', ('th_contract_id.th_department_id', '!=', False), '|', ('th_contract_id.th_department_id.th_manager_ids', 'in', [user.id]), ('th_contract_id.th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -244,10 +244,10 @@
         </record>
 
         <record id="th_collaborator_mail_sent_department_rule" model="ir.rule">
-            <field name="name">Mail đã gửi: Nhân viên phòng ban chỉ xem mail thuộc phòng ban</field>
+            <field name="name">Mail đã gửi: Nhân viên phòng ban xem mail CTV phụ trách hoặc thuộc phòng ban quản lý</field>
             <field name="model_id" ref="model_th_collaborator_mail_sent"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
-            <field name="domain_force">['|', '|', ('th_collaborator_id.user_id', '=', user.id), ('th_collaborator_id.create_uid', '=', user.id), '&amp;', ('th_collaborator_id.th_department_id', '!=', False), '|', ('th_collaborator_id.th_department_id.th_manager_ids', 'in', [user.id]), ('th_collaborator_id.th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
+            <field name="domain_force">['|', ('th_collaborator_id.user_id', '=', user.id), '&amp;', ('th_collaborator_id.th_department_id', '!=', False), '|', ('th_collaborator_id.th_department_id.th_manager_ids', 'in', [user.id]), ('th_collaborator_id.th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -258,7 +258,18 @@
             <field name="name">Người duyệt phiếu soạn: Quản lý và trưởng phòng xem dòng duyệt thuộc phòng ban</field>
             <field name="model_id" ref="model_th_collaborator_contract_draft_approver"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
-            <field name="domain_force">['|', ('th_draft_id.th_collaborator_id.create_uid', '=', user.id), '&amp;', ('th_draft_id.th_department_id', '!=', False), '|', ('th_draft_id.th_department_id.th_manager_ids', 'in', [user.id]), ('th_draft_id.th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
+            <field name="domain_force">['|', ('th_draft_id.user_id', '=', user.id), '&amp;', ('th_draft_id.th_department_id', '!=', False), '|', ('th_draft_id.th_department_id.th_manager_ids', 'in', [user.id]), ('th_draft_id.th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_contract_draft_approver_officer_rule" model="ir.rule">
+            <field name="name">Người duyệt phiếu soạn: Nhân viên hợp đồng xem dòng duyệt của phiếu mình tạo hoặc từ đợt của mình</field>
+            <field name="model_id" ref="model_th_collaborator_contract_draft_approver"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_officer'))]"/>
+            <field name="domain_force">['|', '|', ('th_draft_id.create_uid', '=', user.id), ('th_draft_id.th_signing_batch_id.user_id', '=', user.id), ('th_draft_id.th_signing_batch_id.create_uid', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -303,7 +314,7 @@
             <field name="name">Đợt ký: Quyền cơ sở chỉ xem đợt mình tạo hoặc có phiếu liên quan</field>
             <field name="model_id" ref="model_th_collaborator_signing_batch"/>
             <field name="groups" eval="[(4, ref('th_access_collaborator_user'))]"/>
-            <field name="domain_force">['|', '|', ('user_id', '=', user.id), ('th_draft_ids.user_id', '=', user.id), ('th_draft_ids.th_approver_ids.th_user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', '|', '|', ('user_id', '=', user.id), ('th_draft_ids.user_id', '=', user.id), ('th_collaborator_line_ids.th_collaborator_id.user_id', '=', user.id), ('th_draft_ids.th_approver_ids.th_user_id', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -311,10 +322,10 @@
         </record>
 
         <record id="th_collaborator_signing_batch_department_rule" model="ir.rule">
-            <field name="name">Đợt ký: Nhân viên phòng ban xem đợt có hợp đồng thuộc phòng ban</field>
+            <field name="name">Đợt ký: Nhân viên phòng ban xem đợt có CTV phụ trách hoặc thuộc phòng ban quản lý</field>
             <field name="model_id" ref="model_th_collaborator_signing_batch"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
-            <field name="domain_force">['|', '|', ('create_uid', '=', user.id), ('th_draft_ids.th_collaborator_id.create_uid', '=', user.id), '&amp;', ('th_draft_ids.th_department_id', '!=', False), '|', ('th_draft_ids.th_department_id.th_manager_ids', 'in', [user.id]), ('th_draft_ids.th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
+            <field name="domain_force">['|', '|', '|', '|', ('create_uid', '=', user.id), ('th_draft_ids.th_collaborator_id.user_id', '=', user.id), ('th_collaborator_line_ids.th_collaborator_id.user_id', '=', user.id), '&amp;', ('th_draft_ids.th_department_id', '!=', False), '|', ('th_draft_ids.th_department_id.th_manager_ids', 'in', [user.id]), ('th_draft_ids.th_department_id.th_approver_l1_ids', 'in', [user.id]), '&amp;', ('th_collaborator_line_ids.th_collaborator_id.th_department_id', '!=', False), '|', ('th_collaborator_line_ids.th_collaborator_id.th_department_id.th_manager_ids', 'in', [user.id]), ('th_collaborator_line_ids.th_collaborator_id.th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -322,10 +333,10 @@
         </record>
 
         <record id="th_collaborator_signing_batch_officer_rule" model="ir.rule">
-            <field name="name">Đợt ký: Nhân viên hợp đồng thao tác đợt mình phụ trách</field>
+            <field name="name">Đợt ký: Nhân viên hợp đồng thao tác đợt mình tạo</field>
             <field name="model_id" ref="model_th_collaborator_signing_batch"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_officer'))]"/>
-            <field name="domain_force">['|', '|', ('user_id', '=', user.id), ('create_uid', '=', user.id), ('th_draft_ids.user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', ('user_id', '=', user.id), ('create_uid', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="1"/>
             <field name="perm_create" eval="1"/>
@@ -356,10 +367,10 @@
 
         <!-- Chi tiết CTV trong đợt ký -->
         <record id="th_collaborator_signing_batch_line_base_user_rule" model="ir.rule">
-            <field name="name">Chi tiết CTV đợt ký: Quyền cơ sở xem theo đợt liên quan</field>
+            <field name="name">Chi tiết CTV đợt ký: Quyền cơ sở xem theo đợt, CTV phụ trách hoặc được duyệt</field>
             <field name="model_id" ref="model_th_collaborator_signing_batch_line"/>
             <field name="groups" eval="[(4, ref('th_access_collaborator_user'))]"/>
-            <field name="domain_force">['|', ('th_batch_id.user_id', '=', user.id), ('th_collaborator_id.user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', '|', ('th_batch_id.user_id', '=', user.id), ('th_collaborator_id.user_id', '=', user.id), ('th_draft_id.th_approver_ids.th_user_id', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -367,10 +378,10 @@
         </record>
 
         <record id="th_collaborator_signing_batch_line_department_rule" model="ir.rule">
-            <field name="name">Chi tiết CTV đợt ký: Nhân viên phòng ban xem theo phòng ban</field>
+            <field name="name">Chi tiết CTV đợt ký: Nhân viên phòng ban xem theo CTV phụ trách hoặc phòng ban quản lý</field>
             <field name="model_id" ref="model_th_collaborator_signing_batch_line"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
-            <field name="domain_force">['|', '|', ('th_batch_id.create_uid', '=', user.id), ('th_collaborator_id.create_uid', '=', user.id), '&amp;', ('th_collaborator_id.th_department_id', '!=', False), '|', ('th_collaborator_id.th_department_id.th_manager_ids', 'in', [user.id]), ('th_collaborator_id.th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
+            <field name="domain_force">['|', '|', ('th_batch_id.create_uid', '=', user.id), ('th_collaborator_id.user_id', '=', user.id), '&amp;', ('th_collaborator_id.th_department_id', '!=', False), '|', ('th_collaborator_id.th_department_id.th_manager_ids', 'in', [user.id]), ('th_collaborator_id.th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -378,10 +389,10 @@
         </record>
 
         <record id="th_collaborator_signing_batch_line_officer_rule" model="ir.rule">
-            <field name="name">Chi tiết CTV đợt ký: Nhân viên hợp đồng thao tác đợt phụ trách</field>
+            <field name="name">Chi tiết CTV đợt ký: Nhân viên hợp đồng thao tác đợt mình tạo</field>
             <field name="model_id" ref="model_th_collaborator_signing_batch_line"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_officer'))]"/>
-            <field name="domain_force">['|', '|', ('th_batch_id.user_id', '=', user.id), ('th_batch_id.create_uid', '=', user.id), ('th_collaborator_id.user_id', '=', user.id)]</field>
+            <field name="domain_force">['|', ('th_batch_id.user_id', '=', user.id), ('th_batch_id.create_uid', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="1"/>
             <field name="perm_create" eval="1"/>
@@ -423,10 +434,21 @@
         </record>
 
         <record id="th_collaborator_draft_version_department_rule" model="ir.rule">
-            <field name="name">Phiên bản phiếu soạn: Nhân viên phòng ban xem theo phòng ban</field>
+            <field name="name">Phiên bản phiếu soạn: Nhân viên phòng ban xem theo CTV phụ trách hoặc phòng ban quản lý</field>
             <field name="model_id" ref="model_th_collaborator_contract_draft_version"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
-            <field name="domain_force">['|', ('th_draft_id.th_collaborator_id.create_uid', '=', user.id), '&amp;', ('th_draft_id.th_department_id', '!=', False), '|', ('th_draft_id.th_department_id.th_manager_ids', 'in', [user.id]), ('th_draft_id.th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
+            <field name="domain_force">['|', ('th_draft_id.user_id', '=', user.id), '&amp;', ('th_draft_id.th_department_id', '!=', False), '|', ('th_draft_id.th_department_id.th_manager_ids', 'in', [user.id]), ('th_draft_id.th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_draft_version_officer_rule" model="ir.rule">
+            <field name="name">Phiên bản phiếu soạn: Nhân viên hợp đồng xem phiên bản phiếu do mình tạo hoặc từ đợt của mình</field>
+            <field name="model_id" ref="model_th_collaborator_contract_draft_version"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_officer'))]"/>
+            <field name="domain_force">['|', '|', ('th_draft_id.create_uid', '=', user.id), ('th_draft_id.th_signing_batch_id.user_id', '=', user.id), ('th_draft_id.th_signing_batch_id.create_uid', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>
@@ -456,10 +478,21 @@
         </record>
 
         <record id="th_collaborator_draft_approval_history_department_rule" model="ir.rule">
-            <field name="name">Lịch sử duyệt phiếu soạn: Nhân viên phòng ban xem theo phòng ban</field>
+            <field name="name">Lịch sử duyệt phiếu soạn: Nhân viên phòng ban xem theo CTV phụ trách hoặc phòng ban quản lý</field>
             <field name="model_id" ref="model_th_collaborator_contract_draft_approval_history"/>
             <field name="groups" eval="[(4, ref('th_role_collaborator_department'))]"/>
-            <field name="domain_force">['|', ('th_draft_id.th_collaborator_id.create_uid', '=', user.id), '&amp;', ('th_draft_id.th_department_id', '!=', False), '|', ('th_draft_id.th_department_id.th_manager_ids', 'in', [user.id]), ('th_draft_id.th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
+            <field name="domain_force">['|', ('th_draft_id.user_id', '=', user.id), '&amp;', ('th_draft_id.th_department_id', '!=', False), '|', ('th_draft_id.th_department_id.th_manager_ids', 'in', [user.id]), ('th_draft_id.th_department_id.th_approver_l1_ids', 'in', [user.id])]</field>
+            <field name="perm_read" eval="1"/>
+            <field name="perm_write" eval="0"/>
+            <field name="perm_create" eval="0"/>
+            <field name="perm_unlink" eval="0"/>
+        </record>
+
+        <record id="th_collaborator_draft_approval_history_officer_rule" model="ir.rule">
+            <field name="name">Lịch sử duyệt phiếu soạn: Nhân viên hợp đồng xem lịch sử phiếu do mình tạo hoặc từ đợt của mình</field>
+            <field name="model_id" ref="model_th_collaborator_contract_draft_approval_history"/>
+            <field name="groups" eval="[(4, ref('th_role_collaborator_officer'))]"/>
+            <field name="domain_force">['|', '|', ('th_draft_id.create_uid', '=', user.id), ('th_draft_id.th_signing_batch_id.user_id', '=', user.id), ('th_draft_id.th_signing_batch_id.create_uid', '=', user.id)]</field>
             <field name="perm_read" eval="1"/>
             <field name="perm_write" eval="0"/>
             <field name="perm_create" eval="0"/>

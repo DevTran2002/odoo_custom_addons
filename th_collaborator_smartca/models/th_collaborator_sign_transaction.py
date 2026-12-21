@@ -427,7 +427,13 @@ class ThCollaboratorSignTransaction(models.Model):
         record = self.th_draft_id.sudo() if self.th_sign_side == 'company' and self.th_draft_id else self.th_contract_id.sudo()
         if not record:
             return
-        target_user = record.user_id or self.env.ref('base.user_admin', raise_if_not_found=False)
+        target_user = False
+        if self.th_sign_side == 'company' and self.th_draft_id:
+            target_user = (record.th_signing_batch_id.user_id if record.th_signing_batch_id else False) or record.create_uid
+        elif self.th_contract_id:
+            draft_su = record.th_draft_id
+            target_user = (draft_su.th_signing_batch_id.user_id if draft_su and draft_su.th_signing_batch_id else False) or (draft_su.create_uid if draft_su else False) or record.create_uid
+        target_user = target_user or record.user_id or self.env.ref('base.user_admin', raise_if_not_found=False)
         if target_user:
             record.activity_schedule(
                 'mail.mail_activity_data_todo',
@@ -796,7 +802,8 @@ class ThCollaboratorSignTransaction(models.Model):
             contract.write({'th_completion_deadline': contract.date_end or (fields.Date.context_today(contract) + timedelta(days=7))})
 
         template = contract._get_contract_mail_template()
-        if not template or not contract.th_email or not contract.user_id.email:
+        sender = contract._th_get_mail_sender_user()
+        if not template or not contract.th_email or not (sender and sender.email):
             err_msg = _('Không thể tự động gửi email mời ký SmartCA do thiếu thông tin email hoặc mẫu thư.')
             contract.write({'state': 'mail_error', 'th_mail_error': err_msg})
             contract.message_post(body=err_msg)
@@ -812,8 +819,8 @@ class ThCollaboratorSignTransaction(models.Model):
         try:
             attachment_commands, _all_attachments = contract._th_merge_mail_attachments(template, company_attachments)
             email_values = {
-                'email_from': contract.user_id.email_formatted,
-                'reply_to': contract.user_id.email_formatted,
+                'email_from': sender.email_formatted,
+                'reply_to': sender.email_formatted,
                 'attachment_ids': attachment_commands,
             }
             email_cc = contract._get_contract_mail_cc()

@@ -60,16 +60,41 @@ class ThCollaboratorContractMail(models.Model):
         attachment_commands = [Command.link(att_id) for att_id in all_attachments.ids]
         return attachment_commands, all_attachments
 
+    def _th_get_mail_sender_user(self):
+        """Xác định người dùng có email làm hòm thư gửi hợp đồng (ưu tiên người tạo đợt/phiếu soạn/hợp đồng rồi tới người phụ trách CTV)."""
+        self.ensure_one()
+        root_user = self.env.ref('base.user_root', raise_if_not_found=False)
+        draft_su = self.sudo().th_draft_id
+        batch_user = draft_su.th_signing_batch_id.user_id if draft_su and draft_su.th_signing_batch_id else False
+        candidates = [
+            batch_user,
+            draft_su.create_uid if draft_su else False,
+            self.sudo().create_uid,
+            self.sudo().user_id,
+            self.env.user if not self.env.su else False,
+        ]
+        for candidate in candidates:
+            if candidate and candidate.exists() and (not root_user or candidate.id != root_user.id) and candidate.email:
+                return candidate
+        for candidate in candidates:
+            if candidate and candidate.exists() and candidate.email:
+                return candidate
+        return self.env['res.users']
+
     def _get_contract_mail_cc(self, include_officer=False):
-        """Lấy danh sách địa chỉ email CC từ hợp đồng (kèm email người phụ trách nếu cần)."""
+        """Lấy danh sách địa chỉ email CC từ hợp đồng (kèm email người phụ trách/người tạo hợp đồng nếu cần)."""
         self.ensure_one()
         cc_list = []
         email_cc = self.th_email_cc or self.th_collaborator_id.th_email_cc
         if email_cc:
             raw_ccs = [e.strip() for e in email_cc.replace(';', ',').split(',') if e.strip()]
             cc_list.extend(raw_ccs)
-        if include_officer and self.user_id.email and self.user_id.email not in cc_list:
-            cc_list.append(self.user_id.email)
+        if include_officer:
+            if self.user_id.email and self.user_id.email not in cc_list:
+                cc_list.append(self.user_id.email)
+            sender = self._th_get_mail_sender_user()
+            if sender and sender.email and sender.email not in cc_list:
+                cc_list.append(sender.email)
         return ', '.join(cc_list) if cc_list else False
 
     def _th_send_invite_mail_single(self, template):
@@ -81,8 +106,9 @@ class ThCollaboratorContractMail(models.Model):
             return False, _('Hợp đồng chưa ở trạng thái "Dự thảo" hoặc "Gửi mail" để phát hành email.')
         if not self.th_email:
             return False, _('CTV chưa có địa chỉ email để gửi hợp đồng.')
-        if not self.user_id.email:
-            return False, _('Người phụ trách chưa có địa chỉ email để làm hòm thư phát hành.')
+        sender = self._th_get_mail_sender_user()
+        if not (sender and sender.email):
+            return False, _('Người phụ trách hoặc người tạo hợp đồng chưa có địa chỉ email để làm hòm thư phát hành.')
 
         company_attachments = self._get_company_mail_attachments()
         if not company_attachments:
@@ -96,8 +122,8 @@ class ThCollaboratorContractMail(models.Model):
         try:
             attachment_commands, all_attachments = self._th_merge_mail_attachments(template, company_attachments)
             email_values = {
-                'email_from': self.user_id.email_formatted,
-                'reply_to': self.user_id.email_formatted,
+                'email_from': sender.email_formatted,
+                'reply_to': sender.email_formatted,
                 'attachment_ids': attachment_commands,
             }
             email_cc = self._get_contract_mail_cc()
@@ -242,9 +268,11 @@ class ThCollaboratorContractMail(models.Model):
         if not company_attachments:
             raise UserError(_('Hợp đồng chưa có tài liệu công ty để đính kèm gửi thư nhắc nhở.'))
         attachment_commands, all_attachments = self._th_merge_mail_attachments(reminder_template, company_attachments)
+        sender = self._th_get_mail_sender_user()
+        sender_email_formatted = sender.email_formatted if sender and sender.email else self.env.company.email
         email_values = {
-            'email_from': self.user_id.email_formatted or self.env.company.email,
-            'reply_to': self.user_id.email_formatted or self.env.company.email,
+            'email_from': sender_email_formatted,
+            'reply_to': sender_email_formatted,
             'email_to': self.th_email,
             'email_cc': self._get_contract_mail_cc(include_officer=True),
             'attachment_ids': attachment_commands,

@@ -339,8 +339,9 @@ class ThCollaboratorContract(models.Model):
                     raise UserError(_('Không thể chuyển sang trạng thái "Gửi mail": Hợp đồng "%s" chưa có tệp hợp đồng do công ty tải lên.') % rec.name)
                 if not rec.th_email:
                     raise UserError(_('Không thể chuyển sang trạng thái "Gửi mail": CTV chưa có địa chỉ email.'))
-                if not rec.user_id.email:
-                    raise UserError(_('Không thể chuyển sang trạng thái "Gửi mail": Người phụ trách chưa có địa chỉ email.'))
+                sender = rec._th_get_mail_sender_user()
+                if not (sender and sender.email):
+                    raise UserError(_('Không thể chuyển sang trạng thái "Gửi mail": Người gửi hợp đồng chưa có địa chỉ email.'))
             elif new_state == 'submitted':
                 if current_state != 'sent':
                     raise UserError(_('Hợp đồng "%s" phải ở trạng thái "Gửi mail" trước khi chuyển sang "Kiểm tra".') % rec.name)

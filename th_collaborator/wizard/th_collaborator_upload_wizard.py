@@ -108,7 +108,7 @@ class ThCollaboratorUploadWizard(models.TransientModel):
                 profile.check_access_rule('write')
             except AccessError:
                 unmatched_errors.append(
-                    _('%s: CTV %s (SĐT: %s) thuộc phạm vi phụ trách của nhân viên khác.') % (
+                    _('%s: CTV %s (SĐT: %s) không thuộc phạm vi thao tác của bạn.') % (
                         att.name, profile.name, phone
                     )
                 )
