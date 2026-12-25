@@ -50,11 +50,40 @@
                 <div class="article" t-att-data-oe-model="doc and doc._name" t-att-data-oe-id="doc and doc.id" t-att-data-oe-lang="doc and doc.env.context.get('lang')">
                     <div class="page" style="font-family: 'Times New Roman', serif; font-size: 13pt; line-height: 1.5; color: #000;">
                         <style>
+                            @font-face {
+                                font-family: 'Times New Roman';
+                                src: url('/th_collaborator/static/fonts/times.ttf') format('truetype');
+                                font-weight: 400;
+                                font-style: normal;
+                            }
+                            @font-face {
+                                font-family: 'Times New Roman';
+                                src: url('/th_collaborator/static/fonts/timesbd.ttf') format('truetype');
+                                font-weight: 700;
+                                font-style: normal;
+                            }
+                            @font-face {
+                                font-family: 'Times New Roman';
+                                src: url('/th_collaborator/static/fonts/timesi.ttf') format('truetype');
+                                font-weight: 400;
+                                font-style: italic;
+                            }
+                            @font-face {
+                                font-family: 'Times New Roman';
+                                src: url('/th_collaborator/static/fonts/timesbi.ttf') format('truetype');
+                                font-weight: 700;
+                                font-style: italic;
+                            }
                             body.container { max-width: 100% !important; width: 100% !important; padding: 0 !important; margin: 0 !important; }
+                            .page, .page * { font-family: 'Times New Roman', serif !important; }
                             .page > div { padding: 0 !important; margin: 0 !important; }
                             .page p { margin: 0 !important; }
                             .page table { width: 100%; border-collapse: collapse; margin: 0; }
                             .page table td, .page table th { padding: 4px 6px; }
+                            .page table.th-sign-box { width: 190pt !important; height: 105pt !important; margin: 0 auto !important; border: none !important; table-layout: fixed !important; page-break-inside: avoid !important; }
+                            .page table.th-sign-box td { height: 105pt !important; padding: 0 !important; border: none !important; vertical-align: middle !important; text-align: center !important; }
+                            a.th-sign-anchor, a.th-sign-anchor:link, a.th-sign-anchor:visited { color: #ffffff !important; text-decoration: none !important; background: transparent !important; border: none !important; }
+                            a.th-sign-anchor::after, a.th-sign-anchor:after { content: none !important; display: none !important; }
                             .page .page-break { page-break-after: always; }
                             .page table.table-borderless td { border: none !important; }
                         </style>
@@ -70,6 +99,15 @@
                     </div>
                 </div>
                 <div class="footer" style="margin: 0; padding: 0; width: 100%; font-family: 'Times New Roman', serif; font-size: 10pt; color: #000; text-align: center;">
+                    <style>
+                        @font-face {
+                            font-family: 'Times New Roman';
+                            src: url('/th_collaborator/static/fonts/times.ttf') format('truetype');
+                            font-weight: 400;
+                            font-style: normal;
+                        }
+                        .footer, .footer * { font-family: 'Times New Roman', serif !important; }
+                    </style>
                     <div style="text-align: center; font-family: 'Times New Roman', serif; font-size: 10pt; line-height: 1.2;">
                         Trang <span class="page"/>
                     </div>

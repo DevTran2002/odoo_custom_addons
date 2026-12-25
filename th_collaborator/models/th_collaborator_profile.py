@@ -3,7 +3,7 @@ import os
 import re
 from markupsafe import escape
 
-from odoo import _, api, fields, models
+from odoo import _, api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools import email_normalize
 from odoo.tools.mimetypes import guess_mimetype
@@ -38,6 +38,8 @@ class ThCollaboratorProfile(models.Model):
     @api.model
     def _default_th_department_id(self):
         """Tự động điền phòng ban mặc định nếu người dùng hiện tại chỉ thuộc đúng một phòng ban."""
+        if not tools.table_exists(self.env.cr, 'th_collaborator_department'):
+            return False
         Dept = self.env['th.collaborator.department']
         depts = Dept.search(Dept._th_get_user_department_domain(self.env.user.id))
         return depts.id if len(depts) == 1 else False

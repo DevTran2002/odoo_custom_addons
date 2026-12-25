@@ -694,13 +694,58 @@ def _build_signature_preview_html(marker):
         'border: 1px dashed #94a3b8; background: #f8fafc; table-layout: fixed;">'
         '<tr>'
         '<td style="width: 46%; vertical-align: middle; text-align: center; padding: 4pt; border: none; '
-        'font-family: Arial, sans-serif; font-size: 9.5pt; line-height: 1.25; color: #111827;">'
+        'font-family: \'Times New Roman\', serif; font-size: 9.5pt; line-height: 1.25; color: #111827;">'
         f'{left_title}</td>'
         '<td style="width: 54%; vertical-align: middle; text-align: left; padding: 4pt; border: none; '
-        'font-family: Arial, sans-serif; font-size: 6.5pt; line-height: 1.3; color: #334155;">'
+        'font-family: \'Times New Roman\', serif; font-size: 6.5pt; line-height: 1.3; color: #334155;">'
         f'{info_lines}</td>'
         '</tr></table>'
     )
+
+
+def _build_signature_placeholder_html(marker):
+    """Tạo hộp giữ chỗ 190pt x 105pt kèm thẻ neo liên kết nội bộ để định vị chính xác trên PDF mọi hệ điều hành."""
+    anchor_id = 'TH_SIGN_A' if marker == '[[TH_SIGN_A]]' else 'TH_SIGN_B'
+    return (
+        '<table class="th-sign-box" style="width: 190pt; height: 105pt; margin: 0 auto; border-collapse: collapse; '
+        'border: none; table-layout: fixed; page-break-inside: avoid;">'
+        '<tr>'
+        '<td style="height: 105pt; padding: 0; border: none; vertical-align: middle; text-align: center;">'
+        f'<a id="{anchor_id}" name="{anchor_id}" href="#{anchor_id}" class="th-sign-anchor" '
+        'style="display: block; width: 190pt; height: 105pt; line-height: 105pt; '
+        f'text-decoration: none; color: #ffffff; font-size: 6pt;">{marker}</a>'
+        '</td>'
+        '</tr></table>'
+    )
+
+
+def ensure_signature_anchor_links(html_str):
+    """Nâng cấp các thẻ neo chữ ký dạng span/text cũ trong HTML hợp đồng sang thẻ liên kết nội bộ giữ chỗ 190pt x 105pt."""
+    if not html_str:
+        return html_str
+    result = html_str
+    for marker, anchor_id in (('[[TH_SIGN_A]]', 'TH_SIGN_A'), ('[[TH_SIGN_B]]', 'TH_SIGN_B')):
+        if marker not in result:
+            continue
+        if re.search(rf'href=["\'][^"\']*#{anchor_id}["\']', result, flags=re.IGNORECASE):
+            continue
+        anchor_tag = (
+            f'<a id="{anchor_id}" name="{anchor_id}" href="#{anchor_id}" class="th-sign-anchor" '
+            'style="display: block; width: 190pt; height: 105pt; line-height: 105pt; '
+            f'text-decoration: none; color: #ffffff; font-size: 6pt;">{marker}</a>'
+        )
+        has_box = bool(re.search(
+            rf'<table[^>]*height:\s*105pt[^>]*>(?:(?!</table).)*?{re.escape(marker)}(?:(?!</table).)*?</table>',
+            result,
+            flags=re.IGNORECASE | re.DOTALL,
+        ))
+        replacement = anchor_tag if has_box else _build_signature_placeholder_html(marker)
+        span_pat = re.compile(rf'<span[^>]*>\s*{re.escape(marker)}\s*</span>', flags=re.IGNORECASE)
+        if span_pat.search(result):
+            result = span_pat.sub(lambda _m, rep=replacement: rep, result)
+        else:
+            result = result.replace(marker, replacement)
+    return result
 
 
 def _render_paragraph_html(paragraph, numbering_info=None, show_signature_preview=False):
@@ -727,6 +772,7 @@ def _render_paragraph_html(paragraph, numbering_info=None, show_signature_previe
         prefix_html = f'<span{p_style_attr}>{html.escape(numbering_info["text"] + suffix_space)}</span>'
 
     run_parts = []
+    has_sig_table = False
     marker_re = re.compile(r'(\[\[TH_SIGN_[AB]\]\])')
     for run in paragraph.runs:
         raw_txt = run.text or ''
@@ -746,16 +792,17 @@ def _render_paragraph_html(paragraph, numbering_info=None, show_signature_previe
             if not chunk:
                 continue
             if chunk in ('[[TH_SIGN_A]]', '[[TH_SIGN_B]]'):
+                has_sig_table = True
                 if show_signature_preview:
                     run_parts.append(_build_signature_preview_html(chunk))
                 else:
-                    run_parts.append(
-                        f'<span style="color: #ffffff; font-size: 4pt; line-height: 1;">{chunk}</span>'
-                    )
+                    run_parts.append(_build_signature_placeholder_html(chunk))
             else:
                 run_parts.append(f'<span{style_attr}>{html.escape(chunk)}</span>')
 
     inner = (prefix_html + ''.join(run_parts)) if (prefix_html or run_parts) else '&nbsp;'
+    if has_sig_table:
+        return f'<div style="margin: 0; text-align: {align}; page-break-inside: avoid;">{inner}</div>'
     para_styles = ['margin: 0', f'text-align: {align}', 'white-space: pre-wrap', 'tab-size: 6']
     if numbering_info and align in ('left', 'justify'):
         pad_left = numbering_info.get('padding_left_pt') or 0.0

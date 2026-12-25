@@ -231,7 +231,7 @@ def _render_two_column_stamp_image(common_name, subject_dn, issuer_name, sign_ti
         except Exception as exc:
             _logger.warning('Không thể nạp ảnh con dấu công ty cho khung chữ ký PDF: %s', str(exc))
 
-    font_path = _find_vietnamese_font_path(prefer_sans=True)
+    font_path = _find_vietnamese_font_path(prefer_sans=False)
     if not font_path:
         raise UserError(_('Không tìm thấy phông chữ hỗ trợ tiếng Việt để vẽ khung chữ ký số.'))
 
